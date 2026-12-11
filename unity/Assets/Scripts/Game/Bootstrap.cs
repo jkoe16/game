@@ -131,13 +131,15 @@ namespace PartyWorld.Game
             return c;
         }
 
-        /// <summary>웹 빌드는 페이지를 연 주소의 7777 포트, 그 밖은 내 PC</summary>
+        /// <summary>https 웹 페이지는 클라우드 서버, http 웹 페이지(집 안 LAN)는 페이지를 연 주소의 7777 포트, 그 밖은 내 PC</summary>
         static string DefaultUrl()
         {
             string page = Application.absoluteURL;
             if (!string.IsNullOrEmpty(page) && Uri.TryCreate(page, UriKind.Absolute, out Uri u) && (u.Scheme == "http" || u.Scheme == "https"))
             {
-                return (u.Scheme == "https" ? "wss://" : "ws://") + u.Host + ":" + Net.NetConfig.DefaultPort + "/";
+                // https 페이지는 ws:// 로 접속할 수 없어서 LAN 서버를 쓸 수 없다 → 클라우드 게이트웨이
+                if (u.Scheme == "https") return Net.NetConfig.CloudUrl;
+                return "ws://" + u.Host + ":" + Net.NetConfig.DefaultPort + "/";
             }
             return "ws://127.0.0.1:" + Net.NetConfig.DefaultPort + "/";
         }

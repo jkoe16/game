@@ -29,6 +29,31 @@ namespace PartyWorld.EditorTools
 
         /// <summary>Godot 판과 같은 설정 파일에서 공개 값(웹 API 키, 프로젝트 ID)만 옮긴다. 값은 로그에 쓰지 않는다.</summary>
         [MenuItem("PartyWorld/Sync Firebase Config")]
+        /// <summary>
+        /// 맵·캐릭터가 코드로 만드는 재질의 셰이더(URP Lit)가 빌드에 들어가도록 Resources 에 재질을 둔다.
+        /// 씬에 Lit 재질이 하나도 없으면 빌드가 셰이더를 빼 버려서 웹에서 모두 분홍색으로 보인다.
+        /// 불투명·반투명 두 가지를 두어 두 변형이 모두 빌드에 들어간다.
+        /// </summary>
+        public static void EnsureRuntimeMaterials()
+        {
+            const string dir = "Assets/Resources/Materials";
+            if (!AssetDatabase.IsValidFolder(dir)) AssetDatabase.CreateFolder("Assets/Resources", "Materials");
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
+            if (lit == null) throw new System.Exception("Universal Render Pipeline/Lit shader not found");
+            if (AssetDatabase.LoadAssetAtPath<Material>(dir + "/LitOpaque.mat") == null)
+            {
+                AssetDatabase.CreateAsset(new Material(lit) { name = "LitOpaque" }, dir + "/LitOpaque.mat");
+            }
+            if (AssetDatabase.LoadAssetAtPath<Material>(dir + "/LitTransparent.mat") == null)
+            {
+                var t = new Material(lit) { name = "LitTransparent" };
+                PartyWorld.Maps.GameMap.MakeTransparent(t);
+                AssetDatabase.CreateAsset(t, dir + "/LitTransparent.mat");
+            }
+            AssetDatabase.SaveAssets();
+            Debug.Log("[PartyWorld] runtime materials ready");
+        }
+
         public static void SyncFirebaseConfig()
         {
             if (!System.IO.File.Exists(FirebaseCfg))

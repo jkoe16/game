@@ -164,25 +164,32 @@ namespace PartyWorld.Maps
             if (_materials.TryGetValue(color, out Material m)) return m;
             if (_baseMaterial == null)
             {
-                var probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                _baseMaterial = probe.GetComponent<Renderer>().sharedMaterial;
-                Destroy(probe);
+                // Resources 의 재질을 쓰면 URP Lit 셰이더가 빌드에 확실히 들어간다 (없으면 기본 재질)
+                _baseMaterial = Resources.Load<Material>("Materials/LitOpaque");
+                if (_baseMaterial == null)
+                {
+                    var probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    _baseMaterial = probe.GetComponent<Renderer>().sharedMaterial;
+                    Destroy(probe);
+                }
             }
             m = new Material(_baseMaterial) { color = color };
-            if (color.a < 0.999f)
-            {
-                // URP Lit 반투명
-                m.SetFloat("_Surface", 1f);
-                m.SetFloat("_Blend", 0f);
-                m.SetOverrideTag("RenderType", "Transparent");
-                m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                m.SetInt("_ZWrite", 0);
-                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
-            }
+            if (color.a < 0.999f) MakeTransparent(m);
             _materials[color] = m;
             return m;
+        }
+
+        /// <summary>URP Lit 재질을 반투명으로</summary>
+        public static void MakeTransparent(Material m)
+        {
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", 0f);
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetInt("_ZWrite", 0);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
         }
 
         /// <summary>가운데가 원점인 원뿔대 메시 (높이 방향 Y)</summary>

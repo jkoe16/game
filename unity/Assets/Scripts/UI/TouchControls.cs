@@ -1,0 +1,230 @@
+using System.Collections.Generic;
+using PartyWorld.CameraRig;
+using PartyWorld.Player;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.EnhancedTouch;
+using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+
+namespace PartyWorld.UI
+{
+    /// <summary>
+    /// 모바일 터치 조작 (Godot TouchControls 이식). 규칙은 PC와 같고 입력 방식만 다르다.
+    ///  - 화면 왼쪽 아래 아무 곳이나 누르면 그 자리에 가상 조이스틱이 생긴다 (기울기 = 속도, 최대 1)
+    ///  - 오른쪽 화면 드래그 = 카메라 회전, 두 손가락 벌리기/모으기 = 줌
+    ///  - 큰 점프 버튼. 감정표현 버튼은 3단계(광장 + 온라인)에서 붙인다.
+    /// 크기는 Godot 판의 1280x720 기준 화면 숫자를 실제 화면 크기에 맞춰 늘린다.
+    /// </summary>
+    public class TouchControls : MonoBehaviour
+    {
+        const float JoyRadius = 110f;
+        const float DeadZone = 0.12f;
+        const float ButtonRadius = 70f;
+
+        /// <summary>터치 화면이 있으면 true. 카메라는 이때 마우스 잠금을 쓰지 않는다.</summary>
+        public static bool IsTouchActive { get; private set; }
+
+        public LocalPlayerController Controller;
+        public ThirdPersonCamera Camera;
+
+        int _joyId = -1;
+        Vector2 _joyCenter;
+        Vector2 _joyPos;
+        readonly Dictionary<int, Vector2> _camTouches = new Dictionary<int, Vector2>();
+        float _pinchDist;
+        Texture2D _circle;
+        Texture2D _ring;
+
+        void OnEnable()
+        {
+            EnhancedTouchSupport.Enable();
+        }
+
+        void OnDisable()
+        {
+            EnhancedTouchSupport.Disable();
+            IsTouchActive = false;
+        }
+
+        void Awake()
+        {
+            _circle = MakeCircleTexture(128, false);
+            _ring = MakeCircleTexture(128, true);
+        }
+
+        float Scale => Mathf.Min(Screen.width / 1280f, Screen.height / 720f);
+
+        // 화면 좌표는 Godot과 같게 왼쪽 위가 (0,0), 아래가 +y 로 맞춘다
+        static Vector2 ToTopLeft(Vector2 p) => new Vector2(p.x, Screen.height - p.y);
+
+        Vector2 JumpCenter => new Vector2(Screen.width - 130f * Scale, Screen.height - 150f * Scale);
+
+        void Update()
+        {
+            // 휴대폰이면 처음부터, PC면 화면을 실제로 터치했을 때부터 터치 조작을 보여 준다
+            // (일부 PC 브라우저는 터치 장치가 없어도 터치 화면이 있다고 알려 준다)
+            if (!IsTouchActive)
+            {
+                IsTouchActive = Touchscreen.current != null && (Application.isMobilePlatform || Touch.activeTouches.Count > 0);
+            }
+            if (!IsTouchActive) return;
+
+            foreach (Touch t in Touch.activeTouches)
+            {
+                Vector2 pos = ToTopLeft(t.screenPosition);
+                int id = t.touchId;
+                switch (t.phase)
+                {
+                    case UnityEngine.InputSystem.TouchPhase.Began:
+                        OnPress(id, pos);
+                        break;
+                    case UnityEngine.InputSystem.TouchPhase.Moved:
+                        OnDrag(id, pos, new Vector2(t.delta.x, -t.delta.y));
+                        break;
+                    case UnityEngine.InputSystem.TouchPhase.Ended:
+                    case UnityEngine.InputSystem.TouchPhase.Canceled:
+                        OnRelease(id);
+                        break;
+                }
+            }
+        }
+
+        void OnPress(int id, Vector2 pos)
+        {
+            if (Vector2.Distance(pos, JumpCenter) <= ButtonRadius * Scale)
+            {
+                if (Controller != null) Controller.ExternalJump = true;
+                return;
+            }
+            if (pos.x < Screen.width * 0.45f && pos.y > Screen.height * 0.3f && _joyId == -1)
+            {
+                _joyId = id;
+                _joyCenter = pos;
+                _joyPos = pos;
+                UpdateJoy();
+            }
+            else
+            {
+                _camTouches[id] = pos;
+                _pinchDist = CurrentPinch();
+            }
+        }
+
+        void OnDrag(int id, Vector2 pos, Vector2 deltaTopLeft)
+        {
+            if (id == _joyId)
+            {
+                _joyPos = pos;
+                UpdateJoy();
+            }
+            else if (_camTouches.ContainsKey(id))
+            {
+                _camTouches[id] = pos;
+                if (_camTouches.Count >= 2)
+                {
+                    float d = CurrentPinch();
+                    if (Camera != null && _pinchDist > 0f) Camera.Zoom((_pinchDist - d) / Scale * 0.02f);
+                    _pinchDist = d;
+                }
+                else if (Camera != null)
+                {
+                    // 감도는 Godot 화면 픽셀 기준이라 실제 픽셀을 그 단위로 바꿔서 넘긴다
+                    Camera.RotateBy(deltaTopLeft / Scale, Camera.TouchSensitivity);
+                }
+            }
+        }
+
+        void OnRelease(int id)
+        {
+            if (id == _joyId)
+            {
+                _joyId = -1;
+                if (Controller != null) Controller.ExternalMove = Vector2.zero;
+            }
+            _camTouches.Remove(id);
+            _pinchDist = CurrentPinch();
+        }
+
+        float CurrentPinch()
+        {
+            if (_camTouches.Count < 2) return 0f;
+            var e = _camTouches.Values.GetEnumerator();
+            e.MoveNext();
+            Vector2 a = e.Current;
+            e.MoveNext();
+            return Vector2.Distance(a, e.Current);
+        }
+
+        /// <summary>조이스틱 벡터: 화면 위쪽 = 앞. 컨트롤러에는 x 오른쪽, y 앞으로 넘긴다.</summary>
+        void UpdateJoy()
+        {
+            float r = JoyRadius * Scale;
+            Vector2 off = Vector2.ClampMagnitude(_joyPos - _joyCenter, r);
+            Vector2 v = off / r;
+            if (v.magnitude < DeadZone) v = Vector2.zero;
+            if (Controller != null) Controller.ExternalMove = new Vector2(v.x, -v.y);
+        }
+
+        void OnGUI()
+        {
+            if (!IsTouchActive) return;
+            float s = Scale;
+            Color white = new Color(1f, 1f, 1f, 0.55f);
+            Color dark = new Color(0.15f, 0.15f, 0.3f, 0.35f);
+            if (_joyId != -1)
+            {
+                DrawCircle(_circle, _joyCenter, JoyRadius * s, dark);
+                DrawCircle(_ring, _joyCenter, JoyRadius * s, white);
+                Vector2 knob = _joyCenter + Vector2.ClampMagnitude(_joyPos - _joyCenter, JoyRadius * s);
+                DrawCircle(_circle, knob, 48f * s, new Color(1f, 1f, 1f, 0.8f));
+            }
+            else
+            {
+                Vector2 hint = new Vector2(200f * s, Screen.height - 190f * s);
+                DrawCircle(_ring, hint, JoyRadius * s, new Color(1f, 1f, 1f, 0.3f));
+                DrawCircle(_circle, hint, 40f * s, new Color(1f, 1f, 1f, 0.3f));
+            }
+            DrawCircle(_circle, JumpCenter, ButtonRadius * s, new Color(1f, 0.6f, 0.35f, 0.85f));
+            // 기본 글꼴은 웹에서 한글이 안 나와서 지금은 영어로 둔다 (한글 글꼴은 UI 단계에서 넣는다)
+            var style = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = Mathf.RoundToInt(28f * s),
+                fontStyle = FontStyle.Bold,
+            };
+            style.normal.textColor = Color.white;
+            float br = ButtonRadius * s;
+            GUI.Label(new Rect(JumpCenter.x - br, JumpCenter.y - br, br * 2f, br * 2f), "JUMP", style);
+        }
+
+        static void DrawCircle(Texture2D tex, Vector2 center, float radius, Color color)
+        {
+            Color old = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(center.x - radius, center.y - radius, radius * 2f, radius * 2f), tex);
+            GUI.color = old;
+        }
+
+        static Texture2D MakeCircleTexture(int size, bool ring)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            float c = (size - 1) * 0.5f;
+            float outer = c;
+            float inner = ring ? c - size * 0.035f : -1f;
+            var px = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float d = Mathf.Sqrt((x - c) * (x - c) + (y - c) * (y - c));
+                    float a = Mathf.Clamp01(outer - d + 0.5f);
+                    if (ring) a *= Mathf.Clamp01(d - inner + 0.5f);
+                    px[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply();
+            return tex;
+        }
+    }
+}

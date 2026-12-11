@@ -1,0 +1,8 @@
+{
+    "name": "PartyWorld",
+    "rootNamespace": "PartyWorld",
+    "references": [
+        "Unity.InputSystem"
+    ],
+    "autoReferenced": true
+}

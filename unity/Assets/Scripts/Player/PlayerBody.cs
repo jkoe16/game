@@ -1,0 +1,141 @@
+using UnityEngine;
+
+namespace PartyWorld.Player
+{
+    /// <summary>
+    /// 플레이어 물리 몸체 (Godot PlayerBody 이식). Simulate() 한 번 = 입력 하나 = 물리 틱 하나.
+    /// 서버와 클라이언트 예측이 같은 코드로 이동을 계산한다. 속도 계산은 MovementMath, 충돌은 CharacterController.
+    /// 계단(StepHeight 0.35)은 CharacterController.stepOffset이, 바닥 붙기(0.3)는 SnapToFloor가 맡는다.
+    /// </summary>
+    [RequireComponent(typeof(CharacterController))]
+    public class PlayerBody : MonoBehaviour
+    {
+        public const float CapsuleRadius = 0.45f;
+        public const float CapsuleHeight = 1.6f;
+
+        public int PeerId;
+        public Vector3 Velocity;
+        public float AirTime;
+        /// <summary>바라보는 방향(도, +Z가 0)</summary>
+        public float FacingYaw;
+        public float StunTime;
+        public float BoostTime;
+        public float JumpBoostTime;
+        public float ShieldTime;
+        /// <summary>카운트다운 등에서 이동 금지</summary>
+        public bool Frozen;
+        public bool OnFloor { get; private set; }
+
+        /// <summary>보간용: 직전 틱과 이번 틱의 위치 (모습은 그 사이를 그린다)</summary>
+        public Vector3 PreviousPosition { get; private set; }
+        public Vector3 CurrentPosition { get; private set; }
+
+        CharacterController _cc;
+
+        void Awake()
+        {
+            _cc = GetComponent<CharacterController>();
+            _cc.radius = CapsuleRadius;
+            _cc.height = CapsuleHeight;
+            _cc.center = new Vector3(0f, CapsuleHeight * 0.5f, 0f);
+            _cc.stepOffset = MovementMath.StepHeight;
+            _cc.slopeLimit = MovementMath.FloorMaxAngle;
+            _cc.skinWidth = 0.02f;
+            _cc.minMoveDistance = 0f;
+            PreviousPosition = CurrentPosition = transform.position;
+        }
+
+        public void Simulate(PlayerInputFrame input, float delta)
+        {
+            PreviousPosition = transform.position;
+
+            Vector2 move = input.GetMove();
+            bool wantJump = input.Jump;
+            if (Frozen || StunTime > 0f)
+            {
+                move = Vector2.zero;
+                wantJump = false;
+            }
+            StunTime = Mathf.Max(StunTime - delta, 0f);
+            BoostTime = Mathf.Max(BoostTime - delta, 0f);
+            JumpBoostTime = Mathf.Max(JumpBoostTime - delta, 0f);
+            ShieldTime = Mathf.Max(ShieldTime - delta, 0f);
+            bool onFloor = OnFloor;
+
+            Vector2 horiz = MovementMath.StepHorizontal(new Vector2(Velocity.x, Velocity.z), move, onFloor,
+                StunTime > 0f, BoostTime > 0f, delta);
+            float vy = MovementMath.StepVertical(Velocity.y, onFloor, wantJump, JumpBoostTime > 0f, ref AirTime, delta);
+            FacingYaw = MovementMath.FacingYaw(move, FacingYaw);
+
+            Vector3 start = transform.position;
+            // 바닥에 있을 때는 아주 살짝 아래로 눌러야 CharacterController가 바닥 접촉(isGrounded)을 계속 알려 준다.
+            float down = (onFloor && vy <= 0f) ? -0.05f : vy * delta;
+            CollisionFlags flags = _cc.Move(new Vector3(horiz.x * delta, down, horiz.y * delta));
+            bool grounded = (flags & CollisionFlags.Below) != 0;
+            if (!grounded && onFloor && vy <= 0f)
+            {
+                grounded = SnapToFloor();
+            }
+            if ((flags & CollisionFlags.Above) != 0 && vy > 0f)
+            {
+                vy = 0f; // 천장에 머리를 박으면 올라가던 속도는 없어진다
+            }
+
+            // 벽에 막힌 만큼 수평 속도도 줄인다 (Godot move_and_slide가 속도를 미끄러지는 방향으로 바꾸는 것과 같음).
+            // 계단을 올라간 높이는 수평 속도에 넣지 않는다.
+            Vector3 moved = transform.position - start;
+            Vector2 actual = new Vector2(moved.x, moved.z) / delta;
+            if (actual.sqrMagnitude < horiz.sqrMagnitude) horiz = actual;
+
+            Velocity = new Vector3(horiz.x, grounded && vy < 0f ? 0f : vy, horiz.y);
+            OnFloor = grounded;
+            CurrentPosition = transform.position;
+        }
+
+        /// <summary>내리막이나 작은 턱에서 떨어지지 않게 바닥으로 붙인다 (Godot floor_snap_length 0.3).</summary>
+        bool SnapToFloor()
+        {
+            Vector3 bottom = transform.position + Vector3.up * (CapsuleRadius + _cc.skinWidth);
+            if (!Physics.SphereCast(bottom, CapsuleRadius, Vector3.down, out RaycastHit hit,
+                    MovementMath.FloorSnapLength + _cc.skinWidth, ~0, QueryTriggerInteraction.Ignore))
+            {
+                return false;
+            }
+            if (Vector3.Angle(hit.normal, Vector3.up) > MovementMath.FloorMaxAngle) return false;
+            CollisionFlags f = _cc.Move(Vector3.down * (hit.distance + _cc.skinWidth));
+            return (f & CollisionFlags.Below) != 0;
+        }
+
+        /// <summary>넉백: 서버·클라이언트가 같은 조건에서 호출</summary>
+        public void Knock(Vector3 impulse, float stun)
+        {
+            if (ShieldTime > 0f && stun > 0f) return; // 보호막: 넘어지지 않음 (점프 패드 같은 stun 0 은 그대로)
+            Velocity = impulse;
+            StunTime = Mathf.Max(StunTime, stun);
+            AirTime = MovementMath.CoyoteTime + 0.001f;
+            OnFloor = false;
+        }
+
+        public void Teleport(Vector3 pos)
+        {
+            _cc.enabled = false; // CharacterController는 꺼야 위치를 직접 바꿀 수 있다
+            transform.position = pos;
+            _cc.enabled = true;
+            Velocity = Vector3.zero;
+            AirTime = 0f;
+            StunTime = 0f;
+            BoostTime = 0f;
+            JumpBoostTime = 0f;
+            ShieldTime = 0f;
+            OnFloor = false;
+            PreviousPosition = CurrentPosition = pos;
+        }
+
+        /// <summary>렌더 프레임에서 그릴 위치 (직전 틱과 이번 틱 사이 보간)</summary>
+        public Vector3 InterpolatedPosition()
+        {
+            float alpha = Mathf.Clamp01((Time.time - Time.fixedTime) / Time.fixedDeltaTime);
+            return Vector3.Lerp(PreviousPosition, CurrentPosition, alpha);
+        }
+    }
+}

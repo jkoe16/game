@@ -1,0 +1,10 @@
+{
+    "name": "PartyWorld.Editor",
+    "rootNamespace": "PartyWorld.EditorTools",
+    "references": [
+        "PartyWorld"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ]
+}

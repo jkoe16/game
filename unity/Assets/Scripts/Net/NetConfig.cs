@@ -6,8 +6,8 @@ namespace PartyWorld.Net
         /// <summary>Unity 판 프로토콜. Godot 판(3)과는 메시지 형식이 달라 서로 접속할 수 없으므로 100번대를 쓴다.</summary>
         public const int ProtocolVersion = 100;
         public const int DefaultPort = 7777;
-        /// <summary>클라우드 게이트웨이 (Render). https 웹 페이지(Firebase Hosting)는 여기에 접속한다</summary>
-        public const string CloudUrl = "wss://threed-party-world.onrender.com/";
+        /// <summary>클라우드 게이트웨이 (Render, Unity 판 서비스). https 웹 페이지(Firebase Hosting)는 여기에 접속한다</summary>
+        public const string CloudUrl = "wss://threed-party-world-unity.onrender.com/";
         public const int DefaultMaxPlayers = 24; // 광장 정원 (Godot mode_registry lobby max_players)
         /// <summary>정원 초과 접속자에게 room_full 거절 메시지를 보내기 위한 여유 연결 수</summary>
         public const int ExtraConnectionSlots = 4;

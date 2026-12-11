@@ -133,9 +133,30 @@ namespace PartyWorld.Net
         public override void Close()
         {
             if (_ws == null) return;
+            bool wasOpen = _open;
             _open = false;
-            try { _cts.Cancel(); } catch (ObjectDisposedException) { }
-            try { _ws.Abort(); } catch (Exception) { }
+            ClientWebSocket ws = _ws;
+            CancellationTokenSource cts = _cts;
+            if (wasOpen && ws.State == WebSocketState.Open)
+            {
+                // 남은 메시지(예: "leave")를 마저 보내고 정상 종료 → 서버가 바로 자리를 정리할 수 있다
+                _ = Task.Run(async () =>
+                {
+                    for (int i = 0; i < 30 && !_outbox.IsEmpty; i++) await Task.Delay(10);
+                    try
+                    {
+                        using (var t = new CancellationTokenSource(500)) await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "bye", t.Token);
+                    }
+                    catch (Exception) { }
+                    try { cts.Cancel(); } catch (ObjectDisposedException) { }
+                    try { ws.Abort(); } catch (Exception) { }
+                });
+            }
+            else
+            {
+                try { cts.Cancel(); } catch (ObjectDisposedException) { }
+                try { ws.Abort(); } catch (Exception) { }
+            }
             ReportClosed();
         }
     }

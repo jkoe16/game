@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using PartyWorld.Auth;
+using PartyWorld.Net;
 using PartyWorld.Sandbox;
 using PartyWorld.UI;
 using UnityEngine;
@@ -33,6 +34,7 @@ namespace PartyWorld.Game
         int _color;
         int _hat;
         string _url;
+        string _roomCode = "";
 
         GameClient _client;
         GameServer _server;
@@ -109,6 +111,15 @@ namespace PartyWorld.Game
             if (c.Lobby == "none") c.Lobby = "";
             string routes = ArgValue("--routes") ?? "";
             if (routes == "all") c.Routes = Modes.ModeRegistry.DefaultRoutes();
+            else if (routes == "gateway")
+            {
+                // 게이트웨이 뒤: 같은 공개 주소의 경로로 안내 (방이면 "/r/K7QP/racing")
+                string prefix = (ArgValue("--route-prefix") ?? "").TrimEnd('/');
+                foreach (string m in Modes.ModeRegistry.Modes.Keys)
+                {
+                    if (m != "lobby") c.Routes[m] = prefix + "/" + m;
+                }
+            }
             else
             {
                 foreach (string part in routes.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
@@ -230,23 +241,35 @@ namespace PartyWorld.Game
             SetMessage("로그아웃했어요", false);
         }
 
-        async void JoinOnline()
+        /// <summary>kind: "quick" 빠른 매칭 / "create" 방 만들기 / "room" 방 코드 입장</summary>
+        async void JoinOnline(string kind = "quick")
         {
-            if (_offline || !Auth.IsConfigured)
+            await Run(kind == "create" ? "방 만드는 중…" : "접속 준비 중…", async () =>
             {
-                Join(false, "dev-guest");
-                return;
-            }
-            await Run("접속 준비 중…", async () =>
-            {
+                string url = _url.Trim();
+                GatewayApi.Answer a = kind == "create" ? await GatewayApi.CreateRoom(url, new System.Random())
+                    : kind == "room" ? await GatewayApi.CheckRoom(url, _roomCode)
+                    : await GatewayApi.QuickMatch(url);
+                if (this == null) return;
+                if (a.Error != "")
+                {
+                    SetMessage(a.Error, true);
+                    return;
+                }
+                if (_offline || !Auth.IsConfigured)
+                {
+                    Join(false, "dev-guest", "", a.Url);
+                    return;
+                }
                 string token = await Auth.GetValidIdToken();
+                if (this == null) return;
                 if (token == "")
                 {
                     SignOut();
                     SetMessage("로그인이 만료되었어요. 다시 로그인해 주세요.", true);
                     return;
                 }
-                Join(false, token);
+                Join(false, token, "", a.Url);
             });
         }
 
@@ -489,9 +512,16 @@ namespace PartyWorld.Game
                 y = Field("닉네임", ref _nickname, x, y, w, s);
             }
             y = Field("서버 주소", ref _url, x, y, w, s);
-            if (Button(new Rect(x, y, w, 56 * s), "광장 입장 (온라인)", s, 24)) JoinOnline();
+            if (Button(new Rect(x, y, w, 56 * s), "빠른 매칭 (공개 광장)", s, 24)) JoinOnline("quick");
             y += 64 * s;
             float half = (w - 10 * s) * 0.5f;
+            // 친구 방: 코드를 만들어 친구에게 알려 주거나, 받은 코드로 입장 (클라우드 서버에서)
+            _roomCode = GUI.TextField(new Rect(x, y, half, 48 * s), _roomCode ?? "", 8, UiStyle.TextField(Mathf.RoundToInt(22 * s))).ToUpperInvariant();
+            if (_roomCode == "") GUI.Label(new Rect(x + 10 * s, y, half, 48 * s), "방 코드", UiStyle.Label(Mathf.RoundToInt(20 * s), new Color(1, 1, 1, 0.45f), TextAnchor.MiddleLeft));
+            float q = (half - 10 * s) * 0.5f;
+            if (Button(new Rect(x + half + 10 * s, y, q, 48 * s), "방 입장", s, 20)) JoinOnline("room");
+            if (Button(new Rect(x + half + 20 * s + q, y, q, 48 * s), "방 만들기", s, 20)) JoinOnline("create");
+            y += 56 * s;
             if (Button(new Rect(x, y, half, 48 * s), "혼자 광장", s, 20)) Join(true, "");
             if (Button(new Rect(x + half + 10 * s, y, half, 48 * s), "이동 시험장", s, 20))
             {
@@ -558,10 +588,17 @@ namespace PartyWorld.Game
             return y + 56 * s;
         }
 
+        /// <summary>친구 방이면 "방 K7QP · " (친구에게 알려 줄 코드)</summary>
+        string RoomLabel()
+        {
+            string code = GatewayApi.RoomCodeOf(_client.Url);
+            return code != "" ? $"방 {code}  ·  " : "";
+        }
+
         void DrawInGame(float s)
         {
             string info = _client != null
-                ? $"{_client.Status}   인원 {(_client.Welcomed ? _client.Remotes.Count + 1 : 0)}   FPS {_fps:0}"
+                ? $"{RoomLabel()}{_client.Status}   인원 {(_client.Welcomed ? _client.Remotes.Count + 1 : 0)}   FPS {_fps:0}"
                 : $"이동 시험장   FPS {_fps:0}";
             GUI.Label(new Rect(12 * s, 8 * s, UnityEngine.Screen.width - 160 * s, 34 * s), info, UiStyle.Label(Mathf.RoundToInt(20 * s), Color.white));
             if (Button(new Rect(UnityEngine.Screen.width - 120 * s, 8 * s, 108 * s, 40 * s), "메뉴", s, 20)) BackToMenu();

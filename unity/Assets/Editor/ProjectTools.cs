@@ -110,6 +110,13 @@ namespace PartyWorld.EditorTools
             Build(BuildTarget.StandaloneWindows64, StandaloneBuildSubtarget.Player, "Builds/Windows/PartyWorld.exe");
         }
 
+        /// <summary>시험용 두 번째 PC 빌드 (Builds/Windows 의 서버가 돌고 있을 때 게이트웨이 시험용)</summary>
+        public static void BuildWindowsTest()
+        {
+            PlayerSettings.runInBackground = true;
+            Build(BuildTarget.StandaloneWindows64, StandaloneBuildSubtarget.Player, "Builds/WindowsTest/PartyWorld.exe");
+        }
+
         /// <summary>클라우드(Render 등)용 리눅스 전용 서버</summary>
         [MenuItem("PartyWorld/Build Linux Server")]
         public static void BuildLinuxServer()

@@ -72,6 +72,19 @@ namespace PartyWorld.Game
         float _lastSnapshotTime;
         Transform _root;
 
+        // 재접속: 서버가 입장 때 준 세션 토큰으로 30초 안에 다시 들어오면 같은 자리를 이어받는다
+        public string SessionToken { get; private set; } = "";
+        public bool Reconnecting { get; private set; }
+        public int Reconnects { get; private set; }
+        public int ResumedCount { get; private set; }
+        int _attempts;
+        float _connectAt = -1f;
+        bool _left;
+        const int MaxAttemptsLan = 8, MaxAttemptsCloud = 45, MaxAttemptsReconnect = 25;
+        bool IsCloud => Url.StartsWith("wss://");
+        int MaxAttempts => Reconnecting ? MaxAttemptsReconnect : IsCloud ? MaxAttemptsCloud : MaxAttemptsLan;
+        float RetryDelay => Reconnecting ? 1f : IsCloud ? 2f : 0.5f;
+
         void Start()
         {
             _root = new GameObject(BotMode != "" ? "Client " + Nickname : "Client").transform;
@@ -81,8 +94,58 @@ namespace PartyWorld.Game
                 return;
             }
             SetStatus("서버에 연결하는 중...");
+            Connect();
+        }
+
+        void Connect()
+        {
+            _attempts++;
+            _ws?.Close();
+            Disconnected = false;
             _ws = WsClient.Create();
             _ws.Connect(Url);
+        }
+
+        void ScheduleConnect(float delay)
+        {
+            _ws?.Close();
+            _ws = null;
+            _connectAt = Time.realtimeSinceStartup + delay;
+        }
+
+        /// <summary>갑작스러운 끊김만 재접속 (거절·추방·스스로 나감·서버 이동은 아님)</summary>
+        bool CanReconnect => !Offline && !_left && RejectReason == "" && TransferUrl == "" && SessionToken != "" && (Welcomed || Reconnecting);
+
+        void BeginReconnect(string why, float delay)
+        {
+            Debug.Log($"[CLIENT {MyId}] connection lost ({why}) — reconnecting");
+            Reconnecting = true;
+            Reconnects++;
+            ResetWorld();
+            _attempts = 0;
+            SetStatus("연결이 끊겼어요. 다시 접속하는 중...");
+            ScheduleConnect(delay);
+        }
+
+        /// <summary>화면을 비운다. 다시 입장하면 welcome으로 새로 만든다</summary>
+        void ResetWorld()
+        {
+            Welcomed = false;
+            for (int i = _root.childCount - 1; i >= 0; i--) Destroy(_root.GetChild(i).gameObject);
+            if (!ShareServerMap) _map = null;
+            _remotes.Clear();
+            LocalBody = null;
+            Controller = null;
+            _localVisual = null;
+            _camera = null;
+            _touch = null;
+        }
+
+        /// <summary>테스트용: 나가기 알림 없이 연결을 갑자기 끊고 holdSec 뒤 재접속</summary>
+        public void SimulateDrop(float holdSec)
+        {
+            if (!Welcomed || Offline) return;
+            BeginReconnect($"simulated drop {holdSec:0.0}s", holdSec);
         }
 
         void OnDestroy()
@@ -110,9 +173,14 @@ namespace PartyWorld.Game
 
         void Update()
         {
+            if (_connectAt >= 0f && Time.realtimeSinceStartup >= _connectAt)
+            {
+                _connectAt = -1f;
+                Connect();
+            }
             if (_ws != null)
             {
-                while (_ws.Poll(out WsClient.Event e))
+                while (_ws != null && _ws.Poll(out WsClient.Event e))
                 {
                     switch (e.Kind)
                     {
@@ -126,8 +194,7 @@ namespace PartyWorld.Game
                             OnSnapshot(e.Data);
                             break;
                         case WsClient.EventKind.Closed:
-                            Disconnected = true;
-                            if (RejectReason == "" && TransferUrl == "") SetStatus(Welcomed ? "서버와 연결이 끊겼어요" : "서버에 연결하지 못했어요");
+                            OnClosed();
                             break;
                     }
                 }
@@ -139,12 +206,46 @@ namespace PartyWorld.Game
                 if (_serverTickEst > LatestTick + 3) _serverTickEst = Mathf.Lerp(_serverTickEst, LatestTick + 3, 0.2f);
                 if (!Disconnected && Time.realtimeSinceStartup - _lastSnapshotTime > NetConfig.SnapshotSilenceMs / 1000f)
                 {
-                    Disconnected = true;
-                    _ws.Close();
-                    SetStatus("서버 응답이 없어요 (연결 끊김)");
+                    if (CanReconnect) BeginReconnect($"no snapshots for {NetConfig.SnapshotSilenceMs}ms", 0.1f);
+                    else
+                    {
+                        Disconnected = true;
+                        _ws?.Close();
+                        SetStatus("서버 응답이 없어요 (연결 끊김)");
+                    }
                 }
             }
             HandleEmoteKeys();
+        }
+
+        void OnClosed()
+        {
+            Disconnected = true;
+            if (_left || TransferUrl != "") return;
+            if (CanReconnect)
+            {
+                if (Welcomed) BeginReconnect("server_disconnected", 0.5f);
+                else if (_attempts < MaxAttempts) ScheduleConnect(RetryDelay); // 재접속 도중 입장 전에 또 끊김
+                else ConnectFailed();
+                return;
+            }
+            if (RejectReason != "") return;
+            if (!Welcomed && _attempts < MaxAttempts)
+            {
+                // 서버가 켜지는 중일 수 있음 (클라우드 서버는 잠들었다 깨는 데 30초~1분)
+                if (IsCloud) SetStatus($"서버를 깨우는 중이에요... ({_attempts}/{MaxAttempts})");
+                ScheduleConnect(RetryDelay);
+                return;
+            }
+            if (!Welcomed) ConnectFailed();
+            else SetStatus("서버와 연결이 끊겼어요");
+        }
+
+        void ConnectFailed()
+        {
+            bool was = Reconnecting;
+            Reconnecting = false;
+            SetStatus(was ? "다시 접속하지 못했어요" : "서버에 연결하지 못했어요");
         }
 
         void SendHello()
@@ -158,7 +259,9 @@ namespace PartyWorld.Game
                 color = ColorIndex,
                 hat = HatIndex,
                 platform = Application.isMobilePlatform ? "mobile" : "pc",
+                resume = SessionToken,
             }.ToJson());
+            SetStatus(Reconnecting ? "다시 들어가는 중..." : "입장 요청 중...");
         }
 
         void OnText(string text)
@@ -213,6 +316,10 @@ namespace PartyWorld.Game
         void OnWelcome(ControlMessage d)
         {
             if (Welcomed) return;
+            if (!string.IsNullOrEmpty(d.session)) SessionToken = d.session;
+            if (d.resumed) ResumedCount++;
+            Reconnecting = false;
+            _attempts = 0;
             if (!IsKnownMap(d.map_id))
             {
                 SetStatus("알 수 없는 맵: " + d.map_id);
@@ -315,6 +422,8 @@ namespace PartyWorld.Game
         {
             if (string.IsNullOrEmpty(route)) return "";
             if (route.StartsWith("ws://") || route.StartsWith("wss://")) return route;
+            // "/r/K7QP/racing": 게이트웨이의 같은 주소, 다른 경로
+            if (route.StartsWith("/") && !route.StartsWith("//")) return Net.GatewayApi.WithPath(current, route);
             if (route.StartsWith(":") && int.TryParse(route.Substring(1), out int port) && port > 0 && port < 65536
                 && Uri.TryCreate(current, UriKind.Absolute, out Uri u))
             {
@@ -346,6 +455,8 @@ namespace PartyWorld.Game
         /// <summary>메뉴로 돌아가기 등 스스로 나갈 때</summary>
         public void Leave()
         {
+            _left = true;
+            _connectAt = -1f;
             if (_ws != null && _ws.IsOpen) _ws.SendText(new ControlMessage { t = "leave" }.ToJson());
             _ws?.Close();
         }

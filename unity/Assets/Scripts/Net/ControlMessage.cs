@@ -50,6 +50,10 @@ namespace PartyWorld.Net
         public string route;
         public string target;
 
+        // 재접속: welcome의 session(세션 토큰), resumed(자리 이어받음) / hello의 resume(이전 세션 토큰)
+        public bool resumed;
+        public string resume;
+
         // emote (서버→클라이언트는 peer_id도 채움), joined
         public int emote = -1;
         public PlayerInfo player;

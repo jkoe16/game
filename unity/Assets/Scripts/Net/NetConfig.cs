@@ -31,6 +31,8 @@ namespace PartyWorld.Net
         public const int InterpDelayTicks = 6;
         /// <summary>서버: 이 시간 동안 입력이 없으면 끊긴 것으로 본다</summary>
         public const int InputSilenceMs = 10000;
+        /// <summary>끊긴 플레이어 자리를 남겨 두는 시간 (이 안에 같은 세션 토큰으로 오면 이어받음)</summary>
+        public const int ReconnectGraceMs = 30000;
         /// <summary>클라이언트: 스냅샷이 이 시간 동안 없으면 끊긴 것으로 본다</summary>
         public const int SnapshotSilenceMs = 4000;
 

@@ -15,7 +15,8 @@
 //
 // 환경 변수
 //   PORT        공개 포트 (기본 8080)
-//   GODOT_BIN   Godot 실행 파일 (필수)
+//   GODOT_BIN   Godot 실행 파일 (Godot 판)
+//   UNITY_SERVER_BIN Unity 판 서버 실행 파일 (예: PartyWorldServer.x86_64). 있으면 GODOT_BIN 대신 이것을 켠다
 //   GAME_DIR    프로젝트 폴더 (기본 .)
 //   AUTH_MODE   firebase | dev (기본: config/firebase.cfg 있으면 firebase)
 //   MAX_SERVERS 동시에 켤 수 있는 Godot 서버 수 (기본 8, 서버 하나 약 50MB)
@@ -97,17 +98,22 @@ function waitForPort(port, child) {
   });
 }
 
+const UNITY = !!process.env.UNITY_SERVER_BIN;
+const SERVER_BIN = process.env.UNITY_SERVER_BIN || process.env.GODOT_BIN;
+
 function startServer(room, mode) {
   const key = `${room}/${mode}`;
   const port = allocPort();
   const prefix = roomPrefix(room);
-  const args = ["--headless", "--path", process.env.GAME_DIR || ".", "--", "--server", "--transport=ws",
-    `--mode=${mode}`, `--port=${port}`];
+  // Unity 서버는 -logFile - 로 로그를 표준 출력에 낸다 (인자 이름은 Godot 판과 같음)
+  const args = UNITY
+    ? ["-batchmode", "-nographics", "-logFile", "-", "--server", `--mode=${mode}`, `--port=${port}`]
+    : ["--headless", "--path", process.env.GAME_DIR || ".", "--", "--server", "--transport=ws", `--mode=${mode}`, `--port=${port}`];
   if (mode === "lobby") args.push("--routes=gateway", `--route-prefix=${prefix}`);
   else args.push(`--lobby=${prefix}/lobby`);
   if (process.env.AUTH_MODE) args.push(`--auth=${process.env.AUTH_MODE}`);
   if (mode !== "lobby" && process.env.MINIGAME_ARGS) args.push(...process.env.MINIGAME_ARGS.split(/\s+/).filter(Boolean));
-  const child = spawn(process.env.GODOT_BIN, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(SERVER_BIN, args, { stdio: ["ignore", "pipe", "pipe"] });
   const entry = { room, mode, port, child, conns: 0, idleTimer: null, started: new Date().toISOString() };
   servers.set(key, entry);
   const tag = `[${roomTag(room)}/${mode}] `;
@@ -223,7 +229,7 @@ const server = http.createServer((req, res) => {
 server.on("upgrade", async (req, client, head) => {
   client.on("error", () => client.destroy());
   const r = parsePath(req.url);
-  if (!r || !process.env.GODOT_BIN) {
+  if (!r || !SERVER_BIN) {
     client.end("HTTP/1.1 404 Not Found\r\n\r\n");
     return;
   }

@@ -51,6 +51,13 @@ namespace PartyWorld.Game
             public int LastInputMs;
             public int LostInputs;
             public int ExtrapolatedRun;
+            /// <summary>지금 연결 번호 (재접속하면 바뀜). PeerId는 처음 연결 번호로 고정된 게임 속 번호</summary>
+            public int Conn;
+            public string SessionToken = "";
+            /// <summary>연결이 끊겨 자리만 남은 시각 (0 = 접속 중)</summary>
+            public int AwaySinceMs;
+            public bool Leaving;
+            public int Resumes;
         }
 
         static readonly Regex NickRe = new Regex(@"^[0-9A-Za-z_가-힣]+$");
@@ -74,6 +81,9 @@ namespace PartyWorld.Game
 
         readonly Dictionary<int, ServerPlayer> _players = new Dictionary<int, ServerPlayer>();
         readonly Dictionary<int, int> _pending = new Dictionary<int, int>(); // peer → 접속 시각(ms), hello 전
+        readonly Dictionary<int, int> _connToPlayer = new Dictionary<int, int>(); // 연결 번호 → 플레이어 번호
+        /// <summary>끊긴 플레이어 자리 유지 시간 (ms). 0이면 재접속 기능 끔</summary>
+        public int ReconnectGraceMs = NetConfig.ReconnectGraceMs;
         readonly List<SnapshotEntry> _entries = new List<SnapshotEntry>();
         readonly List<(int peer, int atMs)> _closeLater = new List<(int, int)>();
         WsServer _net;
@@ -149,7 +159,7 @@ namespace PartyWorld.Game
             Map.UpdateWorld(Tick);
             foreach (ServerPlayer sp in _players.Values)
             {
-                sp.Body.Frozen = Mode.IsFrozen(sp.PeerId);
+                sp.Body.Frozen = sp.AwaySinceMs > 0 || Mode.IsFrozen(sp.PeerId);
                 StepPlayer(sp, dt);
             }
             Mode.ServerTick(Tick);
@@ -185,39 +195,62 @@ namespace PartyWorld.Game
                         OnText(e.PeerId, e.Text);
                         break;
                     case WsServer.EventKind.Binary:
-                        if (e.Data.Length > 0 && e.Data[0] == NetConfig.MsgInput) OnInput(e.PeerId, e.Data);
-                        else Violation(e.PeerId, "binary_type");
+                        if (e.Data.Length > 0 && e.Data[0] == NetConfig.MsgInput) OnInput(PlayerOf(e.PeerId), e.Data);
+                        else Violation(PlayerOf(e.PeerId), "binary_type");
                         break;
                 }
             }
         }
 
-        void OnText(int peerId, string text)
+        /// <summary>연결 번호 → 플레이어 번호 (입장 전·버려진 연결은 -1)</summary>
+        int PlayerOf(int conn) => _connToPlayer.TryGetValue(conn, out int pid) ? pid : -1;
+
+        void OnText(int conn, string text)
         {
+            int pid = PlayerOf(conn);
             ControlMessage m = ControlMessage.FromJson(text);
             if (m == null)
             {
-                Violation(peerId, "bad_json");
+                Violation(pid, "bad_json");
                 return;
             }
             switch (m.t)
             {
-                case "hello": OnHello(peerId, m); break;
-                case "emote": OnEmote(peerId, m.emote); break;
-                case "leave": break; // 재접속(6단계)이 생기면 자리를 남기지 않는 표시로 쓴다
-                default: Violation(peerId, "unknown_message"); break;
+                case "hello": OnHello(conn, m); break;
+                case "emote": OnEmote(pid, m.emote); break;
+                case "leave":
+                    // 스스로 나감 → 자리를 남기지 않는다
+                    if (_players.TryGetValue(pid, out ServerPlayer lp) && lp.Conn == conn) lp.Leaving = true;
+                    break;
+                default: Violation(pid, "unknown_message"); break;
             }
         }
 
-        void OnDisconnected(int peerId)
+        void OnDisconnected(int conn)
         {
-            _pending.Remove(peerId);
-            if (_players.TryGetValue(peerId, out ServerPlayer sp)) RemovePlayer(sp);
+            _pending.Remove(conn);
+            if (!_connToPlayer.TryGetValue(conn, out int pid)) return;
+            _connToPlayer.Remove(conn);
+            if (!_players.TryGetValue(pid, out ServerPlayer sp) || sp.Conn != conn) return; // 이미 새 연결로 넘어감
+            if (sp.Kicked || sp.Leaving || ReconnectGraceMs <= 0) RemovePlayer(sp);
+            else GoAway(sp);
+        }
+
+        /// <summary>연결만 끊김: 자리(위치·점수)를 ReconnectGraceMs 동안 남겨 두고 멈춰 둔다</summary>
+        void GoAway(ServerPlayer sp)
+        {
+            if (sp.AwaySinceMs > 0) return;
+            sp.AwaySinceMs = NowMs;
+            sp.InputQueue.Clear();
+            sp.LastMove = default;
+            Count("away");
+            Debug.Log($"[SERVER] player {sp.PeerId} ({sp.Nickname}) disconnected — holding seat for {ReconnectGraceMs / 1000}s");
         }
 
         void RemovePlayer(ServerPlayer sp)
         {
             if (!_players.Remove(sp.PeerId)) return;
+            _connToPlayer.Remove(sp.Conn);
             _ = RecordSession(sp);
             Mode.OnPlayerLeft(sp.PeerId);
             if (sp.Body != null) Destroy(sp.Body.gameObject);
@@ -237,18 +270,26 @@ namespace PartyWorld.Game
             }
             foreach (int id in expired) Reject(id, "hello_timeout");
 
-            var silent = new List<ServerPlayer>();
-            foreach (ServerPlayer sp in _players.Values)
+            foreach (ServerPlayer sp in new List<ServerPlayer>(_players.Values))
             {
-                if (!sp.Kicked && now - sp.LastInputMs > NetConfig.InputSilenceMs) silent.Add(sp);
-            }
-            foreach (ServerPlayer sp in silent)
-            {
-                // 연결은 열려 있다고 나오지만 입력이 끊김 (회선이 조용히 끊긴 경우) → 내보냄
+                if (sp.AwaySinceMs > 0)
+                {
+                    if (now - sp.AwaySinceMs > ReconnectGraceMs)
+                    {
+                        Count("away_expired");
+                        Debug.Log($"[SERVER] player {sp.PeerId} ({sp.Nickname}) did not come back in {ReconnectGraceMs / 1000}s — removing");
+                        RemovePlayer(sp);
+                    }
+                    continue;
+                }
+                if (sp.Kicked || now - sp.LastInputMs <= NetConfig.InputSilenceMs) continue;
+                // 연결은 열려 있다고 나오지만 입력이 끊김 (회선이 조용히 끊긴 경우) → 연결을 끊고 자리만 남김
                 Count("silent_dropped");
                 Debug.Log($"[SERVER] player {sp.PeerId} ({sp.Nickname}) silent — disconnecting");
-                _net.Disconnect(sp.PeerId);
-                RemovePlayer(sp);
+                _connToPlayer.Remove(sp.Conn);
+                _net.Disconnect(sp.Conn);
+                if (ReconnectGraceMs > 0 && !sp.Leaving) GoAway(sp);
+                else RemovePlayer(sp);
             }
         }
 
@@ -271,7 +312,8 @@ namespace PartyWorld.Game
                 Reject(peerId, "version_mismatch");
                 return;
             }
-            if (_players.Count >= MaxPlayers)
+            ServerPlayer resumeSp = FindResumable(d.resume);
+            if (_players.Count >= MaxPlayers && resumeSp == null)
             {
                 Reject(peerId, "room_full");
                 return;
@@ -298,6 +340,13 @@ namespace PartyWorld.Game
             {
                 Debug.Log($"[SERVER] auth failed for peer {peerId}: {auth.Reason}");
                 Reject(peerId, "auth_failed");
+                return;
+            }
+            // 같은 세션 토큰 + 같은 계정 → 남겨 둔 자리를 이어받는다
+            resumeSp = FindResumable(d.resume);
+            if (resumeSp != null && (AuthMode == "dev" || resumeSp.Uid == auth.Uid))
+            {
+                Resume(peerId, resumeSp);
                 return;
             }
 
@@ -339,6 +388,8 @@ namespace PartyWorld.Game
             var sp = new ServerPlayer
             {
                 PeerId = peerId,
+                Conn = peerId,
+                SessionToken = NewSessionToken(),
                 Uid = auth.Uid,
                 Color = color,
                 Hat = hat,
@@ -356,6 +407,7 @@ namespace PartyWorld.Game
             sp.Body.PeerId = peerId;
             sp.Body.World = Map;
             _players[peerId] = sp;
+            _connToPlayer[peerId] = peerId;
             sp.Body.Teleport(Mode.OnPlayerJoined(peerId, nickname));
             Count("joined");
 
@@ -369,6 +421,7 @@ namespace PartyWorld.Game
                 mode_id = Mode.ModeId,
                 tick = Tick,
                 players = roster.ToArray(),
+                session = sp.SessionToken,
             }.ToJson());
             _net.SendText(peerId, ModeStateJson());
             string joined = new ControlMessage { t = "joined", player = Info(sp) }.ToJson();
@@ -377,6 +430,51 @@ namespace PartyWorld.Game
                 if (id != peerId) _net.SendText(id, joined);
             }
             Debug.Log($"[SERVER] player {peerId} joined as '{nickname}' ({sp.Platform}) [{_players.Count}/{MaxPlayers}]");
+        }
+
+        static string NewSessionToken()
+        {
+            var b = new byte[16];
+            using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create()) rng.GetBytes(b);
+            return System.BitConverter.ToString(b).Replace("-", "").ToLowerInvariant();
+        }
+
+        ServerPlayer FindResumable(string token)
+        {
+            if (string.IsNullOrEmpty(token) || ReconnectGraceMs <= 0) return null;
+            foreach (ServerPlayer sp in _players.Values)
+            {
+                if (sp.SessionToken == token && !sp.Kicked && !sp.Leaving) return sp;
+            }
+            return null;
+        }
+
+        /// <summary>새 연결(conn)이 끊겼던 자리를 이어받는다. 위치·점수·모드 상태 그대로</summary>
+        void Resume(int conn, ServerPlayer sp)
+        {
+            _pending.Remove(conn);
+            if (sp.Conn != conn && _connToPlayer.Remove(sp.Conn)) _net.Disconnect(sp.Conn); // 서버가 아직 끊김을 몰랐던 옛 연결
+            sp.Conn = conn;
+            _connToPlayer[conn] = sp.PeerId;
+            sp.AwaySinceMs = 0;
+            sp.LastInputMs = NowMs;
+            sp.RateWindowMs = NowMs;
+            sp.RateCount = 0;
+            sp.InputQueue.Clear();
+            sp.LastSeq = 0; // 새 클라이언트 화면은 입력 번호를 처음부터 센다
+            sp.Ack = 0;
+            sp.Credit = 0f;
+            sp.Resumes++;
+            Count("resumed");
+            var roster = new List<PlayerInfo>();
+            foreach (ServerPlayer other in _players.Values) roster.Add(Info(other));
+            _net.SendText(conn, new ControlMessage
+            {
+                t = "welcome", peer_id = sp.PeerId, map_id = Map.MapId, mode_id = Mode.ModeId, tick = Tick,
+                players = roster.ToArray(), session = sp.SessionToken, resumed = true,
+            }.ToJson());
+            _net.SendText(conn, ModeStateJson());
+            Debug.Log($"[SERVER] player {sp.PeerId} ({sp.Nickname}) resumed on connection {conn}");
         }
 
         public static string SanitizeNickname(string v)
@@ -420,10 +518,15 @@ namespace PartyWorld.Game
             if (!_players.TryGetValue(peerId, out ServerPlayer sp)) return;
             Count("kicked:" + reason);
             Debug.Log($"[SERVER] kicking player {peerId}: {reason}");
-            _net.SendText(peerId, new ControlMessage { t = "reject", reason = reason }.ToJson());
-            _closeLater.Add((peerId, NowMs + 300));
             sp.InputQueue.Clear();
             sp.Kicked = true;
+            if (sp.AwaySinceMs > 0)
+            {
+                RemovePlayer(sp); // 연결이 없는 남겨 둔 자리 → 바로 정리
+                return;
+            }
+            _net.SendText(sp.Conn, new ControlMessage { t = "reject", reason = reason }.ToJson());
+            _closeLater.Add((sp.Conn, NowMs + 300));
         }
 
         void Violation(int peerId, string what)
@@ -596,7 +699,7 @@ namespace PartyWorld.Game
             var ids = new List<int>(_players.Count);
             foreach (ServerPlayer sp in _players.Values)
             {
-                if (!sp.Kicked && _net.IsOpen(sp.PeerId)) ids.Add(sp.PeerId);
+                if (!sp.Kicked && sp.AwaySinceMs == 0 && _net.IsOpen(sp.Conn)) ids.Add(sp.Conn);
             }
             return ids;
         }
@@ -632,24 +735,24 @@ namespace PartyWorld.Game
 
         public void NotifyPlayer(int peerId, string text)
         {
-            if (_players.TryGetValue(peerId, out ServerPlayer sp) && !sp.Kicked)
+            if (_players.TryGetValue(peerId, out ServerPlayer sp) && !sp.Kicked && sp.AwaySinceMs == 0)
             {
-                _net.SendText(peerId, new ControlMessage { t = "notice", text = text }.ToJson());
+                _net.SendText(sp.Conn, new ControlMessage { t = "notice", text = text }.ToJson());
             }
         }
 
         /// <summary>다른 서버(로비/미니게임)로 보낸다. 클라이언트가 스스로 끊고 새 주소로 접속.</summary>
         public void TransferPlayer(int peerId, string route, string target)
         {
-            if (!_players.TryGetValue(peerId, out ServerPlayer sp) || sp.Kicked) return;
+            if (!_players.TryGetValue(peerId, out ServerPlayer sp) || sp.Kicked || sp.AwaySinceMs > 0) return;
             Count("transfers");
             Debug.Log($"[SERVER] transfer {peerId} ({sp.Nickname}) -> {route} [{target}]");
-            _net.SendText(peerId, new ControlMessage { t = "transfer", route = route, target = target }.ToJson());
+            _net.SendText(sp.Conn, new ControlMessage { t = "transfer", route = route, target = target }.ToJson());
         }
 
         public void TransferAll(string route, string target)
         {
-            foreach (int id in ActiveIds()) TransferPlayer(id, route, target);
+            foreach (int id in new List<int>(_players.Keys)) TransferPlayer(id, route, target);
         }
 
         string ModeStateJson() => MiniJson.Serialize(new Dictionary<string, object> { { "t", "mode_state" }, { "state", Mode.PublicState() } });

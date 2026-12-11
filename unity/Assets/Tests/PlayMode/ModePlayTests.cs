@@ -1,5 +1,6 @@
 ﻿using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using PartyWorld.Game;
 using PartyWorld.Modes;
@@ -97,6 +98,56 @@ namespace PartyWorld.Tests
             yield return WaitUntil(() => a.TransferUrl != "" && b.TransferUrl != "", 4f);
             Assert.AreEqual("ws://127.0.0.1:7777/", a.TransferUrl, "결과 뒤 로비로 이동 요청");
         }
+
+        /// <summary>짧은 라운드 하나를 봇 2명으로 끝까지 돌리고, 경기 중간에 check로 모드별 확인</summary>
+        IEnumerator PlayShortRound(string mode, float roundSec, System.Action<GameMode, GameClient, GameClient> check)
+        {
+            _server = StartMode(mode, new ModeConfig { MinPlayers = 2, WaitSec = 0.5f, CountdownSec = 1f, RoundSec = roundSec, ResultsSec = 1.5f, Lobby = "" });
+            GameClient a = AddBot(_server, "토끼");
+            GameClient b = AddBot(_server, "여우");
+            yield return WaitUntil(() => a.Welcomed && b.Welcomed, 5f);
+            Assert.AreEqual(ModeRegistry.Modes[mode].MapId, a.MapId);
+            yield return WaitUntil(() => Phase(a) == "playing", 6f);
+            Assert.AreEqual("playing", Phase(a), mode + ": 경기 시작");
+            yield return WaitUntil(() => Phase(a) != "playing" || _server.Tick - _server.Mode.RoundStartTick > (roundSec - 1.5f) * 60, roundSec + 2f);
+            Debug.Log($"[TEST] {mode} corrections a={a.Controller.Corrections} b={b.Controller.Corrections} board={string.Join(" | ", (a.ModeState["board"] as List<object>) ?? new List<object>())}");
+            check(_server.Mode, a, b);
+            Assert.Less(a.Controller.Corrections, 150, mode + ": 예측 보정이 적음");
+            yield return WaitUntil(() => Phase(a) == "results", roundSec + 3f);
+            Assert.AreEqual("results", Phase(a), mode + ": 결과");
+            Assert.AreEqual(1, _server.RoundsCompleted);
+            Assert.AreEqual(2, (a.ModeState["results"] as List<object>).Count);
+            yield return WaitUntil(() => Phase(a) == "waiting", 4f);
+            Assert.AreEqual("waiting", Phase(a), mode + ": 로비 주소가 없으면 다시 대기");
+            Assert.AreEqual("", a.TransferUrl);
+        }
+
+        [UnityTest]
+        public IEnumerator SurvivalRound() => PlayShortRound("survival", 12f, (m, a, b) =>
+        {
+            Assert.AreNotEqual(0, ((Maps.SurvivalArenaMap)_server.Map).CrumbleStart, "무너짐 시계 시작");
+            Assert.IsTrue(m.Entries.Values.All(e => e.I("lives") >= 1), "목숨 기록");
+        });
+
+        [UnityTest]
+        public IEnumerator RacingRound() => PlayShortRound("racing", 12f, (m, a, b) =>
+        {
+            Assert.IsTrue(m.Entries.Values.Any(e => e.I("next_cp") >= 2 || e.I("lap") > 0), "봇이 북쪽 체크포인트 통과");
+        });
+
+        [UnityTest]
+        public IEnumerator CoopRound() => PlayShortRound("coop", 12f, (m, a, b) =>
+        {
+            var coop = (CoopMode)m;
+            Assert.AreEqual(2, coop.Required, "두 명이면 발판 2개");
+            Assert.GreaterOrEqual(coop.Stage, 1, "둘이 함께 발판을 밟아 첫 문을 엶");
+        });
+
+        [UnityTest]
+        public IEnumerator PartyRound() => PlayShortRound("party", 12f, (m, a, b) =>
+        {
+            Assert.Greater(m.Entries.Values.Sum(e => e.Score), 0, "봇이 보물을 주움");
+        });
 
         [UnityTest]
         public IEnumerator LobbyPortalTransfersToOpenGame()

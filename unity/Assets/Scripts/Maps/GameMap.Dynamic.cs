@@ -130,6 +130,8 @@ namespace PartyWorld.Maps
             return _gates.Count - 1;
         }
 
+        public int GateCount => _gates.Count;
+
         public void SetGateOpen(int i, bool open)
         {
             if (i < 0 || i >= _gates.Count) return;
@@ -287,6 +289,7 @@ namespace PartyWorld.Maps
         /// <summary>틱 번호에 맞춰 발판·막대·장애물 위치를 놓는다 (시뮬레이션 직전에 호출)</summary>
         public void UpdateWorld(int tick)
         {
+            OnUpdateWorld(tick);
             if (!HasDynamicWorld && _itemNodes.Count == 0) return;
             for (int i = 0; i < _movers.Count; i++) _movers[i].Node.localPosition = G(MoverPosG(i, tick));
             foreach (Sweeper s in _sweepers) s.Pivot.localRotation = GRot(new Vector3(0, SweeperAngle(s, tick) * Mathf.Rad2Deg, 0));
@@ -338,6 +341,7 @@ namespace PartyWorld.Maps
         /// <summary>이동 직전: 이동 발판 위에 서 있으면 발판이 움직인 만큼 함께 이동</summary>
         public void PreMove(PlayerBody body, int tick)
         {
+            body.Displace(ExtraDisplace(body, tick));
             if (body.FloorMover < 0 || body.FloorMover >= _movers.Count) return;
             body.Displace(G(MoverPosG(body.FloorMover, tick) - MoverPosG(body.FloorMover, tick - 1)));
         }
@@ -479,6 +483,17 @@ namespace PartyWorld.Maps
         // ================================================================ 모드 연동 (하위 맵에서 재정의)
 
         /// <summary>출발선 (Unity 좌표)</summary>
+        /// <summary>맵 고유 틱 처리 (무너지는 타일, 문 등). 서버·클라이언트가 같은 틱으로 같은 결과</summary>
+        protected virtual void OnUpdateWorld(int tick) { }
+
+        /// <summary>맵 고유 밀림 (바람 등, Unity 좌표, 한 틱 이동량)</summary>
+        protected virtual Vector3 ExtraDisplace(PlayerBody body, int tick) => Vector3.zero;
+
+        public int SweeperCount => _sweepers.Count;
+        /// <summary>막대 각도 (Godot 공간, 라디안)</summary>
+        public float SweeperAngleAt(int i, int tick) => SweeperAngle(_sweepers[i], tick);
+        public int SweeperArms(int i) => _sweepers[i].Arms;
+
         public virtual Vector3 GetStartPoint(int index) => GetSpawnPoint(index);
 
         /// <summary>클라이언트: 서버가 보낸 모드 상태를 화면에 반영 (문 열림, 코인 등)</summary>

@@ -376,7 +376,7 @@ namespace PartyWorld.Modes
                 results.Add(new Dictionary<string, object>
                 {
                     { "peer_id", e.PeerId }, { "nickname", e.Nickname }, { "rank", rank },
-                    { "score", ScoreText(e) }, { "win", win }, { "xp", XpFor(rank, n, win) },
+                    { "score", ScoreText(e) }, { "win", win }, { "xp", XpForRank(rank, n, win) },
                 });
             }
             LastResults = results;
@@ -388,6 +388,8 @@ namespace PartyWorld.Modes
 
         /// <summary>참여만 해도 20, 순위 보너스, 승리 보너스</summary>
         public static int XpFor(int rank, int n, bool win) => 20 + (n - rank) * 5 + (win ? 30 : 0);
+
+        protected virtual int XpForRank(int rank, int n, bool win) => XpFor(rank, n, win);
 
         void AfterResults()
         {

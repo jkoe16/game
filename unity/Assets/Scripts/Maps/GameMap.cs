@@ -10,7 +10,7 @@ namespace PartyWorld.Maps
     /// 회전도 같은 이유로 X·Y축 회전 부호를 바꾼다.
     /// 충돌(바닥·벽)은 서버와 클라이언트가 같아야 하므로 Headless(그래픽 없음)에서도 만들고, 장식은 그래픽이 있을 때만 만든다.
     /// </summary>
-    public abstract class GameMap : MonoBehaviour
+    public abstract partial class GameMap : MonoBehaviour
     {
         public string MapId = "";
         public string DisplayName = "";
@@ -23,6 +23,9 @@ namespace PartyWorld.Maps
         readonly Dictionary<Color, Material> _materials = new Dictionary<Color, Material>();
 
         /// <summary>그래픽이 없는 환경 (전용 서버). 장식·글자를 만들지 않는다.</summary>
+        /// <summary>밝기만 바꾼 색 (Color * 숫자는 투명도까지 바꿔 반투명 재질이 되므로 쓰지 않는다)</summary>
+        public static Color Shade(Color c, float f) => new Color(Mathf.Clamp01(c.r * f), Mathf.Clamp01(c.g * f), Mathf.Clamp01(c.b * f), c.a);
+
         public static bool Headless => SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null;
 
         /// <summary>맵을 만든다. 서버·클라이언트 모두 같은 순서로 호출.</summary>
@@ -118,19 +121,20 @@ namespace PartyWorld.Maps
             Color[] leaves = { new Color(0.42f, 0.78f, 0.45f), new Color(0.98f, 0.72f, 0.8f), new Color(0.55f, 0.82f, 0.4f) };
             Color leaf = leaves[((style % 3) + 3) % 3];
             AddSphere(pos + new Vector3(0f, trunkH + 0.9f * size, 0f), 1.4f * size, leaf);
-            AddSphere(pos + new Vector3(0.7f * size, trunkH + 0.4f * size, 0.3f * size), 0.9f * size, leaf * 0.95f);
-            AddSphere(pos + new Vector3(-0.6f * size, trunkH + 0.5f * size, -0.4f * size), 0.85f * size, leaf * 1.05f);
+            AddSphere(pos + new Vector3(0.7f * size, trunkH + 0.4f * size, 0.3f * size), 0.9f * size, Shade(leaf, 0.95f));
+            AddSphere(pos + new Vector3(-0.6f * size, trunkH + 0.5f * size, -0.4f * size), 0.85f * size, Shade(leaf, 1.05f));
         }
 
         /// <summary>떠 있는 글자 (항상 카메라를 바라봄)</summary>
-        public void AddLabel(Vector3 pos, string text, int size, Color color)
+        public TextMesh AddLabel(Vector3 pos, string text, int size, Color color)
         {
-            if (Headless) return;
+            if (Headless) return null;
             var go = new GameObject("Label");
             go.transform.SetParent(transform, false);
             go.transform.localPosition = G(pos);
-            MakeText(go, text, size / 72f * 0.5f, color);
+            TextMesh tm = MakeText(go, text, size / 72f * 0.5f, color);
             go.AddComponent<Billboard>();
+            return tm;
         }
 
         /// <summary>한글이 나오는 3D 글자 (NanumGothic). scale 1 ≈ 글자 높이 1m</summary>

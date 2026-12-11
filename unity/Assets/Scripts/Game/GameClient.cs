@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using PartyWorld.CameraRig;
 using PartyWorld.Maps;
+using PartyWorld.Modes;
 using PartyWorld.Net;
 using PartyWorld.Player;
 using PartyWorld.UI;
@@ -46,6 +47,19 @@ namespace PartyWorld.Game
         public IReadOnlyDictionary<int, RemotePlayer> Remotes => _remotes;
         public readonly HashSet<int> RemoteIdsSeen = new HashSet<int>();
         public readonly List<string> Notices = new List<string>();
+        /// <summary>서버 게임 모드의 공개 상태 (mode_state). 화면 HUD가 읽는다.</summary>
+        public Dictionary<string, object> ModeState { get; private set; }
+        public string MapId { get; private set; } = "";
+        public string Announce { get; private set; } = "";
+        public float AnnounceUntil { get; private set; }
+        public string ModeId { get; private set; } = "";
+        /// <summary>서버가 다른 서버로 옮기라고 했을 때의 새 주소 ("" = 없음)</summary>
+        public string TransferUrl { get; private set; } = "";
+        public string TransferTarget { get; private set; } = "";
+        /// <summary>옮겨 가야 할 때 (새 주소, 목적 모드). 받는 쪽이 이 클라이언트를 지우고 새로 만든다.</summary>
+        public event Action<string, string> TransferRequested;
+        /// <summary>오프라인 시작 맵 (테스트·연습용)</summary>
+        public string OfflineMapId = "lobby_plaza";
 
         readonly Dictionary<int, RemotePlayer> _remotes = new Dictionary<int, RemotePlayer>();
         readonly List<SnapshotEntry> _snap = new List<SnapshotEntry>();
@@ -79,7 +93,7 @@ namespace PartyWorld.Game
 
         void StartOffline()
         {
-            LoadMap();
+            LoadMap(OfflineMapId);
             Welcomed = true;
             MyId = 0;
             SpawnLocal(_map.GetSpawnPoint(0));
@@ -113,7 +127,7 @@ namespace PartyWorld.Game
                             break;
                         case WsClient.EventKind.Closed:
                             Disconnected = true;
-                            if (RejectReason == "") SetStatus(Welcomed ? "서버와 연결이 끊겼어요" : "서버에 연결하지 못했어요");
+                            if (RejectReason == "" && TransferUrl == "") SetStatus(Welcomed ? "서버와 연결이 끊겼어요" : "서버에 연결하지 못했어요");
                             break;
                     }
                 }
@@ -149,6 +163,11 @@ namespace PartyWorld.Game
 
         void OnText(string text)
         {
+            if (text.Contains("\"mode_state\""))
+            {
+                OnModeState(text);
+                return;
+            }
             ControlMessage m = ControlMessage.FromJson(text);
             if (m == null) return;
             switch (m.t)
@@ -175,9 +194,18 @@ namespace PartyWorld.Game
                         rp.Visual.PlayEmote(m.emote);
                     }
                     break;
+                case "transfer":
+                    OnTransfer(m.route, m.target);
+                    break;
                 case "notice":
                     Notices.Add(m.text);
-                    SetStatus(m.text);
+                    if (m.text != null && m.text.StartsWith("!"))
+                    {
+                        // 화면 가운데 큰 알림 (아이템·체크포인트·이벤트)
+                        Announce = m.text.Substring(1);
+                        AnnounceUntil = Time.realtimeSinceStartup + 3f;
+                    }
+                    else SetStatus(m.text);
                     break;
             }
         }
@@ -185,7 +213,7 @@ namespace PartyWorld.Game
         void OnWelcome(ControlMessage d)
         {
             if (Welcomed) return;
-            if (d.map_id != "lobby_plaza")
+            if (!IsKnownMap(d.map_id))
             {
                 SetStatus("알 수 없는 맵: " + d.map_id);
                 return;
@@ -195,7 +223,9 @@ namespace PartyWorld.Game
             LatestTick = d.tick;
             _serverTickEst = LatestTick;
             _lastSnapshotTime = Time.realtimeSinceStartup;
-            LoadMap();
+            MapId = d.map_id;
+            ModeId = d.mode_id ?? "";
+            LoadMap(d.map_id);
             if (d.players != null)
             {
                 foreach (PlayerInfo info in d.players)
@@ -227,6 +257,7 @@ namespace PartyWorld.Game
             {
                 if (e.Id == MyId)
                 {
+                    if (LocalBody != null) LocalBody.Frozen = (e.Flags & SnapshotEntry.FlagFrozen) != 0;
                     if (Controller != null) Controller.Reconcile(e);
                 }
                 else if (_remotes.TryGetValue(e.Id, out RemotePlayer r))
@@ -235,6 +266,61 @@ namespace PartyWorld.Game
                     RemoteIdsSeen.Add(e.Id);
                 }
             }
+        }
+
+        // ------------------------------------------------------------------ 게임 모드
+
+        void OnModeState(string text)
+        {
+            if (!(Auth.MiniJson.Parse(text) is Dictionary<string, object> msg)) return;
+            Dictionary<string, object> st = Auth.MiniJson.Obj(msg, "state");
+            if (st == null) return;
+            ModeState = st;
+            if (_map == null) return;
+            _map.RoundStartTick = (int)Auth.MiniJson.Long(st, "round_start_tick");
+            _map.ApplyModeState(st);
+            var items = new List<float[]>();
+            Dictionary<string, object> extra = Auth.MiniJson.Obj(st, "extra");
+            if (extra != null && extra.TryGetValue("items", out object io) && io is List<object> list)
+            {
+                foreach (object it in list)
+                {
+                    if (!(it is List<object> a) || a.Count < 5) continue;
+                    var f = new float[5];
+                    for (int i = 0; i < 5; i++) f[i] = Convert.ToSingle(a[i]);
+                    items.Add(f);
+                }
+            }
+            _map.RenderItems(items);
+        }
+
+        /// <summary>서버가 다른 서버로 옮기라고 함: 같은 계정으로 새 주소에 다시 접속 (받는 쪽이 처리)</summary>
+        void OnTransfer(string route, string target)
+        {
+            string url = ResolveRoute(Url, route);
+            if (url == "")
+            {
+                SetStatus("이동할 서버 주소가 잘못됐어요");
+                return;
+            }
+            TransferUrl = url;
+            TransferTarget = target ?? "";
+            SetStatus("이동하는 중...");
+            Leave();
+            TransferRequested?.Invoke(url, TransferTarget);
+        }
+
+        /// <summary>":7781" = 지금 주소의 포트만 바꿈, "ws://…" / "wss://…" = 그대로</summary>
+        public static string ResolveRoute(string current, string route)
+        {
+            if (string.IsNullOrEmpty(route)) return "";
+            if (route.StartsWith("ws://") || route.StartsWith("wss://")) return route;
+            if (route.StartsWith(":") && int.TryParse(route.Substring(1), out int port) && port > 0 && port < 65536
+                && Uri.TryCreate(current, UriKind.Absolute, out Uri u))
+            {
+                return new UriBuilder(u) { Port = port }.Uri.ToString();
+            }
+            return "";
         }
 
         // ------------------------------------------------------------------ 감정표현
@@ -266,18 +352,26 @@ namespace PartyWorld.Game
 
         // ------------------------------------------------------------------ 월드 구성
 
-        void LoadMap()
+        static bool IsKnownMap(string mapId)
+        {
+            foreach (var kv in ModeRegistry.Modes) if (kv.Value.MapId == mapId) return true;
+            return false;
+        }
+
+        void LoadMap(string mapId)
         {
             if (ShareServerMap)
             {
-                _map = FindAnyObjectByType<LobbyPlazaMap>();
-                if (_map != null) return;
+                foreach (GameMap m in FindObjectsByType<GameMap>(FindObjectsSortMode.None))
+                {
+                    if (m.MapId == mapId)
+                    {
+                        _map = m;
+                        return;
+                    }
+                }
             }
-            var go = new GameObject("Map");
-            go.transform.SetParent(_root, false);
-            var plaza = go.AddComponent<LobbyPlazaMap>();
-            plaza.Build();
-            _map = plaza;
+            _map = ModeRegistry.CreateMap(mapId, _root);
             if (BotMode == "" && !GameMap.Headless)
             {
                 RenderSettings.fog = true;
@@ -311,6 +405,9 @@ namespace PartyWorld.Game
             Controller.SpawnPoint = _map.GetSpawnPoint(0);
             Controller.KillHeight = _map.KillHeight;
             Controller.BotMode = BotMode;
+            Controller.Map = _map;
+            LocalBody.World = _map;
+            Controller.BotTarget = p => _map.GetBotTarget(p, ModeState, MyId);
             if (!Offline) Controller.SendPacket = data => _ws.SendBinary(data);
 
             if (BotMode != "") return; // 봇은 모습·카메라가 필요 없다

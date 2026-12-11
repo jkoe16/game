@@ -57,7 +57,9 @@ namespace PartyWorld.Auth
             switch (v)
             {
                 case long l: return l;
+                case int i: return i;
                 case double x: return (long)x;
+                case float fl: return (long)fl;
                 case string s when long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out long r): return r;
                 default: return fallback;
             }

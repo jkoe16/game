@@ -25,6 +25,7 @@ namespace PartyWorld.Maps
             public string Mode;
             public Vector3 Center; // Unity 좌표
             public float Radius;
+            public TextMesh Status;
         }
 
         static readonly (string name, Color color, string mode)[] ModePortals =
@@ -110,8 +111,8 @@ namespace PartyWorld.Maps
                 AddBox(center - side + new Vector3(0, 1.75f, 0), new Vector3(0.5f, 3.5f, 0.5f), c, rot);
                 BuildPortalVisual(center, ang, c);
                 AddLabel(center + new Vector3(0, 5.6f, 0), ModePortals[i].name, 84, Color.Lerp(c, Color.white, 0.55f));
-                AddLabel(center + new Vector3(0, 4.85f, 0), "곧 열려요", 44, new Color(1, 1, 1, 0.9f));
-                Portals.Add(new Portal { Name = ModePortals[i].name, Color = c, Mode = ModePortals[i].mode, Center = G(center), Radius = 2f });
+                TextMesh status = AddLabel(center + new Vector3(0, 4.85f, 0), "곧 열려요", 44, new Color(1, 1, 1, 0.9f));
+                Portals.Add(new Portal { Name = ModePortals[i].name, Color = c, Mode = ModePortals[i].mode, Center = G(center), Radius = 2f, Status = status });
             }
 
             // ---------------------------------------------------------------- 나무 (줄기 충돌 위치 유지) & 벤치
@@ -170,6 +171,18 @@ namespace PartyWorld.Maps
                 AddSphere(new Vector3(Mathf.Cos(t) * 2.28f, 2.1f + Mathf.Sin(t) * 2.28f, 0f), 0.26f, c, default, root);
             }
             AddSphere(new Vector3(0f, 2.1f, 0f), 1.9f, new Color(c.r, c.g, c.b, 0.35f), new Vector3(1f, 1f, 0.05f), root);
+        }
+
+        /// <summary>서버가 열어 둔 게임은 "들어가기", 아니면 "곧 열려요"</summary>
+        public override void ApplyModeState(System.Collections.Generic.Dictionary<string, object> state)
+        {
+            var extra = PartyWorld.Auth.MiniJson.Obj(state, "extra");
+            var open = extra != null && extra.TryGetValue("open_modes", out object o) ? o as System.Collections.Generic.List<object> : null;
+            foreach (Portal p in Portals)
+            {
+                if (p.Status == null) continue;
+                p.Status.text = open != null && open.Contains(p.Mode) ? "서 있으면 들어가요" : "곧 열려요";
+            }
         }
     }
 }

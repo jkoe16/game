@@ -1,0 +1,456 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using PartyWorld.Maps;
+using UnityEngine;
+
+namespace PartyWorld.Modes
+{
+    /// <summary>게임 모드가 서버에 부탁하는 일 (GameServer가 구현). 위치는 Unity 좌표.</summary>
+    public interface IModeHost
+    {
+        Vector3 GetPlayerPos(int peerId);
+        void TeleportPlayer(int peerId, Vector3 pos);
+        void GiveItem(int peerId, string kind, float secs);
+        void KnockPlayer(int peerId, Vector3 impulse, float stun);
+        void NotifyPlayer(int peerId, string text);
+        void TransferPlayer(int peerId, string route, string target);
+        void TransferAll(string route, string target);
+    }
+
+    /// <summary>참가자 한 명의 라운드 상태. 모드별 값은 Data에 (공개 상태에 그대로 실린다).</summary>
+    public class Entry
+    {
+        public int PeerId;
+        public string Nickname;
+        /// <summary>waiting | playing | finished | out | late | lobby</summary>
+        public string Status;
+        public int Score;
+        public readonly Dictionary<string, object> Data = new Dictionary<string, object>();
+
+        public float F(string k) => Data.TryGetValue(k, out object v) ? Convert.ToSingle(v) : 0f;
+        public int I(string k) => Data.TryGetValue(k, out object v) ? Convert.ToInt32(v) : 0;
+    }
+
+    /// <summary>
+    /// 모든 게임 모드의 공통 기반 (Godot game_mode.gd 이식, 서버 전용 규칙). 클라이언트는 PublicState()를 받아 표시만 한다.
+    /// 라운드 흐름: waiting(인원 모으기) → countdown(출발선 정렬, 이동 금지) → playing → results → (로비 복귀 | 다시 waiting)
+    /// 새 모드 = 이 클래스를 상속해 "모드별 재정의"만 구현 + 맵 + ModeRegistry 등록.
+    /// </summary>
+    public abstract class GameMode
+    {
+        public IModeHost Server;
+        public GameMap Map;
+        public string Phase = "waiting";
+        public int PhaseEndTick;
+        public int RoundStartTick;
+        public int Tick;
+        public bool Dirty = true;
+        public readonly Dictionary<int, Entry> Entries = new Dictionary<int, Entry>();
+        public List<Dictionary<string, object>> LastResults = new List<Dictionary<string, object>>();
+        public event Action<List<Dictionary<string, object>>> RoundFinished;
+
+        // 시간 설정 (틱). 실행 인자로 조정 (테스트용 단축)
+        public int MinPlayers = 2;
+        public int WaitingTicks = 10 * 60;
+        public int CountdownTicks = 3 * 60;
+        public int RoundTicks = 90 * 60;
+        public int ResultsTicks = 8 * 60;
+        /// <summary>결과 후 돌려보낼 로비 주소 ("" 이면 이 서버에서 다음 라운드 대기)</summary>
+        public string LobbyRoute = "";
+
+        // ---- 공통 재미 요소: 아이템 상자 + 판마다 랜덤 이벤트
+        public static readonly string[] ItemKinds = { "speed", "jump", "shield", "bolt", "shock", "mystery" };
+        static readonly Dictionary<string, string> ItemNames = new Dictionary<string, string>
+        {
+            { "speed", "속도 UP" }, { "jump", "점프 강화" }, { "shield", "보호막" }, { "bolt", "번개" }, { "shock", "충격파" },
+        };
+        /// <summary>물음표 상자의 순위별 가중치 [속도, 점프, 보호막, 번개, 충격파]: 1등 → 꼴찌</summary>
+        static readonly float[] MysteryLead = { 2f, 2f, 3f, 0f, 2f };
+        static readonly float[] MysteryLast = { 3f, 1f, 1f, 4f, 1f };
+        const float BoltStun = 1.3f;
+        const float ShockRadius = 6f;
+        const float ItemPickRadius = 1.4f;
+        /// <summary>[x, y, z, alive(0/1), kind] (Unity 좌표)</summary>
+        public readonly List<float[]> Items = new List<float[]>();
+        readonly Dictionary<int, int> _itemBack = new Dictionary<int, int>();
+        public int ItemRespawnTicks = 8 * 60;
+        /// <summary>레이스 모드: 상자는 물음표, 줍는 순간 순위로 아이템이 정해진다</summary>
+        public bool MysteryItems;
+        public string Event = "";
+        protected System.Random Rng = new System.Random();
+
+        public void Setup(IModeHost server, GameMap map, ModeConfig cfg)
+        {
+            Server = server;
+            Map = map;
+            if (cfg == null) return;
+            if (cfg.MinPlayers > 0) MinPlayers = cfg.MinPlayers;
+            if (cfg.WaitSec >= 0) WaitingTicks = Mathf.RoundToInt(cfg.WaitSec * 60);
+            if (cfg.CountdownSec >= 0) CountdownTicks = Mathf.RoundToInt(cfg.CountdownSec * 60);
+            if (cfg.RoundSec >= 0) RoundTicks = Mathf.RoundToInt(cfg.RoundSec * 60);
+            if (cfg.ResultsSec >= 0) ResultsTicks = Mathf.RoundToInt(cfg.ResultsSec * 60);
+            LobbyRoute = cfg.Lobby ?? "";
+        }
+
+        // ================================================================ 모드별 재정의
+
+        public abstract string ModeId { get; }
+        public abstract string Title { get; }
+        public virtual string RulesText => "";
+        public virtual bool IsLobby => false;
+        protected virtual void OnRoundStart() { }
+        protected virtual void ModeTick() { }
+        protected virtual bool IsOver() => false;
+        /// <summary>순위순(1등 먼저)</summary>
+        protected virtual List<Entry> Ranked() => Entries.Values.ToList();
+        protected virtual string ScoreText(Entry e) => "";
+        protected virtual bool IsWin(Entry e, int rank) => rank == 1;
+        /// <summary>모드 고유 공개 상태 (문, 코인 등)</summary>
+        protected virtual Dictionary<string, object> ExtraState() => new Dictionary<string, object>();
+        protected virtual string[] EventPool => new[] { "아이템 폭풍", "부스트 출발", "보호막 출발" };
+        protected virtual void InitEntry(Entry e) { }
+        protected virtual void OnReset() { }
+
+        protected virtual void ApplyEvent(string ev)
+        {
+            switch (ev)
+            {
+                case "아이템 폭풍": ItemRespawnTicks = 3 * 60; break;
+                case "부스트 출발": foreach (Entry e in PlayingEntries()) Server.GiveItem(e.PeerId, "speed", 3f); break;
+                case "보호막 출발": foreach (Entry e in PlayingEntries()) Server.GiveItem(e.PeerId, "shield", 6f); break;
+            }
+        }
+
+        protected static readonly Dictionary<string, string> EventText = new Dictionary<string, string>
+        {
+            { "아이템 폭풍", "아이템 상자가 3초마다 다시 생겨요" },
+            { "부스트 출발", "모두 속도 UP으로 출발!" },
+            { "보호막 출발", "모두 6초 보호막으로 출발!" },
+            { "황금 러시", "황금 별이 15초마다 나타나요!" },
+        };
+
+        /// <summary>떨어졌을 때 돌아갈 곳 (Unity 좌표). null = 탈락(관전석으로)</summary>
+        public virtual Vector3? OnFell(int peerId) => Map.GetSpawnPoint(0);
+
+        // ================================================================ 공통 흐름
+
+        /// <summary>모든 참가자 화면 가운데 위 큰 알림 ("!"로 시작하는 알림)</summary>
+        public void Announce(string text)
+        {
+            foreach (Entry e in Entries.Values) Server.NotifyPlayer(e.PeerId, "!" + text);
+        }
+
+        /// <summary>첫 완주자가 나오면 남은 시간을 secs초로 줄인다</summary>
+        protected void StartFinishTimer(int secs)
+        {
+            int end = Tick + secs * 60;
+            if (end < PhaseEndTick)
+            {
+                PhaseEndTick = end;
+                Dirty = true;
+                Announce($"첫 완주! {secs}초 안에 들어오세요");
+            }
+        }
+
+        /// <summary>입장: 시작 위치 반환 (Unity 좌표)</summary>
+        public virtual Vector3 OnPlayerJoined(int peerId, string nickname)
+        {
+            bool late = Phase == "playing" || Phase == "results" || Phase == "countdown";
+            var e = new Entry { PeerId = peerId, Nickname = nickname, Status = late ? "late" : "waiting" };
+            Entries[peerId] = e;
+            InitEntry(e);
+            Dirty = true;
+            return late ? SpectatorPoint() : Map.GetSpawnPoint(Entries.Count - 1);
+        }
+
+        public virtual void OnPlayerLeft(int peerId)
+        {
+            Entries.Remove(peerId);
+            Dirty = true;
+        }
+
+        public virtual bool IsFrozen(int peerId)
+        {
+            if (Phase == "countdown") return true;
+            return Entries.TryGetValue(peerId, out Entry e) && e.Status == "finished";
+        }
+
+        public virtual bool IsOut(int peerId) =>
+            Entries.TryGetValue(peerId, out Entry e) && (e.Status == "out" || e.Status == "late");
+
+        public virtual Vector3 SpectatorPoint() => Map.GetSpawnPoint(0);
+
+        public List<Entry> PlayingEntries() =>
+            Entries.Values.Where(e => e.Status == "playing" || e.Status == "finished" || e.Status == "out").ToList();
+
+        public virtual void ServerTick(int t)
+        {
+            Tick = t;
+            switch (Phase)
+            {
+                case "waiting":
+                    if (Entries.Count >= MinPlayers)
+                    {
+                        if (PhaseEndTick == 0)
+                        {
+                            PhaseEndTick = t + WaitingTicks;
+                            Dirty = true;
+                        }
+                        else if (t >= PhaseEndTick) BeginCountdown();
+                    }
+                    else if (PhaseEndTick != 0)
+                    {
+                        PhaseEndTick = 0;
+                        Dirty = true;
+                    }
+                    break;
+                case "countdown":
+                    if (t >= PhaseEndTick)
+                    {
+                        Phase = "playing";
+                        RoundStartTick = t;
+                        PhaseEndTick = t + RoundTicks;
+                        OnRoundStart();
+                        StartExtras();
+                        Dirty = true;
+                    }
+                    break;
+                case "playing":
+                    ItemsTick();
+                    ModeTick();
+                    if (IsOver() || t >= PhaseEndTick) EndRound();
+                    break;
+                case "results":
+                    if (t >= PhaseEndTick) AfterResults();
+                    break;
+            }
+        }
+
+        /// <summary>라운드 시작: 아이템 상자 배치 + 랜덤 이벤트 하나</summary>
+        void StartExtras()
+        {
+            Rng = new System.Random(Environment.TickCount ^ ModeId.GetHashCode());
+            ItemRespawnTicks = 8 * 60;
+            Items.Clear();
+            _itemBack.Clear();
+            foreach (Vector3 p in Map.ItemSpawns) Items.Add(new[] { p.x, p.y, p.z, 1f, BoxKind() });
+            string[] pool = EventPool;
+            Event = pool.Length > 0 ? pool[Rng.Next(pool.Length)] : "";
+            if (Event != "")
+            {
+                ApplyEvent(Event);
+                Announce($"이번 판 이벤트: {Event}! {(EventText.TryGetValue(Event, out string tx) ? tx : "")}");
+            }
+        }
+
+        void ItemsTick()
+        {
+            for (int i = 0; i < Items.Count; i++)
+            {
+                float[] it = Items[i];
+                if (it[3] < 0.5f)
+                {
+                    if (Tick >= (_itemBack.TryGetValue(i, out int back) ? back : 0))
+                    {
+                        it[3] = 1f;
+                        it[4] = BoxKind();
+                        Dirty = true;
+                    }
+                    continue;
+                }
+                var ip = new Vector3(it[0], it[1], it[2]);
+                foreach (Entry e in Entries.Values.ToList())
+                {
+                    if (e.Status != "playing") continue;
+                    Vector3 pos = Server.GetPlayerPos(e.PeerId) + new Vector3(0, 0.8f, 0);
+                    if (Vector3.Distance(pos, ip) > ItemPickRadius) continue;
+                    it[3] = 0f;
+                    _itemBack[i] = Tick + ItemRespawnTicks;
+                    List<Entry> ranked = Ranked();
+                    string kind = ItemKinds[(int)it[4]];
+                    if (kind == "mystery") kind = MysteryKind(ranked, e);
+                    if (kind == "bolt") UseBolt(ranked, e);
+                    else if (kind == "shock") UseShock(e);
+                    else
+                    {
+                        // 역전 기회: 뒤처진 절반은 효과가 1.5배 길다
+                        bool behind = ranked.Count >= 2 && ranked.IndexOf(e) >= ranked.Count / 2;
+                        float secs = (kind == "speed" ? 3f : 6f) * (behind ? 1.5f : 1f);
+                        Server.GiveItem(e.PeerId, kind, secs);
+                        Server.NotifyPlayer(e.PeerId, "!" + ItemNames[kind] + (behind ? " (역전 찬스 1.5배!)" : ""));
+                    }
+                    Dirty = true;
+                    break;
+                }
+            }
+        }
+
+        float BoxKind() => MysteryItems ? ItemKinds.Length - 1 : Rng.Next(3);
+
+        /// <summary>순위에 따라 아이템: 1등은 번개가 안 나오고 꼴찌일수록 번개가 잘 나온다</summary>
+        string MysteryKind(List<Entry> ranked, Entry e)
+        {
+            int n = ranked.Count;
+            float r = n >= 2 ? (float)ranked.IndexOf(e) / (n - 1) : 0f;
+            var w = new float[5];
+            float total = 0f;
+            for (int k = 0; k < 5; k++)
+            {
+                w[k] = Mathf.Lerp(MysteryLead[k], MysteryLast[k], r);
+                if (n < 2 && k == 3) w[k] = 0f; // 혼자면 번개 의미 없음
+                total += w[k];
+            }
+            double roll = Rng.NextDouble() * total;
+            for (int k = 0; k < 5; k++)
+            {
+                roll -= w[k];
+                if (roll < 0) return ItemKinds[k];
+            }
+            return ItemKinds[0];
+        }
+
+        /// <summary>번개: 나보다 앞선 사람 모두 잠깐 넘어진다 (보호막이면 막힘)</summary>
+        void UseBolt(List<Entry> ranked, Entry e)
+        {
+            int mine = ranked.IndexOf(e);
+            int hit = 0;
+            for (int i = 0; i < mine; i++)
+            {
+                Entry o = ranked[i];
+                if (o.Status != "playing") continue;
+                hit++;
+                Server.KnockPlayer(o.PeerId, new Vector3(0, 5f, 0), BoltStun);
+                Server.NotifyPlayer(o.PeerId, $"!{e.Nickname}의 번개에 맞았다!");
+            }
+            Server.NotifyPlayer(e.PeerId, hit > 0 ? $"!번개! 앞사람 {hit}명 감전" : "!번개! (앞에 아무도 없어요)");
+        }
+
+        /// <summary>충격파: 내 주변 6m 안의 사람을 멀리 날려 보낸다</summary>
+        void UseShock(Entry e)
+        {
+            Vector3 me = Server.GetPlayerPos(e.PeerId);
+            int hit = 0;
+            foreach (Entry o in Entries.Values)
+            {
+                if (o == e || o.Status != "playing") continue;
+                Vector3 op = Server.GetPlayerPos(o.PeerId);
+                var d = new Vector2(op.x - me.x, op.z - me.z);
+                if (d.magnitude > ShockRadius || Mathf.Abs(op.y - me.y) > 3f) continue;
+                Vector2 away = d.magnitude > 0.05f ? d.normalized : new Vector2(1, 0);
+                Server.KnockPlayer(o.PeerId, new Vector3(away.x * 12f, 7f, away.y * 12f), 0.9f);
+                Server.NotifyPlayer(o.PeerId, $"!{e.Nickname}의 충격파!");
+                hit++;
+            }
+            Server.NotifyPlayer(e.PeerId, hit > 0 ? $"!충격파! {hit}명 날려버림" : "!충격파! (주변에 아무도 없어요)");
+        }
+
+        void BeginCountdown()
+        {
+            Phase = "countdown";
+            PhaseEndTick = Tick + CountdownTicks;
+            // 라운드 시작 틱을 미리 공개 → 클라이언트가 가속 장애물을 처음부터 정확히 예측
+            RoundStartTick = PhaseEndTick;
+            int i = 0;
+            foreach (Entry e in Entries.Values)
+            {
+                e.Status = "playing";
+                e.Score = 0;
+                InitEntry(e);
+                Server.TeleportPlayer(e.PeerId, Map.GetStartPoint(i));
+                i++;
+            }
+            Dirty = true;
+        }
+
+        void EndRound()
+        {
+            List<Entry> ranked = Ranked().Where(e => e.Status != "late").ToList();
+            var results = new List<Dictionary<string, object>>();
+            int n = ranked.Count;
+            for (int i = 0; i < n; i++)
+            {
+                Entry e = ranked[i];
+                int rank = i + 1;
+                bool win = IsWin(e, rank);
+                results.Add(new Dictionary<string, object>
+                {
+                    { "peer_id", e.PeerId }, { "nickname", e.Nickname }, { "rank", rank },
+                    { "score", ScoreText(e) }, { "win", win }, { "xp", XpFor(rank, n, win) },
+                });
+            }
+            LastResults = results;
+            Phase = "results";
+            PhaseEndTick = Tick + ResultsTicks;
+            Dirty = true;
+            RoundFinished?.Invoke(results);
+        }
+
+        /// <summary>참여만 해도 20, 순위 보너스, 승리 보너스</summary>
+        public static int XpFor(int rank, int n, bool win) => 20 + (n - rank) * 5 + (win ? 30 : 0);
+
+        void AfterResults()
+        {
+            if (LobbyRoute != "") Server.TransferAll(LobbyRoute, "round_over");
+            Phase = "waiting";
+            PhaseEndTick = 0;
+            Items.Clear();
+            Event = "";
+            foreach (Entry e in Entries.Values)
+            {
+                e.Status = "waiting";
+                e.Score = 0;
+            }
+            OnReset();
+            Dirty = true;
+        }
+
+        public virtual Dictionary<string, object> PublicState()
+        {
+            var plist = new Dictionary<string, object>();
+            foreach (Entry e in Entries.Values)
+            {
+                var pub = new Dictionary<string, object>
+                {
+                    { "peer_id", e.PeerId }, { "nickname", e.Nickname }, { "status", e.Status }, { "score", e.Score },
+                };
+                foreach (var kv in e.Data) pub[kv.Key] = kv.Value;
+                plist[e.PeerId.ToString()] = pub;
+            }
+            Dictionary<string, object> extra = ExtraState();
+            extra["items"] = Items.Select(it => (object)it.Select(v => (object)(double)v).ToList()).ToList();
+            extra["event"] = Event;
+            return new Dictionary<string, object>
+            {
+                { "mode", ModeId }, { "title", Title }, { "rules", RulesText }, { "phase", Phase },
+                { "phase_end_tick", PhaseEndTick }, { "round_start_tick", RoundStartTick }, { "tick", Tick },
+                { "min_players", MinPlayers }, { "board", BoardLines() }, { "players", plist },
+                { "results", Phase == "results" ? LastResults.Cast<object>().ToList() : new List<object>() },
+                { "extra", extra },
+            };
+        }
+
+        List<object> BoardLines()
+        {
+            var lines = new List<object>();
+            int i = 1;
+            foreach (Entry e in Ranked())
+            {
+                if (e.Status == "late") continue;
+                lines.Add($"{i}. {e.Nickname}  {ScoreText(e)}");
+                i++;
+            }
+            return lines;
+        }
+    }
+
+    /// <summary>모드 시간·인원 설정 (실행 인자). 음수 = 모드 기본값</summary>
+    public class ModeConfig
+    {
+        public int MinPlayers = -1;
+        public float WaitSec = -1, CountdownSec = -1, RoundSec = -1, ResultsSec = -1;
+        public string Lobby = "";
+        /// <summary>로비용: 모드 → 서버 주소 (예: ":7781")</summary>
+        public Dictionary<string, string> Routes = new Dictionary<string, string>();
+    }
+}

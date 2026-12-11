@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using PartyWorld.Auth;
 using PartyWorld.Sandbox;
@@ -84,8 +85,39 @@ namespace PartyWorld.Game
                 Application.Quit(1);
                 return;
             }
+            _server.ModeId = ArgValue("--mode") ?? "lobby";
+            _server.ModeCfg = ModeArgs(_server.ModeId);
+            if (ArgValue("--port") == null && Modes.ModeRegistry.Has(_server.ModeId)) _server.Port = Modes.ModeRegistry.Modes[_server.ModeId].Port;
+            if (ArgValue("--max-players") == null && Modes.ModeRegistry.Has(_server.ModeId)) _server.MaxPlayers = Modes.ModeRegistry.Modes[_server.ModeId].MaxPlayers;
             _server.ServiceAccountPath = ArgValue("--service-account") ?? Environment.GetEnvironmentVariable("GOOGLE_APPLICATION_CREDENTIALS") ?? "";
             if (!_server.StartServer()) Application.Quit(1);
+        }
+
+        /// <summary>
+        /// 모드 인자: --min-players --wait --countdown --round --results (초, 테스트용 단축)
+        /// --lobby=:7777 (결과 후 돌아갈 로비, 미니게임 기본값 :7777) --routes=all 또는 obstacle_race=:7781,survival=:7782 (로비 포털)
+        /// </summary>
+        static Modes.ModeConfig ModeArgs(string modeId)
+        {
+            var c = new Modes.ModeConfig();
+            if (int.TryParse(ArgValue("--min-players"), out int mp)) c.MinPlayers = Mathf.Clamp(mp, 1, 64);
+            if (float.TryParse(ArgValue("--wait"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float w)) c.WaitSec = w;
+            if (float.TryParse(ArgValue("--countdown"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float cd)) c.CountdownSec = cd;
+            if (float.TryParse(ArgValue("--round"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float r)) c.RoundSec = r;
+            if (float.TryParse(ArgValue("--results"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float rs)) c.ResultsSec = rs;
+            c.Lobby = ArgValue("--lobby") ?? (modeId == "lobby" ? "" : ":" + Net.NetConfig.DefaultPort);
+            if (c.Lobby == "none") c.Lobby = "";
+            string routes = ArgValue("--routes") ?? "";
+            if (routes == "all") c.Routes = Modes.ModeRegistry.DefaultRoutes();
+            else
+            {
+                foreach (string part in routes.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    int eq = part.IndexOf('=');
+                    if (eq > 0 && Modes.ModeRegistry.Has(part.Substring(0, eq))) c.Routes[part.Substring(0, eq)] = part.Substring(eq + 1);
+                }
+            }
+            return c;
         }
 
         /// <summary>웹 빌드는 페이지를 연 주소의 7777 포트, 그 밖은 내 PC</summary>
@@ -218,7 +250,7 @@ namespace PartyWorld.Game
             });
         }
 
-        void Join(bool offline, string token, string bot = "")
+        void Join(bool offline, string token, string bot = "", string url = null)
         {
             string nick = GameServer.SanitizeNickname(_nickname);
             if (nick == "")
@@ -228,13 +260,34 @@ namespace PartyWorld.Game
             }
             _message = "";
             _client = new GameObject("GameClient").AddComponent<GameClient>();
-            _client.Url = _url.Trim();
+            _client.Url = url ?? _url.Trim();
             _client.Nickname = nick;
             _client.Token = token;
             _client.ColorIndex = _color;
             _client.HatIndex = _hat;
             _client.Offline = offline;
             _client.BotMode = bot;
+            _client.TransferRequested += (newUrl, target) => _ = Transfer(newUrl, bot);
+        }
+
+        /// <summary>로비 포털·라운드 종료로 다른 서버에 옮겨 감: 같은 닉네임·계정으로 새 주소에 접속</summary>
+        async Task Transfer(string url, string bot)
+        {
+            if (_client == null) return;
+            string token = _client.Token;
+            Destroy(_client.gameObject);
+            _client = null;
+            if (token != "dev-guest" && !token.StartsWith("dev:"))
+            {
+                token = await Auth.GetValidIdToken();
+                if (this == null) return;
+                if (token == "")
+                {
+                    SetMessage("로그인이 만료되었어요. 다시 로그인해 주세요.", true);
+                    return;
+                }
+            }
+            Join(false, token, bot, url);
         }
 
         async void BackToMenu()
@@ -512,11 +565,76 @@ namespace PartyWorld.Game
                 : $"이동 시험장   FPS {_fps:0}";
             GUI.Label(new Rect(12 * s, 8 * s, UnityEngine.Screen.width - 160 * s, 34 * s), info, UiStyle.Label(Mathf.RoundToInt(20 * s), Color.white));
             if (Button(new Rect(UnityEngine.Screen.width - 120 * s, 8 * s, 108 * s, 40 * s), "메뉴", s, 20)) BackToMenu();
+            if (_client != null) DrawModeHud(s);
             if (_client != null && _client.Welcomed && !TouchControls.IsTouchActive)
             {
                 GUI.Label(new Rect(12 * s, UnityEngine.Screen.height - 36 * s, UnityEngine.Screen.width, 30 * s),
                     "WASD 이동 · Space 점프 · Shift 걷기 · 마우스 클릭 후 시점 회전 · 1~4 감정표현 · Esc 마우스 풀기",
                     UiStyle.Label(Mathf.RoundToInt(16 * s), new Color(1, 1, 1, 0.8f)));
+            }
+        }
+
+        /// <summary>미니게임 화면: 모드 이름·단계·남은 시간, 순위표, 결과, 가운데 큰 알림</summary>
+        void DrawModeHud(float s)
+        {
+            float sw = UnityEngine.Screen.width, sh = UnityEngine.Screen.height;
+            if (_client.Announce != "" && Time.realtimeSinceStartup < _client.AnnounceUntil)
+            {
+                GUI.Label(new Rect(0, sh * 0.2f, sw, 60 * s), _client.Announce, UiStyle.Label(Mathf.RoundToInt(34 * s), new Color(1f, 0.92f, 0.45f), TextAnchor.MiddleCenter));
+            }
+            Dictionary<string, object> st = _client.ModeState;
+            if (st == null || MiniJson.Str(st, "mode") == "lobby") return;
+            string phase = MiniJson.Str(st, "phase");
+            int left = Mathf.Max(0, Mathf.CeilToInt((MiniJson.Long(st, "phase_end_tick") - _client.LatestTick) / 60f));
+            string line;
+            switch (phase)
+            {
+                case "waiting":
+                    line = MiniJson.Long(st, "phase_end_tick") > 0 ? $"곧 시작해요 {left}초" : $"참가자를 기다리는 중 (최소 {MiniJson.Long(st, "min_players")}명)";
+                    break;
+                case "countdown": line = $"출발 준비! {left}"; break;
+                case "playing": line = $"남은 시간 {left / 60}:{left % 60:00}"; break;
+                case "results": line = $"결과 발표 ({left}초 뒤 이동)"; break;
+                default: line = phase; break;
+            }
+            float y = 46 * s;
+            GUI.Label(new Rect(12 * s, y, sw * 0.6f, 32 * s), MiniJson.Str(st, "title") + "  ·  " + line, UiStyle.Label(Mathf.RoundToInt(22 * s), new Color(1f, 0.9f, 0.55f)));
+            y += 32 * s;
+            string ev = MiniJson.Str(MiniJson.Obj(st, "extra"), "event");
+            if (ev != "")
+            {
+                GUI.Label(new Rect(12 * s, y, sw * 0.6f, 26 * s), "이벤트: " + ev, UiStyle.Label(Mathf.RoundToInt(17 * s), new Color(0.75f, 0.9f, 1f)));
+                y += 26 * s;
+            }
+            if (phase == "waiting")
+            {
+                GUI.Label(new Rect(12 * s, y, sw * 0.6f, 52 * s), MiniJson.Str(st, "rules"), UiStyle.Label(Mathf.RoundToInt(16 * s), new Color(1, 1, 1, 0.85f)));
+            }
+            if (st.TryGetValue("board", out object bo) && bo is List<object> board)
+            {
+                float by = 56 * s;
+                foreach (object b in board)
+                {
+                    GUI.Label(new Rect(sw - 300 * s, by, 290 * s, 26 * s), b as string ?? "", UiStyle.Label(Mathf.RoundToInt(17 * s), Color.white));
+                    by += 24 * s;
+                }
+            }
+            if (phase == "results" && st.TryGetValue("results", out object ro) && ro is List<object> results)
+            {
+                float w = Mathf.Min(520 * s, sw - 40 * s), x = (sw - w) * 0.5f, ry = sh * 0.3f;
+                GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.75f);
+                GUI.DrawTexture(new Rect(x - 16 * s, ry - 12 * s, w + 32 * s, (results.Count + 1) * 34 * s + 24 * s), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                GUI.Label(new Rect(x, ry, w, 34 * s), "결과", UiStyle.Label(Mathf.RoundToInt(26 * s), Color.white, TextAnchor.MiddleCenter));
+                foreach (object o in results)
+                {
+                    if (!(o is Dictionary<string, object> r)) continue;
+                    ry += 34 * s;
+                    bool me = MiniJson.Long(r, "peer_id") == _client.MyId;
+                    bool win = r.TryGetValue("win", out object wv) && wv is bool wb && wb;
+                    string text = $"{MiniJson.Long(r, "rank")}. {MiniJson.Str(r, "nickname")}   {MiniJson.Str(r, "score")}   +{MiniJson.Long(r, "xp")} XP{(win ? "  승리!" : "")}";
+                    GUI.Label(new Rect(x, ry, w, 32 * s), text, UiStyle.Label(Mathf.RoundToInt(20 * s), me ? new Color(1f, 0.9f, 0.4f) : Color.white, TextAnchor.MiddleCenter));
+                }
             }
         }
 

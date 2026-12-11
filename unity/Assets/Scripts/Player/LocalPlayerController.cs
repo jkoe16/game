@@ -25,6 +25,7 @@ namespace PartyWorld.Player
             public int Seq;
             public PlayerInputFrame Input;
             public Vector3 Pos;
+            public int Wt;
         }
 
         public PlayerBody Body;
@@ -45,6 +46,16 @@ namespace PartyWorld.Player
         public string BotMode = "";
 
         public int Seq { get; private set; }
+        /// <summary>서버 처리 틱 - seq (장애물 예측용). 스냅샷의 AckTick으로 맞춘다.</summary>
+        public int TickOffset { get; private set; }
+        bool _offsetValid;
+        /// <summary>미니게임 월드 (장애물을 예측 계산에 넣는다)</summary>
+        public Maps.GameMap Map;
+        /// <summary>오프라인 낙하 시 돌아갈 곳을 정하는 함수 (없으면 SpawnPoint)</summary>
+        public Func<Vector3> FellHandler;
+        /// <summary>"objective" 봇이 향할 목표를 알려 주는 함수 (null = 목표 없음)</summary>
+        public Func<Vector3, Vector3?> BotTarget;
+        int _stuckTicks;
         public float DistanceMoved { get; private set; }
 
         // 검증/디버그 통계
@@ -84,22 +95,27 @@ namespace PartyWorld.Player
             PlayerInputFrame input = GatherInput();
             Seq++;
             input.Seq = Seq;
+            int wt = WorldTickFor(Seq);
+            if (Map != null) Map.UpdateWorld(wt);
             Vector3 before = Body.transform.position;
-            Body.Simulate(input, Time.fixedDeltaTime);
+            Body.Simulate(input, Time.fixedDeltaTime, wt);
             Vector3 after = Body.transform.position;
             DistanceMoved += new Vector2(after.x - before.x, after.z - before.z).magnitude;
 
             if (Online)
             {
-                _history.Add(new HistoryItem { Seq = Seq, Input = input, Pos = after });
+                _history.Add(new HistoryItem { Seq = Seq, Input = input, Pos = after, Wt = wt });
                 if (_history.Count > MaxHistory) _history.RemoveAt(0);
                 SendInputs();
             }
             else if (after.y < KillHeight)
             {
-                Body.Teleport(SpawnPoint);
+                Body.Teleport(FellHandler != null ? FellHandler() : SpawnPoint);
             }
         }
+
+        /// <summary>이 입력이 서버에서 처리될 것으로 예상되는 서버 틱 (오프라인은 로컬 틱)</summary>
+        public int WorldTickFor(int seq) => Online ? seq + TickOffset : seq;
 
         void SendInputs()
         {
@@ -120,6 +136,19 @@ namespace PartyWorld.Player
         {
             int ack = e.Ack;
             if (ack == 0) return;
+            // 서버 처리 틱과 seq의 차이로 장애물 예측 틱을 맞춘다 (±2틱 흔들림은 무시해 떨림 방지)
+            int sample = e.AckTick - ack;
+            if (e.AckTick > 0 && (!_offsetValid || Mathf.Abs(sample - TickOffset) > 2))
+            {
+                TickOffset = sample;
+                _offsetValid = true;
+                for (int i = 0; i < _history.Count; i++)
+                {
+                    HistoryItem hi = _history[i];
+                    hi.Wt = WorldTickFor(hi.Seq);
+                    _history[i] = hi;
+                }
+            }
             while (_history.Count > 0 && _history[0].Seq < ack) _history.RemoveAt(0);
             float err = float.PositiveInfinity;
             if (_history.Count > 0 && _history[0].Seq == ack)
@@ -136,15 +165,17 @@ namespace PartyWorld.Player
                 MaxSmallCorrection = Mathf.Max(MaxSmallCorrection, err);
             }
             Vector3 shownBefore = Body.transform.position;
-            Body.SetState(e.Pos, e.Vel, e.Air, e.Stun, e.Boost, e.JumpBoost, e.Shield, (e.Flags & SnapshotEntry.FlagGrounded) != 0);
+            Body.SetState(e.Pos, e.Vel, e.Air, e.Stun, e.Boost, e.JumpBoost, e.Shield, (e.Flags & SnapshotEntry.FlagGrounded) != 0, e.Mover);
             float dt = Time.fixedDeltaTime;
             for (int i = 0; i < _history.Count; i++)
             {
                 HistoryItem h = _history[i];
-                Body.Simulate(h.Input, dt);
+                if (Map != null) Map.UpdateWorld(h.Wt);
+                Body.Simulate(h.Input, dt, h.Wt);
                 h.Pos = Body.transform.position;
                 _history[i] = h;
             }
+            if (Map != null) Map.UpdateWorld(WorldTickFor(Seq)); // 장애물을 지금 틱 위치로 되돌림
             if (Visual != null && err <= 2f)
             {
                 // 작은 보정은 순간이동처럼 튀지 않게: 모습만 이전 자리에서 짧게 따라오게 한다
@@ -156,6 +187,7 @@ namespace PartyWorld.Player
         PlayerInputFrame GatherInput()
         {
             var inp = new PlayerInputFrame();
+            if (BotMode == "objective") return ObjectiveInput();
             if (BotMode != "")
             {
                 _botTime += Time.fixedDeltaTime;
@@ -182,6 +214,34 @@ namespace PartyWorld.Player
             _jumpPressed = false;
             _interactPressed = false;
             ExternalJump = false;
+            return inp;
+        }
+
+        /// <summary>테스트 봇: 맵이 알려주는 목표(체크포인트·발판·코인)로 이동. 막히면 점프, 장애물은 힌트대로 피함.</summary>
+        PlayerInputFrame ObjectiveInput()
+        {
+            var inp = new PlayerInputFrame();
+            Vector3 pos = Body.transform.position;
+            Vector3? t = BotTarget?.Invoke(pos);
+            if (t == null) return inp;
+            Vector3 target = t.Value;
+            var to = new Vector2(target.x - pos.x, target.z - pos.z);
+            if (to.magnitude > 0.6f) inp.SetMove(to.normalized);
+            float hs = new Vector2(Body.Velocity.x, Body.Velocity.z).magnitude;
+            _stuckTicks = to.magnitude > 0.6f && hs < 1.5f && Body.StunTime <= 0f ? _stuckTicks + 1 : 0;
+            bool near = to.magnitude < 1.5f;
+            inp.Jump = _stuckTicks > 8 || target.y - pos.y > 0.8f || (Seq % 40 == 0 && !near);
+            if (Map != null && to.magnitude > 0.6f)
+            {
+                int hint = Map.BotHint(pos, new Vector3(to.x, 0f, to.y).normalized, WorldTickFor(Seq + 1));
+                if (hint == 1) inp.Jump = true;
+                else if (hint == 2)
+                {
+                    inp.SetMove(Vector2.zero);
+                    inp.Jump = false;
+                    _stuckTicks = 0;
+                }
+            }
             return inp;
         }
 

@@ -46,6 +46,10 @@ namespace PartyWorld.Net
         public string reason;
         public string text;
 
+        // transfer: 다른 서버로 옮겨 가기 (route = ":7781" 처럼 같은 주소 다른 포트, 또는 ws://… 전체 주소)
+        public string route;
+        public string target;
+
         // emote (서버→클라이언트는 peer_id도 채움), joined
         public int emote = -1;
         public PlayerInfo player;

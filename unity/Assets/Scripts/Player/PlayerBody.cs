@@ -25,6 +25,10 @@ namespace PartyWorld.Player
         /// <summary>카운트다운 등에서 이동 금지</summary>
         public bool Frozen;
         public bool OnFloor { get; private set; }
+        /// <summary>서 있는 이동 발판 번호 (-1 = 없음). 스냅샷으로도 맞춘다.</summary>
+        public int FloorMover = -1;
+        /// <summary>미니게임 월드 (없으면 기본 이동만)</summary>
+        public Maps.GameMap World;
 
         /// <summary>보간용: 직전 틱과 이번 틱의 위치 (모습은 그 사이를 그린다)</summary>
         public Vector3 PreviousPosition { get; private set; }
@@ -56,9 +60,10 @@ namespace PartyWorld.Player
             PreviousPosition = CurrentPosition = transform.position;
         }
 
-        public void Simulate(PlayerInputFrame input, float delta)
+        public void Simulate(PlayerInputFrame input, float delta, int worldTick = 0)
         {
             PreviousPosition = transform.position;
+            if (World != null) World.PreMove(this, worldTick);
 
             Vector2 move = input.GetMove();
             bool wantJump = input.Jump;
@@ -100,6 +105,7 @@ namespace PartyWorld.Player
 
             Velocity = new Vector3(horiz.x, grounded && vy < 0f ? 0f : vy, horiz.y);
             OnFloor = grounded;
+            if (World != null) World.PostMove(this, worldTick);
             CurrentPosition = transform.position;
         }
 
@@ -127,10 +133,23 @@ namespace PartyWorld.Player
             OnFloor = false;
         }
 
+        /// <summary>상태는 그대로 두고 위치만 옮긴다 (이동 발판에 실려 가기)</summary>
+        public void Displace(Vector3 delta)
+        {
+            if (delta == Vector3.zero) return;
+            _cc.enabled = false;
+            transform.position += delta;
+            _cc.enabled = true;
+        }
+
+        /// <summary>점프 패드 등으로 위로 튕겨질 때: 다음 틱을 공중으로 시작</summary>
+        public void ForceAirborne() => OnFloor = false;
+
         public void Teleport(Vector3 pos)
         {
             _cc.enabled = false; // CharacterController는 꺼야 위치를 직접 바꿀 수 있다
             transform.position = pos;
+            FloorMover = -1;
             _cc.enabled = true;
             Velocity = Vector3.zero;
             AirTime = 0f;
@@ -143,7 +162,7 @@ namespace PartyWorld.Player
         }
 
         /// <summary>서버 상태로 되돌림 (클라이언트 보정). 위치·속도·타이머·바닥 여부를 한 번에 맞춘다.</summary>
-        public void SetState(Vector3 pos, Vector3 vel, float air, float stun, float boost, float jumpBoost, float shield, bool onFloor)
+        public void SetState(Vector3 pos, Vector3 vel, float air, float stun, float boost, float jumpBoost, float shield, bool onFloor, int floorMover = -1)
         {
             _cc.enabled = false;
             transform.position = pos;
@@ -155,6 +174,7 @@ namespace PartyWorld.Player
             JumpBoostTime = jumpBoost;
             ShieldTime = shield;
             OnFloor = onFloor;
+            FloorMover = floorMover;
             CurrentPosition = pos;
         }
 

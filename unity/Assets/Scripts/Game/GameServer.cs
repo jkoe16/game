@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using PartyWorld.Maps;
+using PartyWorld.Modes;
 using PartyWorld.Auth;
 using PartyWorld.Net;
 using PartyWorld.Player;
@@ -19,7 +20,7 @@ namespace PartyWorld.Game
     /// 아직 없는 것: 미니게임 이동(5단계), 끊긴 자리 유지·재접속(6단계).
     /// AuthMode "dev"(기본값, 테스트용)는 토큰 모양만 확인한다.
     /// </summary>
-    public class GameServer : MonoBehaviour
+    public class GameServer : MonoBehaviour, IModeHost
     {
         class ServerPlayer
         {
@@ -58,6 +59,12 @@ namespace PartyWorld.Game
         public int MaxPlayers = NetConfig.DefaultMaxPlayers;
         /// <summary>"dev": 토큰 모양만 확인 (테스트·내 PC 전용) / "firebase": Firebase ID 토큰 서명 확인</summary>
         public string AuthMode = "dev";
+        /// <summary>이 서버가 돌리는 게임 모드 (ModeRegistry). 프로세스 하나 = 방 하나.</summary>
+        public string ModeId = "lobby";
+        /// <summary>모드 시간 설정·로비 주소·포털 경로</summary>
+        public ModeConfig ModeCfg = new ModeConfig();
+        public GameMode Mode { get; private set; }
+        public int RoundsCompleted { get; private set; }
         /// <summary>서비스 계정 키 파일 (있으면 프로필 읽기·기록 저장). 비우면 Firestore를 쓰지 않음.</summary>
         public string ServiceAccountPath = "";
         public int Tick { get; private set; }
@@ -81,11 +88,16 @@ namespace PartyWorld.Game
 
         public bool StartServer()
         {
-            var mapGo = new GameObject("Map (server)");
-            mapGo.transform.SetParent(transform, false);
-            var plaza = mapGo.AddComponent<LobbyPlazaMap>();
-            plaza.Build();
-            Map = plaza;
+            if (!ModeRegistry.Has(ModeId))
+            {
+                Debug.LogError("[SERVER] unknown mode: " + ModeId);
+                return false;
+            }
+            Map = ModeRegistry.CreateMap(ModeRegistry.Modes[ModeId].MapId, transform);
+            Mode = ModeRegistry.CreateMode(ModeId);
+            Mode.Setup(this, Map, ModeCfg);
+            if (Mode is LobbyMode lobby) lobby.Routes = new Dictionary<string, string>(ModeCfg.Routes);
+            Mode.RoundFinished += OnRoundFinished;
             _playersRoot = new GameObject("Players (server)").transform;
             _playersRoot.SetParent(transform, false);
 
@@ -117,7 +129,7 @@ namespace PartyWorld.Game
             {
                 Debug.LogWarning("[SERVER] DEV AUTH MODE — tokens are NOT verified. Never use in production.");
             }
-            Debug.Log($"[SERVER] listening on port {_net.Port} (ws) | mode=lobby map={Map.MapId} | max_players={MaxPlayers}");
+            Debug.Log($"[SERVER] listening on port {_net.Port} (ws) | mode={ModeId} map={Map.MapId} | max_players={MaxPlayers}");
             return true;
         }
 
@@ -133,8 +145,16 @@ namespace PartyWorld.Game
             Tick++;
             if (Tick % 30 == 0) CheckTimeouts();
             float dt = Time.fixedDeltaTime;
-            foreach (ServerPlayer sp in _players.Values) StepPlayer(sp, dt);
+            Map.RoundStartTick = Mode.RoundStartTick;
+            Map.UpdateWorld(Tick);
+            foreach (ServerPlayer sp in _players.Values)
+            {
+                sp.Body.Frozen = Mode.IsFrozen(sp.PeerId);
+                StepPlayer(sp, dt);
+            }
+            Mode.ServerTick(Tick);
             if (Tick % NetConfig.SnapshotEveryNTicks == 0) SendSnapshot();
+            if (Mode.Dirty || Tick % 30 == 0) BroadcastModeState();
         }
 
         // ------------------------------------------------------------------ 네트워크 이벤트
@@ -199,6 +219,7 @@ namespace PartyWorld.Game
         {
             if (!_players.Remove(sp.PeerId)) return;
             _ = RecordSession(sp);
+            Mode.OnPlayerLeft(sp.PeerId);
             if (sp.Body != null) Destroy(sp.Body.gameObject);
             Count("left");
             Debug.Log($"[SERVER] player {sp.PeerId} ({sp.Nickname}) left");
@@ -333,8 +354,9 @@ namespace PartyWorld.Game
             bodyGo.AddComponent<CharacterController>();
             sp.Body = bodyGo.AddComponent<PlayerBody>();
             sp.Body.PeerId = peerId;
-            sp.Body.Teleport(Map.GetSpawnPoint(sp.SpawnIndex));
+            sp.Body.World = Map;
             _players[peerId] = sp;
+            sp.Body.Teleport(Mode.OnPlayerJoined(peerId, nickname));
             Count("joined");
 
             var roster = new List<PlayerInfo>();
@@ -344,10 +366,11 @@ namespace PartyWorld.Game
                 t = "welcome",
                 peer_id = peerId,
                 map_id = Map.MapId,
-                mode_id = "lobby",
+                mode_id = Mode.ModeId,
                 tick = Tick,
                 players = roster.ToArray(),
             }.ToJson());
+            _net.SendText(peerId, ModeStateJson());
             string joined = new ControlMessage { t = "joined", player = Info(sp) }.ToJson();
             foreach (int id in ActiveIds())
             {
@@ -509,15 +532,18 @@ namespace PartyWorld.Game
         {
             Vector3 before = sp.Body.transform.position;
             bool wasOnFloor = sp.Body.OnFloor;
-            sp.Body.Simulate(input, dt);
+            sp.Body.Simulate(input, dt, Tick);
             Vector3 after = sp.Body.transform.position;
-            if (wasOnFloor && sp.Body.OnFloor)
+            PlayerBody b = sp.Body;
+            // 속도 기록은 깨끗한 걸음만 (넉백·부스트·발판·보호막 중에는 6.5m/s를 넘을 수 있다)
+            if (wasOnFloor && b.OnFloor && b.StunTime <= 0f && b.BoostTime <= 0f && b.FloorMover < 0 && b.ShieldTime <= 0f)
             {
                 sp.MaxSpeed = Mathf.Max(sp.MaxSpeed, new Vector2(after.x - before.x, after.z - before.z).magnitude / dt);
             }
             if (after.y < Map.KillHeight)
             {
-                sp.Body.Teleport(Map.GetSpawnPoint(sp.SpawnIndex));
+                Vector3? p = Mode.OnFell(sp.PeerId);
+                sp.Body.Teleport(p ?? Mode.SpectatorPoint());
                 sp.Respawns++;
             }
         }
@@ -540,8 +566,8 @@ namespace PartyWorld.Game
                     Boost = b.BoostTime,
                     JumpBoost = b.JumpBoostTime,
                     Shield = b.ShieldTime,
-                    Mover = -1,
-                    Flags = (byte)((b.OnFloor ? SnapshotEntry.FlagGrounded : 0) | (b.Frozen ? SnapshotEntry.FlagFrozen : 0)),
+                    Mover = (sbyte)b.FloorMover,
+                    Flags = (byte)((b.OnFloor ? SnapshotEntry.FlagGrounded : 0) | (b.Frozen ? SnapshotEntry.FlagFrozen : 0) | (Mode.IsOut(sp.PeerId) ? SnapshotEntry.FlagOut : 0)),
                     Ack = sp.Ack,
                     AckTick = sp.AckTick,
                 });
@@ -573,6 +599,84 @@ namespace PartyWorld.Game
                 if (!sp.Kicked && _net.IsOpen(sp.PeerId)) ids.Add(sp.PeerId);
             }
             return ids;
+        }
+
+        // ------------------------------------------------------------------ 게임 모드가 부르는 일 (IModeHost)
+
+        public Vector3 GetPlayerPos(int peerId) =>
+            _players.TryGetValue(peerId, out ServerPlayer sp) ? sp.Body.transform.position : Vector3.zero;
+
+        public void TeleportPlayer(int peerId, Vector3 pos)
+        {
+            if (_players.TryGetValue(peerId, out ServerPlayer sp)) sp.Body.Teleport(pos);
+        }
+
+        /// <summary>아이템 효과 (모드가 획득을 판정한 뒤). kind: speed / jump / shield</summary>
+        public void GiveItem(int peerId, string kind, float secs)
+        {
+            if (!_players.TryGetValue(peerId, out ServerPlayer sp)) return;
+            PlayerBody b = sp.Body;
+            switch (kind)
+            {
+                case "speed": b.BoostTime = Mathf.Max(b.BoostTime, secs); break;
+                case "jump": b.JumpBoostTime = Mathf.Max(b.JumpBoostTime, secs); break;
+                case "shield": b.ShieldTime = Mathf.Max(b.ShieldTime, secs); break;
+            }
+        }
+
+        /// <summary>모드가 넘어뜨림 (번개·충격파). 보호막이면 막힌다. 클라이언트는 스냅샷 보정으로 따라온다.</summary>
+        public void KnockPlayer(int peerId, Vector3 impulse, float stun)
+        {
+            if (_players.TryGetValue(peerId, out ServerPlayer sp)) sp.Body.Knock(impulse, stun);
+        }
+
+        public void NotifyPlayer(int peerId, string text)
+        {
+            if (_players.TryGetValue(peerId, out ServerPlayer sp) && !sp.Kicked)
+            {
+                _net.SendText(peerId, new ControlMessage { t = "notice", text = text }.ToJson());
+            }
+        }
+
+        /// <summary>다른 서버(로비/미니게임)로 보낸다. 클라이언트가 스스로 끊고 새 주소로 접속.</summary>
+        public void TransferPlayer(int peerId, string route, string target)
+        {
+            if (!_players.TryGetValue(peerId, out ServerPlayer sp) || sp.Kicked) return;
+            Count("transfers");
+            Debug.Log($"[SERVER] transfer {peerId} ({sp.Nickname}) -> {route} [{target}]");
+            _net.SendText(peerId, new ControlMessage { t = "transfer", route = route, target = target }.ToJson());
+        }
+
+        public void TransferAll(string route, string target)
+        {
+            foreach (int id in ActiveIds()) TransferPlayer(id, route, target);
+        }
+
+        string ModeStateJson() => MiniJson.Serialize(new Dictionary<string, object> { { "t", "mode_state" }, { "state", Mode.PublicState() } });
+
+        void BroadcastModeState()
+        {
+            string json = ModeStateJson();
+            Mode.Dirty = false;
+            foreach (int id in ActiveIds()) _net.SendText(id, json);
+        }
+
+        /// <summary>라운드 끝: 결과 로그 + Firestore 기록 (경기 수, 승리, 경험치, 모드별 플레이 수)</summary>
+        async void OnRoundFinished(List<Dictionary<string, object>> results)
+        {
+            RoundsCompleted++;
+            Debug.Log("[SERVER] ROUND_RESULTS " + MiniJson.Serialize(results));
+            BroadcastModeState();
+            if (_dataFs == null) return;
+            foreach (Dictionary<string, object> r in results)
+            {
+                if (!_players.TryGetValue((int)MiniJson.Long(r, "peer_id"), out ServerPlayer sp) || sp.Uid == "" || sp.Uid.StartsWith("dev:")) continue;
+                var inc = new Dictionary<string, long> { { "matches", 1 }, { "xp", MiniJson.Long(r, "xp") }, { "plays_" + ModeId, 1 } };
+                if (r["win"] is bool w && w) inc["wins"] = 1;
+                DocResult res = await _dataFs.Increment("stats/" + sp.Uid, inc, new[] { "lastMatch" });
+                if (this == null) return;
+                Count(res.Ok ? "stats_written" : "data_errors");
+            }
         }
 
         // ------------------------------------------------------------------ 인증·기록

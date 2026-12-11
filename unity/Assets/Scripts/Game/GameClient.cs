@@ -1,0 +1,363 @@
+using System;
+using System.Collections.Generic;
+using PartyWorld.CameraRig;
+using PartyWorld.Maps;
+using PartyWorld.Net;
+using PartyWorld.Player;
+using PartyWorld.UI;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace PartyWorld.Game
+{
+    /// <summary>
+    /// 게임 클라이언트 (Godot GameClient 이식, 3단계 범위: 광장).
+    /// 서버 접속 → hello → welcome을 받으면 맵·내 캐릭터·다른 플레이어를 만들고,
+    /// 스냅샷으로 내 캐릭터는 보정하고 다른 플레이어는 보간한다. Offline이면 서버 없이 광장만 걸어 다닌다.
+    /// 아직 없는 것: 재접속(6단계), Firebase 로그인(4단계), 미니게임 이동(5단계).
+    /// </summary>
+    public class GameClient : MonoBehaviour
+    {
+        public string Url = "ws://127.0.0.1:7777/";
+        public string Nickname = "Player";
+        public string Token = "dev-guest";
+        /// <summary>외형 번호 (Auth.Appearance). 서버가 저장된 프로필로 바꿀 수 있다.</summary>
+        public int ColorIndex;
+        public int HatIndex;
+        public bool Offline;
+        /// <summary>테스트·부하 확인용 봇 ("walker"). 봇은 카메라·터치·그래픽을 만들지 않는다.</summary>
+        public string BotMode = "";
+        /// <summary>같은 프로세스에서 서버와 함께 도는 테스트용: 맵을 만들지 않고 서버 맵을 함께 쓴다</summary>
+        public bool ShareServerMap;
+
+        public event Action<string> StatusChanged;
+
+        public int MyId { get; private set; }
+        public bool Welcomed { get; private set; }
+        public string RejectReason { get; private set; } = "";
+        public bool Disconnected { get; private set; }
+        public int SnapshotsReceived { get; private set; }
+        public int EmotesReceived { get; private set; }
+        public int LatestTick { get; private set; }
+        public float RenderTick => _serverTickEst - NetConfig.InterpDelayTicks;
+        public string Status { get; private set; } = "";
+        public PlayerBody LocalBody { get; private set; }
+        public LocalPlayerController Controller { get; private set; }
+        public IReadOnlyDictionary<int, RemotePlayer> Remotes => _remotes;
+        public readonly HashSet<int> RemoteIdsSeen = new HashSet<int>();
+        public readonly List<string> Notices = new List<string>();
+
+        readonly Dictionary<int, RemotePlayer> _remotes = new Dictionary<int, RemotePlayer>();
+        readonly List<SnapshotEntry> _snap = new List<SnapshotEntry>();
+        WsClient _ws;
+        GameMap _map;
+        ThirdPersonCamera _camera;
+        TouchControls _touch;
+        PlayerVisual _localVisual;
+        float _serverTickEst;
+        float _lastSnapshotTime;
+        Transform _root;
+
+        void Start()
+        {
+            _root = new GameObject(BotMode != "" ? "Client " + Nickname : "Client").transform;
+            if (Offline)
+            {
+                StartOffline();
+                return;
+            }
+            SetStatus("서버에 연결하는 중...");
+            _ws = WsClient.Create();
+            _ws.Connect(Url);
+        }
+
+        void OnDestroy()
+        {
+            _ws?.Close();
+            if (_root != null) Destroy(_root.gameObject);
+        }
+
+        void StartOffline()
+        {
+            LoadMap();
+            Welcomed = true;
+            MyId = 0;
+            SpawnLocal(_map.GetSpawnPoint(0));
+            SetStatus(_map.DisplayName + " (오프라인)");
+        }
+
+        void SetStatus(string s)
+        {
+            Status = s;
+            StatusChanged?.Invoke(s);
+        }
+
+        // ------------------------------------------------------------------ 네트워크
+
+        void Update()
+        {
+            if (_ws != null)
+            {
+                while (_ws.Poll(out WsClient.Event e))
+                {
+                    switch (e.Kind)
+                    {
+                        case WsClient.EventKind.Open:
+                            SendHello();
+                            break;
+                        case WsClient.EventKind.Text:
+                            OnText(e.Text);
+                            break;
+                        case WsClient.EventKind.Binary:
+                            OnSnapshot(e.Data);
+                            break;
+                        case WsClient.EventKind.Closed:
+                            Disconnected = true;
+                            if (RejectReason == "") SetStatus(Welcomed ? "서버와 연결이 끊겼어요" : "서버에 연결하지 못했어요");
+                            break;
+                    }
+                }
+            }
+            if (Welcomed && !Offline)
+            {
+                _serverTickEst += Time.deltaTime * NetConfig.TickRate;
+                // 받은 틱보다 너무 앞서 나가지 않도록 완만하게 당김
+                if (_serverTickEst > LatestTick + 3) _serverTickEst = Mathf.Lerp(_serverTickEst, LatestTick + 3, 0.2f);
+                if (!Disconnected && Time.realtimeSinceStartup - _lastSnapshotTime > NetConfig.SnapshotSilenceMs / 1000f)
+                {
+                    Disconnected = true;
+                    _ws.Close();
+                    SetStatus("서버 응답이 없어요 (연결 끊김)");
+                }
+            }
+            HandleEmoteKeys();
+        }
+
+        void SendHello()
+        {
+            _ws.SendText(new ControlMessage
+            {
+                t = "hello",
+                protocol = NetConfig.ProtocolVersion,
+                nickname = Nickname,
+                token = Token,
+                color = ColorIndex,
+                hat = HatIndex,
+                platform = Application.isMobilePlatform ? "mobile" : "pc",
+            }.ToJson());
+        }
+
+        void OnText(string text)
+        {
+            ControlMessage m = ControlMessage.FromJson(text);
+            if (m == null) return;
+            switch (m.t)
+            {
+                case "welcome": OnWelcome(m); break;
+                case "reject":
+                    RejectReason = m.reason ?? "?";
+                    SetStatus("서버가 접속을 거절했어요: " + RejectReason);
+                    break;
+                case "joined":
+                    if (Welcomed && m.player != null) SpawnRemote(m.player);
+                    break;
+                case "left":
+                    if (_remotes.TryGetValue(m.peer_id, out RemotePlayer r))
+                    {
+                        Destroy(r.gameObject);
+                        _remotes.Remove(m.peer_id);
+                    }
+                    break;
+                case "emote":
+                    EmotesReceived++;
+                    if (m.peer_id != MyId && _remotes.TryGetValue(m.peer_id, out RemotePlayer rp) && rp.Visual != null)
+                    {
+                        rp.Visual.PlayEmote(m.emote);
+                    }
+                    break;
+                case "notice":
+                    Notices.Add(m.text);
+                    SetStatus(m.text);
+                    break;
+            }
+        }
+
+        void OnWelcome(ControlMessage d)
+        {
+            if (Welcomed) return;
+            if (d.map_id != "lobby_plaza")
+            {
+                SetStatus("알 수 없는 맵: " + d.map_id);
+                return;
+            }
+            Welcomed = true;
+            MyId = d.peer_id;
+            LatestTick = d.tick;
+            _serverTickEst = LatestTick;
+            _lastSnapshotTime = Time.realtimeSinceStartup;
+            LoadMap();
+            if (d.players != null)
+            {
+                foreach (PlayerInfo info in d.players)
+                {
+                    if (info.peer_id == MyId)
+                    {
+                        // 서버가 정한 닉네임·외형 (로그인 계정의 저장된 프로필)
+                        Nickname = info.nickname;
+                        ColorIndex = info.color;
+                        HatIndex = info.hat;
+                        SpawnLocal(info.pos);
+                    }
+                    else SpawnRemote(info);
+                }
+            }
+            SetStatus(_map.DisplayName + " 입장 완료");
+            Debug.Log($"[CLIENT {MyId}] welcomed into {d.map_id} with {_remotes.Count + 1} players");
+        }
+
+        void OnSnapshot(byte[] packet)
+        {
+            if (!Welcomed || !SnapshotCodec.Decode(packet, out int tick, _snap)) return;
+            if (tick <= LatestTick && SnapshotsReceived > 0) return;
+            LatestTick = tick;
+            SnapshotsReceived++;
+            _lastSnapshotTime = Time.realtimeSinceStartup;
+            if (Mathf.Abs(_serverTickEst - tick) > 8f) _serverTickEst = tick;
+            foreach (SnapshotEntry e in _snap)
+            {
+                if (e.Id == MyId)
+                {
+                    if (Controller != null) Controller.Reconcile(e);
+                }
+                else if (_remotes.TryGetValue(e.Id, out RemotePlayer r))
+                {
+                    r.Push(e);
+                    RemoteIdsSeen.Add(e.Id);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ 감정표현
+
+        void HandleEmoteKeys()
+        {
+            if (Controller == null || BotMode != "") return;
+            var kb = Keyboard.current;
+            if (kb == null) return;
+            if (kb.digit1Key.wasPressedThisFrame) RequestEmote(0);
+            if (kb.digit2Key.wasPressedThisFrame) RequestEmote(1);
+            if (kb.digit3Key.wasPressedThisFrame) RequestEmote(2);
+            if (kb.digit4Key.wasPressedThisFrame) RequestEmote(3);
+        }
+
+        public void RequestEmote(int i)
+        {
+            if (LocalBody == null || i < 0 || i >= NetConfig.Emotes.Length) return;
+            if (_localVisual != null) _localVisual.PlayEmote(i);
+            if (!Offline && _ws != null) _ws.SendText(new ControlMessage { t = "emote", emote = i }.ToJson());
+        }
+
+        /// <summary>메뉴로 돌아가기 등 스스로 나갈 때</summary>
+        public void Leave()
+        {
+            if (_ws != null && _ws.IsOpen) _ws.SendText(new ControlMessage { t = "leave" }.ToJson());
+            _ws?.Close();
+        }
+
+        // ------------------------------------------------------------------ 월드 구성
+
+        void LoadMap()
+        {
+            if (ShareServerMap)
+            {
+                _map = FindAnyObjectByType<LobbyPlazaMap>();
+                if (_map != null) return;
+            }
+            var go = new GameObject("Map");
+            go.transform.SetParent(_root, false);
+            var plaza = go.AddComponent<LobbyPlazaMap>();
+            plaza.Build();
+            _map = plaza;
+            if (BotMode == "" && !GameMap.Headless)
+            {
+                RenderSettings.fog = true;
+                RenderSettings.fogColor = Color.Lerp(_map.SkyColor, Color.white, 0.35f);
+                RenderSettings.fogMode = FogMode.Linear;
+                RenderSettings.fogStartDistance = 60f;
+                RenderSettings.fogEndDistance = 160f;
+                if (FindAnyObjectByType<Light>() == null)
+                {
+                    var sun = new GameObject("Sun").AddComponent<Light>();
+                    sun.transform.SetParent(_root, false);
+                    sun.type = LightType.Directional;
+                    sun.shadows = LightShadows.Soft;
+                    sun.transform.rotation = Quaternion.Euler(48f, 30f, 0f);
+                }
+            }
+        }
+
+        void SpawnLocal(Vector3 pos)
+        {
+            var bodyGo = new GameObject("LocalPlayer");
+            bodyGo.transform.SetParent(_root, false);
+            bodyGo.transform.position = pos;
+            bodyGo.AddComponent<CharacterController>();
+            LocalBody = bodyGo.AddComponent<PlayerBody>();
+            LocalBody.PeerId = MyId;
+            LocalBody.Teleport(pos);
+
+            Controller = bodyGo.AddComponent<LocalPlayerController>();
+            Controller.Body = LocalBody;
+            Controller.SpawnPoint = _map.GetSpawnPoint(0);
+            Controller.KillHeight = _map.KillHeight;
+            Controller.BotMode = BotMode;
+            if (!Offline) Controller.SendPacket = data => _ws.SendBinary(data);
+
+            if (BotMode != "") return; // 봇은 모습·카메라가 필요 없다
+
+            _localVisual = PlayerVisual.Create(LocalBody, Auth.Appearance.BodyColors[Auth.Appearance.SanitizeColor(ColorIndex)], Nickname);
+            _localVisual.transform.SetParent(_root, true);
+            Controller.Visual = _localVisual;
+
+            foreach (Camera cam in FindObjectsByType<Camera>(FindObjectsSortMode.None)) Destroy(cam.gameObject);
+            var camGo = new GameObject("PlayerCamera");
+            camGo.transform.SetParent(_root, false);
+            camGo.tag = "MainCamera";
+            camGo.AddComponent<AudioListener>();
+            _camera = camGo.AddComponent<ThirdPersonCamera>();
+            _camera.Target = LocalBody;
+            _camera.TargetVisual = _localVisual;
+            // 분수(가운데)를 바라보며 시작
+            Vector3 toCenter = -new Vector3(pos.x, 0f, pos.z);
+            if (toCenter.sqrMagnitude > 0.01f) _camera.YawDegrees = Quaternion.LookRotation(toCenter).eulerAngles.y;
+            var cam3 = camGo.GetComponent<Camera>();
+            cam3.clearFlags = CameraClearFlags.SolidColor;
+            cam3.backgroundColor = _map.SkyColor;
+            Controller.Camera = _camera;
+
+            _touch = new GameObject("TouchControls").AddComponent<TouchControls>();
+            _touch.transform.SetParent(_root, false);
+            _touch.Controller = Controller;
+            _touch.Camera = _camera;
+            _touch.Client = this;
+        }
+
+        void SpawnRemote(PlayerInfo info)
+        {
+            if (info.peer_id == MyId || _remotes.ContainsKey(info.peer_id)) return;
+            var go = new GameObject("Remote " + info.peer_id);
+            go.transform.SetParent(_root, false);
+            var r = go.AddComponent<RemotePlayer>();
+            r.PeerId = info.peer_id;
+            r.Nickname = info.nickname;
+            r.Client = this;
+            if (BotMode == "")
+            {
+                r.Visual = PlayerVisual.Create(null, Auth.Appearance.BodyColors[Auth.Appearance.SanitizeColor(info.color)], info.nickname);
+                r.Visual.transform.SetParent(_root, true);
+                r.Visual.TargetPosition = info.pos;
+            }
+            _remotes[info.peer_id] = r;
+        }
+    }
+}

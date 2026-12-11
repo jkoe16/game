@@ -1,0 +1,70 @@
+using System;
+using UnityEngine;
+
+namespace PartyWorld.Net
+{
+    /// <summary>플레이어 소개 (입장 알림·환영 메시지의 참가자 목록)</summary>
+    [Serializable]
+    public class PlayerInfo
+    {
+        public int peer_id;
+        public string nickname;
+        public string platform;
+        public int color;
+        public int hat;
+        public Vector3 pos;
+    }
+
+    /// <summary>
+    /// 신뢰성 메시지 (JSON 텍스트 프레임). Godot RPC 하나가 t 값 하나에 대응한다.
+    ///  클라이언트 → 서버: hello, emote, leave
+    ///  서버 → 클라이언트: welcome, reject, joined, left, emote, notice
+    /// 쓰지 않는 필드는 기본값으로 남는다.
+    /// </summary>
+    [Serializable]
+    public class ControlMessage
+    {
+        public string t;
+
+        // hello
+        public int protocol;
+        public string nickname;
+        public string token;
+        public string platform;
+        public int color;
+        public int hat;
+
+        // welcome
+        public int peer_id;
+        public string map_id;
+        public string mode_id;
+        public int tick;
+        public PlayerInfo[] players;
+        public string session;
+
+        // reject / notice
+        public string reason;
+        public string text;
+
+        // emote (서버→클라이언트는 peer_id도 채움), joined
+        public int emote = -1;
+        public PlayerInfo player;
+
+        public string ToJson() => JsonUtility.ToJson(this);
+
+        /// <summary>형식이 틀리면 null</summary>
+        public static ControlMessage FromJson(string json)
+        {
+            if (string.IsNullOrEmpty(json) || json.Length > 64 * 1024) return null;
+            try
+            {
+                var m = JsonUtility.FromJson<ControlMessage>(json);
+                return m != null && !string.IsNullOrEmpty(m.t) ? m : null;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+    }
+}

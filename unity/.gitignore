@@ -26,3 +26,7 @@ crashlytics-build.properties
 *.apk
 *.aab
 *.unitypackage
+
+# config/firebase.cfg 에서 자동 생성 (PartyWorld/Sync Firebase Config)
+Assets/Resources/firebase.json
+Assets/Resources/firebase.json.meta

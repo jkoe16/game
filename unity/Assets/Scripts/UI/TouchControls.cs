@@ -26,8 +26,11 @@ namespace PartyWorld.UI
 
         public LocalPlayerController Controller;
         public ThirdPersonCamera Camera;
+        /// <summary>감정표현 버튼이 보낼 곳 (없으면 감정표현 버튼을 그리지 않음)</summary>
+        public Game.GameClient Client;
 
         int _joyId = -1;
+        bool _emoteOpen;
         Vector2 _joyCenter;
         Vector2 _joyPos;
         readonly Dictionary<int, Vector2> _camTouches = new Dictionary<int, Vector2>();
@@ -58,6 +61,8 @@ namespace PartyWorld.UI
         static Vector2 ToTopLeft(Vector2 p) => new Vector2(p.x, Screen.height - p.y);
 
         Vector2 JumpCenter => new Vector2(Screen.width - 130f * Scale, Screen.height - 150f * Scale);
+        Vector2 EmoteCenter => new Vector2(Screen.width - 290f * Scale, Screen.height - 90f * Scale);
+        Vector2 EmoteItemCenter(int i) => EmoteCenter + new Vector2(-20f - i * 100f, -150f) * Scale;
 
         void Update()
         {
@@ -95,6 +100,26 @@ namespace PartyWorld.UI
             {
                 if (Controller != null) Controller.ExternalJump = true;
                 return;
+            }
+            if (Client != null)
+            {
+                if (Vector2.Distance(pos, EmoteCenter) <= ButtonRadius * 0.7f * Scale)
+                {
+                    _emoteOpen = !_emoteOpen;
+                    return;
+                }
+                if (_emoteOpen)
+                {
+                    for (int i = 0; i < Net.NetConfig.Emotes.Length; i++)
+                    {
+                        if (Vector2.Distance(pos, EmoteItemCenter(i)) <= 45f * Scale)
+                        {
+                            Client.RequestEmote(i);
+                            _emoteOpen = false;
+                            return;
+                        }
+                    }
+                }
             }
             if (pos.x < Screen.width * 0.45f && pos.y > Screen.height * 0.3f && _joyId == -1)
             {
@@ -185,16 +210,23 @@ namespace PartyWorld.UI
                 DrawCircle(_circle, hint, 40f * s, new Color(1f, 1f, 1f, 0.3f));
             }
             DrawCircle(_circle, JumpCenter, ButtonRadius * s, new Color(1f, 0.6f, 0.35f, 0.85f));
-            // 기본 글꼴은 웹에서 한글이 안 나와서 지금은 영어로 둔다 (한글 글꼴은 UI 단계에서 넣는다)
-            var style = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = Mathf.RoundToInt(28f * s),
-                fontStyle = FontStyle.Bold,
-            };
-            style.normal.textColor = Color.white;
+            GUIStyle style = UiStyle.Label(Mathf.RoundToInt(30f * s), Color.white, TextAnchor.MiddleCenter);
             float br = ButtonRadius * s;
-            GUI.Label(new Rect(JumpCenter.x - br, JumpCenter.y - br, br * 2f, br * 2f), "JUMP", style);
+            GUI.Label(new Rect(JumpCenter.x - br, JumpCenter.y - br, br * 2f, br * 2f), "점프", style);
+
+            if (Client == null) return;
+            float er = ButtonRadius * 0.7f * s;
+            DrawCircle(_circle, EmoteCenter, er, new Color(0.6f, 0.5f, 1f, 0.85f));
+            GUI.Label(new Rect(EmoteCenter.x - er, EmoteCenter.y - er, er * 2f, er * 2f), "♥", UiStyle.Label(Mathf.RoundToInt(34f * s), Color.white, TextAnchor.MiddleCenter));
+            if (!_emoteOpen) return;
+            GUIStyle itemStyle = UiStyle.Label(Mathf.RoundToInt(22f * s), new Color(0.3f, 0.25f, 0.5f), TextAnchor.MiddleCenter);
+            for (int i = 0; i < Net.NetConfig.Emotes.Length; i++)
+            {
+                Vector2 c = EmoteItemCenter(i);
+                float r = 45f * s;
+                DrawCircle(_circle, c, r, new Color(1f, 1f, 1f, 0.9f));
+                GUI.Label(new Rect(c.x - r, c.y - r, r * 2f, r * 2f), Net.NetConfig.EmoteLabels[i], itemStyle);
+            }
         }
 
         static void DrawCircle(Texture2D tex, Vector2 center, float radius, Color color)

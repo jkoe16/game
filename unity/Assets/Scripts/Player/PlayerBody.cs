@@ -30,10 +30,21 @@ namespace PartyWorld.Player
         public Vector3 PreviousPosition { get; private set; }
         public Vector3 CurrentPosition { get; private set; }
 
+        /// <summary>플레이어 레이어 (Ignore Raycast). 플레이어끼리는 부딪히지 않는다 (Godot 판과 같음).</summary>
+        public const int PlayerLayer = 2;
+        const int WorldMask = ~(1 << PlayerLayer);
+
         CharacterController _cc;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void SetupLayers()
+        {
+            Physics.IgnoreLayerCollision(PlayerLayer, PlayerLayer, true);
+        }
 
         void Awake()
         {
+            gameObject.layer = PlayerLayer;
             _cc = GetComponent<CharacterController>();
             _cc.radius = CapsuleRadius;
             _cc.height = CapsuleHeight;
@@ -97,7 +108,7 @@ namespace PartyWorld.Player
         {
             Vector3 bottom = transform.position + Vector3.up * (CapsuleRadius + _cc.skinWidth);
             if (!Physics.SphereCast(bottom, CapsuleRadius, Vector3.down, out RaycastHit hit,
-                    MovementMath.FloorSnapLength + _cc.skinWidth, ~0, QueryTriggerInteraction.Ignore))
+                    MovementMath.FloorSnapLength + _cc.skinWidth, WorldMask, QueryTriggerInteraction.Ignore))
             {
                 return false;
             }
@@ -129,6 +140,22 @@ namespace PartyWorld.Player
             ShieldTime = 0f;
             OnFloor = false;
             PreviousPosition = CurrentPosition = pos;
+        }
+
+        /// <summary>서버 상태로 되돌림 (클라이언트 보정). 위치·속도·타이머·바닥 여부를 한 번에 맞춘다.</summary>
+        public void SetState(Vector3 pos, Vector3 vel, float air, float stun, float boost, float jumpBoost, float shield, bool onFloor)
+        {
+            _cc.enabled = false;
+            transform.position = pos;
+            _cc.enabled = true;
+            Velocity = vel;
+            AirTime = air;
+            StunTime = stun;
+            BoostTime = boost;
+            JumpBoostTime = jumpBoost;
+            ShieldTime = shield;
+            OnFloor = onFloor;
+            CurrentPosition = pos;
         }
 
         /// <summary>렌더 프레임에서 그릴 위치 (직전 틱과 이번 틱 사이 보간)</summary>

@@ -16,6 +16,9 @@ namespace PartyWorld.Sandbox
         LocalPlayerController _controller;
         PlayerBody _body;
 
+        /// <summary>왼쪽 위 FPS·속도 표시 (시작 메뉴에서 열면 메뉴 쪽 표시를 쓰므로 끈다)</summary>
+        public bool ShowHud = true;
+
         public LocalPlayerController Controller => _controller;
         public PlayerBody Body => _body;
         float _fps;
@@ -141,7 +144,7 @@ namespace PartyWorld.Sandbox
 
         void OnGUI()
         {
-            if (_body == null) return;
+            if (_body == null || !ShowHud) return;
             var style = new GUIStyle(GUI.skin.label) { fontSize = Mathf.Max(14, Screen.height / 45) };
             style.normal.textColor = Color.white;
             float speed = new Vector2(_body.Velocity.x, _body.Velocity.z).magnitude;

@@ -1,0 +1,654 @@
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using PartyWorld.Maps;
+using PartyWorld.Auth;
+using PartyWorld.Net;
+using PartyWorld.Player;
+using UnityEngine;
+
+namespace PartyWorld.Game
+{
+    /// <summary>
+    /// 전용 게임 서버 (Godot GameServer 이식, 3단계 범위: 광장). 프로세스 하나 = 방 하나.
+    ///
+    /// 서버 권한 원칙:
+    ///  - 클라이언트는 입력만 보낸다. 위치·점수·승패는 받지 않는다.
+    ///  - 매 틱 입력 시간 예산(credit) 안에서만 소비 → 입력을 많이 보내도 빨라지지 않는다 (스피드핵 방지).
+    ///  - 모든 수신 데이터는 형식·범위·빈도를 검사하고 위반이 쌓이면 추방한다.
+    ///  - 인증: AuthMode "firebase"면 Firebase ID 토큰 서명 확인, 계정당 1명. 서비스 계정이 있으면 프로필을 읽고 기록을 남긴다.
+    /// 아직 없는 것: 미니게임 이동(5단계), 끊긴 자리 유지·재접속(6단계).
+    /// AuthMode "dev"(기본값, 테스트용)는 토큰 모양만 확인한다.
+    /// </summary>
+    public class GameServer : MonoBehaviour
+    {
+        class ServerPlayer
+        {
+            public int PeerId;
+            public string Nickname;
+            public string Uid = "";
+            public int Color;
+            public int Hat;
+            public int JoinedMs;
+            public string Platform;
+            public int SpawnIndex;
+            public PlayerBody Body;
+            public readonly List<PlayerInputFrame> InputQueue = new List<PlayerInputFrame>();
+            public PlayerInputFrame LastMove;
+            public int LastSeq;
+            public int Ack;
+            public int AckTick;
+            public int RateWindowMs;
+            public int RateCount;
+            public int DroppedInputs;
+            public int StarvedTicks;
+            public int Violations;
+            public int NextEmoteMs;
+            public float MaxSpeed;
+            public int Respawns;
+            public bool Kicked;
+            public float Credit;
+            public int LastInputMs;
+            public int LostInputs;
+            public int ExtrapolatedRun;
+        }
+
+        static readonly Regex NickRe = new Regex(@"^[0-9A-Za-z_가-힣]+$");
+
+        public int Port = NetConfig.DefaultPort;
+        public int MaxPlayers = NetConfig.DefaultMaxPlayers;
+        /// <summary>"dev": 토큰 모양만 확인 (테스트·내 PC 전용) / "firebase": Firebase ID 토큰 서명 확인</summary>
+        public string AuthMode = "dev";
+        /// <summary>서비스 계정 키 파일 (있으면 프로필 읽기·기록 저장). 비우면 Firestore를 쓰지 않음.</summary>
+        public string ServiceAccountPath = "";
+        public int Tick { get; private set; }
+        public int PlayerCount => _players.Count;
+        public int ListeningPort => _net != null ? _net.Port : 0;
+        public GameMap Map { get; private set; }
+
+        readonly Dictionary<int, ServerPlayer> _players = new Dictionary<int, ServerPlayer>();
+        readonly Dictionary<int, int> _pending = new Dictionary<int, int>(); // peer → 접속 시각(ms), hello 전
+        readonly List<SnapshotEntry> _entries = new List<SnapshotEntry>();
+        readonly List<(int peer, int atMs)> _closeLater = new List<(int, int)>();
+        WsServer _net;
+        TokenVerifier _verifier;
+        FirestoreClient _dataFs;
+        readonly HashSet<int> _verifying = new HashSet<int>();
+        Transform _playersRoot;
+
+        public readonly Dictionary<string, int> Stats = new Dictionary<string, int>();
+
+        static int NowMs => (int)(Time.realtimeSinceStartupAsDouble * 1000.0);
+
+        public bool StartServer()
+        {
+            var mapGo = new GameObject("Map (server)");
+            mapGo.transform.SetParent(transform, false);
+            var plaza = mapGo.AddComponent<LobbyPlazaMap>();
+            plaza.Build();
+            Map = plaza;
+            _playersRoot = new GameObject("Players (server)").transform;
+            _playersRoot.SetParent(transform, false);
+
+            _net = new WsServer { MaxConnections = MaxPlayers + NetConfig.ExtraConnectionSlots };
+            try
+            {
+                _net.Start(Port);
+            }
+            catch (System.Net.Sockets.SocketException ex)
+            {
+                Debug.LogError($"[SERVER] failed to listen on {Port}: {ex.Message}");
+                return false;
+            }
+            if (AuthMode == "firebase")
+            {
+                FirebaseConfig cfg = FirebaseConfig.Default;
+                if (!cfg.IsReady)
+                {
+                    Debug.LogError("[SERVER] --auth=firebase but Resources/firebase.json is missing → refusing to start");
+                    _net.Dispose();
+                    return false;
+                }
+                _verifier = new TokenVerifier(cfg.projectId, cfg.JwksUrl);
+                _ = _verifier.FetchKeys();
+                SetupData(cfg);
+                Debug.Log($"[SERVER] auth=firebase (project {cfg.projectId})");
+            }
+            else
+            {
+                Debug.LogWarning("[SERVER] DEV AUTH MODE — tokens are NOT verified. Never use in production.");
+            }
+            Debug.Log($"[SERVER] listening on port {_net.Port} (ws) | mode=lobby map={Map.MapId} | max_players={MaxPlayers}");
+            return true;
+        }
+
+        void OnDestroy()
+        {
+            _net?.Dispose();
+        }
+
+        void FixedUpdate()
+        {
+            if (_net == null) return;
+            PumpNetwork();
+            Tick++;
+            if (Tick % 30 == 0) CheckTimeouts();
+            float dt = Time.fixedDeltaTime;
+            foreach (ServerPlayer sp in _players.Values) StepPlayer(sp, dt);
+            if (Tick % NetConfig.SnapshotEveryNTicks == 0) SendSnapshot();
+        }
+
+        // ------------------------------------------------------------------ 네트워크 이벤트
+
+        void PumpNetwork()
+        {
+            int now = NowMs;
+            for (int i = _closeLater.Count - 1; i >= 0; i--)
+            {
+                if (now >= _closeLater[i].atMs)
+                {
+                    _net.Disconnect(_closeLater[i].peer);
+                    _closeLater.RemoveAt(i);
+                }
+            }
+            while (_net.Poll(out WsServer.Event e))
+            {
+                switch (e.Kind)
+                {
+                    case WsServer.EventKind.Connected:
+                        _pending[e.PeerId] = NowMs;
+                        Debug.Log($"[SERVER] peer {e.PeerId} connected (awaiting hello)");
+                        break;
+                    case WsServer.EventKind.Disconnected:
+                        OnDisconnected(e.PeerId);
+                        break;
+                    case WsServer.EventKind.Text:
+                        OnText(e.PeerId, e.Text);
+                        break;
+                    case WsServer.EventKind.Binary:
+                        if (e.Data.Length > 0 && e.Data[0] == NetConfig.MsgInput) OnInput(e.PeerId, e.Data);
+                        else Violation(e.PeerId, "binary_type");
+                        break;
+                }
+            }
+        }
+
+        void OnText(int peerId, string text)
+        {
+            ControlMessage m = ControlMessage.FromJson(text);
+            if (m == null)
+            {
+                Violation(peerId, "bad_json");
+                return;
+            }
+            switch (m.t)
+            {
+                case "hello": OnHello(peerId, m); break;
+                case "emote": OnEmote(peerId, m.emote); break;
+                case "leave": break; // 재접속(6단계)이 생기면 자리를 남기지 않는 표시로 쓴다
+                default: Violation(peerId, "unknown_message"); break;
+            }
+        }
+
+        void OnDisconnected(int peerId)
+        {
+            _pending.Remove(peerId);
+            if (_players.TryGetValue(peerId, out ServerPlayer sp)) RemovePlayer(sp);
+        }
+
+        void RemovePlayer(ServerPlayer sp)
+        {
+            if (!_players.Remove(sp.PeerId)) return;
+            _ = RecordSession(sp);
+            if (sp.Body != null) Destroy(sp.Body.gameObject);
+            Count("left");
+            Debug.Log($"[SERVER] player {sp.PeerId} ({sp.Nickname}) left");
+            var msg = new ControlMessage { t = "left", peer_id = sp.PeerId }.ToJson();
+            foreach (int id in ActiveIds()) _net.SendText(id, msg);
+        }
+
+        void CheckTimeouts()
+        {
+            int now = NowMs;
+            var expired = new List<int>();
+            foreach (var kv in _pending)
+            {
+                if (now - kv.Value > NetConfig.HelloTimeoutMs) expired.Add(kv.Key);
+            }
+            foreach (int id in expired) Reject(id, "hello_timeout");
+
+            var silent = new List<ServerPlayer>();
+            foreach (ServerPlayer sp in _players.Values)
+            {
+                if (!sp.Kicked && now - sp.LastInputMs > NetConfig.InputSilenceMs) silent.Add(sp);
+            }
+            foreach (ServerPlayer sp in silent)
+            {
+                // 연결은 열려 있다고 나오지만 입력이 끊김 (회선이 조용히 끊긴 경우) → 내보냄
+                Count("silent_dropped");
+                Debug.Log($"[SERVER] player {sp.PeerId} ({sp.Nickname}) silent — disconnecting");
+                _net.Disconnect(sp.PeerId);
+                RemovePlayer(sp);
+            }
+        }
+
+        // ------------------------------------------------------------------ 입장
+
+        async void OnHello(int peerId, ControlMessage d)
+        {
+            if (!_pending.ContainsKey(peerId))
+            {
+                Violation(peerId, "unexpected_hello");
+                return;
+            }
+            if (_verifying.Contains(peerId))
+            {
+                Reject(peerId, "duplicate_hello");
+                return;
+            }
+            if (d.protocol != NetConfig.ProtocolVersion)
+            {
+                Reject(peerId, "version_mismatch");
+                return;
+            }
+            if (_players.Count >= MaxPlayers)
+            {
+                Reject(peerId, "room_full");
+                return;
+            }
+            string nickname = SanitizeNickname(d.nickname);
+            if (nickname == "")
+            {
+                Reject(peerId, "bad_nickname");
+                return;
+            }
+            // 토큰 확인 (Firebase 모드는 공개키를 받느라 기다릴 수 있음 → 그동안 연결이 끊겼는지 다시 본다)
+            _verifying.Add(peerId);
+            VerifyResult auth;
+            try
+            {
+                auth = await VerifyToken(d.token, peerId);
+            }
+            finally
+            {
+                _verifying.Remove(peerId);
+            }
+            if (this == null || !_pending.ContainsKey(peerId)) return; // 확인 중 서버가 꺼졌거나 연결이 끊김·시간 초과
+            if (!auth.Ok)
+            {
+                Debug.Log($"[SERVER] auth failed for peer {peerId}: {auth.Reason}");
+                Reject(peerId, "auth_failed");
+                return;
+            }
+
+            // 저장된 프로필이 있으면 클라이언트가 보낸 값 대신 그것을 쓴다 (서버가 기준)
+            int color = Appearance.SanitizeColor(d.color);
+            int hat = Appearance.SanitizeHat(d.hat);
+            if (_dataFs != null && !auth.Uid.StartsWith("dev:"))
+            {
+                DocResult prof = await _dataFs.GetDoc("profiles/" + auth.Uid);
+                if (this == null || !_pending.ContainsKey(peerId)) return;
+                if (prof.Ok)
+                {
+                    string stored = SanitizeNickname(MiniJson.Str(prof.Data, "nickname"));
+                    if (stored != "") nickname = stored;
+                    var app = MiniJson.Obj(prof.Data, "appearance");
+                    if (app != null)
+                    {
+                        color = Appearance.SanitizeColor(MiniJson.Long(app, "color"));
+                        hat = Appearance.SanitizeHat(MiniJson.Long(app, "hat"));
+                    }
+                }
+                else if (prof.Status != 404)
+                {
+                    Count("data_errors");
+                }
+            }
+            if (_players.Count >= MaxPlayers)
+            {
+                Reject(peerId, "room_full");
+                return;
+            }
+            // 같은 계정으로 또 접속 → 먼저 있던 쪽을 내보냄 (계정당 1명)
+            foreach (ServerPlayer other in new List<ServerPlayer>(_players.Values))
+            {
+                if (other.Uid == auth.Uid && !other.Kicked) Kick(other.PeerId, "logged_in_elsewhere");
+            }
+
+            _pending.Remove(peerId);
+            var sp = new ServerPlayer
+            {
+                PeerId = peerId,
+                Uid = auth.Uid,
+                Color = color,
+                Hat = hat,
+                JoinedMs = NowMs,
+                Nickname = nickname,
+                Platform = d.platform == "mobile" ? "mobile" : "pc",
+                SpawnIndex = FreeSpawnIndex(),
+                RateWindowMs = NowMs,
+                LastInputMs = NowMs,
+            };
+            var bodyGo = new GameObject("P" + peerId);
+            bodyGo.transform.SetParent(_playersRoot, false);
+            bodyGo.AddComponent<CharacterController>();
+            sp.Body = bodyGo.AddComponent<PlayerBody>();
+            sp.Body.PeerId = peerId;
+            sp.Body.Teleport(Map.GetSpawnPoint(sp.SpawnIndex));
+            _players[peerId] = sp;
+            Count("joined");
+
+            var roster = new List<PlayerInfo>();
+            foreach (ServerPlayer other in _players.Values) roster.Add(Info(other));
+            _net.SendText(peerId, new ControlMessage
+            {
+                t = "welcome",
+                peer_id = peerId,
+                map_id = Map.MapId,
+                mode_id = "lobby",
+                tick = Tick,
+                players = roster.ToArray(),
+            }.ToJson());
+            string joined = new ControlMessage { t = "joined", player = Info(sp) }.ToJson();
+            foreach (int id in ActiveIds())
+            {
+                if (id != peerId) _net.SendText(id, joined);
+            }
+            Debug.Log($"[SERVER] player {peerId} joined as '{nickname}' ({sp.Platform}) [{_players.Count}/{MaxPlayers}]");
+        }
+
+        public static string SanitizeNickname(string v)
+        {
+            if (v == null) return "";
+            string s = v.Trim();
+            if (s.Length < NetConfig.NicknameMin || s.Length > NetConfig.NicknameMax) return "";
+            return NickRe.IsMatch(s) ? s : "";
+        }
+
+        static PlayerInfo Info(ServerPlayer sp) => new PlayerInfo
+        {
+            peer_id = sp.PeerId,
+            nickname = sp.Nickname,
+            platform = sp.Platform,
+            color = sp.Color,
+            hat = sp.Hat,
+            pos = sp.Body.transform.position,
+        };
+
+        int FreeSpawnIndex()
+        {
+            var used = new HashSet<int>();
+            foreach (ServerPlayer sp in _players.Values) used.Add(sp.SpawnIndex);
+            int i = 0;
+            while (used.Contains(i)) i++;
+            return i;
+        }
+
+        void Reject(int peerId, string reason)
+        {
+            _pending.Remove(peerId);
+            Count("rejected:" + reason);
+            Debug.Log($"[SERVER] rejecting peer {peerId}: {reason}");
+            _net.SendText(peerId, new ControlMessage { t = "reject", reason = reason }.ToJson());
+            _closeLater.Add((peerId, NowMs + 300)); // 거절 메시지가 전달될 시간을 준 뒤 연결 종료
+        }
+
+        void Kick(int peerId, string reason)
+        {
+            if (!_players.TryGetValue(peerId, out ServerPlayer sp)) return;
+            Count("kicked:" + reason);
+            Debug.Log($"[SERVER] kicking player {peerId}: {reason}");
+            _net.SendText(peerId, new ControlMessage { t = "reject", reason = reason }.ToJson());
+            _closeLater.Add((peerId, NowMs + 300));
+            sp.InputQueue.Clear();
+            sp.Kicked = true;
+        }
+
+        void Violation(int peerId, string what)
+        {
+            Count("invalid_packets");
+            if (!_players.TryGetValue(peerId, out ServerPlayer sp) || sp.Kicked) return;
+            sp.Violations++;
+            if (sp.Violations >= NetConfig.MaxViolations) Kick(peerId, "too_many_violations");
+        }
+
+        // ------------------------------------------------------------------ 입력 & 시뮬레이션
+
+        void OnInput(int peerId, byte[] packet)
+        {
+            if (!_players.TryGetValue(peerId, out ServerPlayer sp) || sp.Kicked) return;
+            int now = NowMs;
+            sp.LastInputMs = now;
+            if (now - sp.RateWindowMs >= 1000)
+            {
+                sp.RateWindowMs = now;
+                sp.RateCount = 0;
+            }
+            sp.RateCount++;
+            if (sp.RateCount > NetConfig.FloodKickPacketsPerSec)
+            {
+                Kick(peerId, "input_flood");
+                return;
+            }
+            if (sp.RateCount > NetConfig.MaxInputPacketsPerSec)
+            {
+                sp.DroppedInputs++;
+                return;
+            }
+            List<PlayerInputFrame> inputs = InputCodec.Decode(packet);
+            if (inputs == null)
+            {
+                Violation(peerId, "input_format");
+                return;
+            }
+            foreach (PlayerInputFrame inp in inputs)
+            {
+                if (inp.Seq <= sp.LastSeq) continue; // 중복 전송분 (정상)
+                if (inp.Seq > sp.LastSeq + NetConfig.MaxSeqJump)
+                {
+                    Violation(peerId, "seq_jump");
+                    continue;
+                }
+                if (sp.LastSeq > 0 && inp.Seq > sp.LastSeq + 1) sp.LostInputs += inp.Seq - sp.LastSeq - 1;
+                sp.InputQueue.Add(inp);
+                sp.LastSeq = inp.Seq;
+            }
+            // 대기열이 길면 오래된 입력을 버려 지연을 제한 (점프 입력은 다음 입력으로 넘긴다)
+            while (sp.InputQueue.Count > NetConfig.MaxInputQueue)
+            {
+                PlayerInputFrame dropped = sp.InputQueue[0];
+                sp.InputQueue.RemoveAt(0);
+                sp.Ack = dropped.Seq;
+                sp.DroppedInputs++;
+                if (dropped.Jump)
+                {
+                    PlayerInputFrame next = sp.InputQueue[0];
+                    next.Jump = true;
+                    sp.InputQueue[0] = next;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 시간 예산 방식 입력 소비: 매 틱 credit +1 (최대 InputCreditMax), 입력 1개에 1 소모.
+        /// 늦게 온 입력은 다음 틱에 몰아서 처리 → 클라이언트 예측과 정확히 일치. 평균 처리량은 틱레이트를 넘지 못한다.
+        /// credit이 가득 찰 때까지(약 0.33초) 입력이 없으면 직전 이동으로 최대 0.5초 외삽, 그 뒤로는 제자리.
+        /// </summary>
+        void StepPlayer(ServerPlayer sp, float dt)
+        {
+            if (sp.Kicked) return;
+            sp.Credit = Mathf.Min(sp.Credit + 1f, NetConfig.InputCreditMax);
+            int processed = 0;
+            while (sp.InputQueue.Count > 0 && sp.Credit >= 1f && processed < NetConfig.MaxInputsPerTick)
+            {
+                PlayerInputFrame input = sp.InputQueue[0];
+                sp.InputQueue.RemoveAt(0);
+                sp.Ack = input.Seq;
+                sp.AckTick = Tick;
+                sp.LastMove = input;
+                sp.Credit -= 1f;
+                processed++;
+                SimulateOne(sp, input, dt);
+            }
+            if (processed > 0)
+            {
+                sp.ExtrapolatedRun = 0;
+            }
+            else if (sp.Credit >= NetConfig.InputCreditMax)
+            {
+                PlayerInputFrame ex = sp.ExtrapolatedRun < NetConfig.MaxExtrapolateTicks ? sp.LastMove : new PlayerInputFrame();
+                ex.Jump = false;
+                ex.Interact = false;
+                sp.Credit -= 1f;
+                sp.StarvedTicks++;
+                sp.ExtrapolatedRun++;
+                SimulateOne(sp, ex, dt);
+            }
+        }
+
+        void SimulateOne(ServerPlayer sp, PlayerInputFrame input, float dt)
+        {
+            Vector3 before = sp.Body.transform.position;
+            bool wasOnFloor = sp.Body.OnFloor;
+            sp.Body.Simulate(input, dt);
+            Vector3 after = sp.Body.transform.position;
+            if (wasOnFloor && sp.Body.OnFloor)
+            {
+                sp.MaxSpeed = Mathf.Max(sp.MaxSpeed, new Vector2(after.x - before.x, after.z - before.z).magnitude / dt);
+            }
+            if (after.y < Map.KillHeight)
+            {
+                sp.Body.Teleport(Map.GetSpawnPoint(sp.SpawnIndex));
+                sp.Respawns++;
+            }
+        }
+
+        void SendSnapshot()
+        {
+            if (_players.Count == 0) return;
+            _entries.Clear();
+            foreach (ServerPlayer sp in _players.Values)
+            {
+                PlayerBody b = sp.Body;
+                _entries.Add(new SnapshotEntry
+                {
+                    Id = sp.PeerId,
+                    Pos = b.transform.position,
+                    Vel = b.Velocity,
+                    Yaw = b.FacingYaw,
+                    Air = b.AirTime,
+                    Stun = b.StunTime,
+                    Boost = b.BoostTime,
+                    JumpBoost = b.JumpBoostTime,
+                    Shield = b.ShieldTime,
+                    Mover = -1,
+                    Flags = (byte)((b.OnFloor ? SnapshotEntry.FlagGrounded : 0) | (b.Frozen ? SnapshotEntry.FlagFrozen : 0)),
+                    Ack = sp.Ack,
+                    AckTick = sp.AckTick,
+                });
+            }
+            byte[] packet = SnapshotCodec.Encode(Tick, _entries);
+            foreach (int id in ActiveIds()) _net.SendBinary(id, packet);
+        }
+
+        void OnEmote(int peerId, int emoteId)
+        {
+            if (!_players.TryGetValue(peerId, out ServerPlayer sp)) return;
+            if (emoteId < 0 || emoteId >= NetConfig.Emotes.Length)
+            {
+                Violation(peerId, "emote_id");
+                return;
+            }
+            int now = NowMs;
+            if (now < sp.NextEmoteMs) return; // 쿨다운 중 (스팸 방지, 위반으로 치지는 않음)
+            sp.NextEmoteMs = now + NetConfig.EmoteCooldownMs;
+            string msg = new ControlMessage { t = "emote", peer_id = peerId, emote = emoteId }.ToJson();
+            foreach (int id in ActiveIds()) _net.SendText(id, msg);
+        }
+
+        List<int> ActiveIds()
+        {
+            var ids = new List<int>(_players.Count);
+            foreach (ServerPlayer sp in _players.Values)
+            {
+                if (!sp.Kicked && _net.IsOpen(sp.PeerId)) ids.Add(sp.PeerId);
+            }
+            return ids;
+        }
+
+        // ------------------------------------------------------------------ 인증·기록
+
+        /// <summary>dev 모드: 모양만 확인하고 피어마다 다른 가짜 uid (중복 접속 판정 안 함)</summary>
+        async System.Threading.Tasks.Task<VerifyResult> VerifyToken(string token, int peerId)
+        {
+            if (string.IsNullOrEmpty(token) || token.Length > NetConfig.TokenMax) return new VerifyResult { Ok = false, Reason = "token_shape" };
+            if (_verifier == null) return new VerifyResult { Ok = true, Uid = "dev:" + peerId, Provider = "dev" };
+            return await _verifier.Verify(token);
+        }
+
+        void SetupData(FirebaseConfig cfg)
+        {
+            if (string.IsNullOrEmpty(ServiceAccountPath))
+            {
+                Debug.LogWarning("[SERVER] no service account (--service-account / GOOGLE_APPLICATION_CREDENTIALS) → Firestore disabled (profiles not loaded, stats not saved)");
+                return;
+            }
+            var sa = new ServiceAccount();
+            string err = sa.LoadKeyFile(ServiceAccountPath);
+            if (err != "")
+            {
+                Debug.LogError("[SERVER] " + err + " → Firestore disabled");
+                return;
+            }
+            if (sa.ProjectId != "" && sa.ProjectId != cfg.projectId)
+            {
+                Debug.LogError($"[SERVER] service account project ({sa.ProjectId}) != firebase project ({cfg.projectId}) → Firestore disabled");
+                return;
+            }
+            _dataFs = new FirestoreClient(cfg.projectId, sa.GetAccessToken, cfg.FirestoreBaseUrl);
+            Debug.Log("[SERVER] Firestore enabled (service account " + sa.ClientEmail + ")");
+        }
+
+        /// <summary>나갈 때 플레이 기록 누적 (원자적 증가). 실패해도 게임에는 영향 없음.</summary>
+        async System.Threading.Tasks.Task RecordSession(ServerPlayer sp)
+        {
+            if (_dataFs == null || sp.Uid == "" || sp.Uid.StartsWith("dev:")) return;
+            long secs = System.Math.Max(0, (NowMs - sp.JoinedMs) / 1000);
+            DocResult r = await _dataFs.Increment("stats/" + sp.Uid,
+                new Dictionary<string, long> { { "sessions", 1 }, { "playSeconds", secs } }, new[] { "lastSeen" });
+            if (this == null) return;
+            if (r.Ok) Count("stats_written");
+            else
+            {
+                Count("data_errors");
+                Debug.LogWarning($"[SERVER] stats write failed for {sp.Uid}: {r.Error}");
+            }
+        }
+
+        void Count(string key)
+        {
+            Stats.TryGetValue(key, out int n);
+            Stats[key] = n + 1;
+        }
+
+        /// <summary>테스트·점검용: 플레이어별 최고 속도와 놓친 입력 등</summary>
+        public string Report()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"tick={Tick} players={_players.Count}");
+            foreach (ServerPlayer sp in _players.Values)
+            {
+                sb.Append($" | {sp.Nickname}: max_speed={sp.MaxSpeed:0.000} lost={sp.LostInputs} starved={sp.StarvedTicks} dropped={sp.DroppedInputs} violations={sp.Violations}");
+            }
+            return sb.ToString();
+        }
+
+        public float MaxSpeedOf(string nickname)
+        {
+            foreach (ServerPlayer sp in _players.Values)
+            {
+                if (sp.Nickname == nickname) return sp.MaxSpeed;
+            }
+            return -1f;
+        }
+    }
+}

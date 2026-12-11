@@ -1,0 +1,49 @@
+namespace PartyWorld.Net
+{
+    /// <summary>네트워크 공용 상수 (Godot NetConfig 이식). 서버와 클라이언트가 반드시 같은 값을 써야 한다.</summary>
+    public static class NetConfig
+    {
+        /// <summary>Unity 판 프로토콜. Godot 판(3)과는 메시지 형식이 달라 서로 접속할 수 없으므로 100번대를 쓴다.</summary>
+        public const int ProtocolVersion = 100;
+        public const int DefaultPort = 7777;
+        public const int DefaultMaxPlayers = 24; // 광장 정원 (Godot mode_registry lobby max_players)
+        /// <summary>정원 초과 접속자에게 room_full 거절 메시지를 보내기 위한 여유 연결 수</summary>
+        public const int ExtraConnectionSlots = 4;
+
+        public const int TickRate = 60;
+        public const int SnapshotEveryNTicks = 2;   // 30 Hz
+        /// <summary>패킷마다 서버가 아직 확인하지 않은 입력을 최대 16개까지 함께 보냄</summary>
+        public const int InputRedundancy = 16;
+        /// <summary>웹(WebSocket=TCP)은 입력이 0.1~0.3초씩 몰려 도착한다 → 넉넉하게 (0.5초분)</summary>
+        public const int MaxInputQueue = 30;
+        /// <summary>입력 시간 예산 상한 (틱). 약 0.33초 입력이 없을 때만 외삽 시작</summary>
+        public const float InputCreditMax = 20f;
+        /// <summary>입력이 끊긴 플레이어를 직전 이동으로 외삽하는 최대 틱 수 (0.5초)</summary>
+        public const int MaxExtrapolateTicks = 30;
+        public const int MaxInputsPerTick = 4;
+        public const int MaxSeqJump = 600;
+        public const int MaxInputPacketsPerSec = 90;
+        public const int FloodKickPacketsPerSec = 240;
+        public const int MaxViolations = 30;
+        public const int HelloTimeoutMs = 5000;
+        public const int EmoteCooldownMs = 1200;
+        /// <summary>원격 플레이어 보간 지연 100ms</summary>
+        public const int InterpDelayTicks = 6;
+        /// <summary>서버: 이 시간 동안 입력이 없으면 끊긴 것으로 본다</summary>
+        public const int InputSilenceMs = 10000;
+        /// <summary>클라이언트: 스냅샷이 이 시간 동안 없으면 끊긴 것으로 본다</summary>
+        public const int SnapshotSilenceMs = 4000;
+
+        public const int NicknameMin = 2;
+        public const int NicknameMax = 16;
+        public const int TokenMax = 4096;
+
+        /// <summary>감정표현 (Godot Appearance.EMOTES와 같은 순서)</summary>
+        public static readonly string[] Emotes = { "wave", "dance", "victory", "defeat" };
+        public static readonly string[] EmoteLabels = { "인사", "춤", "만세", "시무룩" };
+
+        /// <summary>바이너리 메시지 종류 (첫 바이트). 나머지 메시지는 JSON 텍스트.</summary>
+        public const byte MsgInput = 1;
+        public const byte MsgSnapshot = 2;
+    }
+}

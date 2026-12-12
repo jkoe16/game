@@ -44,6 +44,9 @@ namespace PartyWorld.Maps
 
         public int CheckpointCount => Checkpoints.Length;
 
+        /// <summary>코스가 Godot +z 로 나아간다 = Unity -z</summary>
+        public override float? StartYaw => 180f;
+
         public override void Build()
         {
             MapId = "race_track";
@@ -77,7 +80,8 @@ namespace PartyWorld.Maps
             AddSweeper(new Vector3(6, 0, -24), 3.6f, 0.5f, 95f, 0f, 1.2f, 1, 0.4f, new Color(0.45f, 0.6f, 1.0f), true);
             AddSweeper(new Vector3(-7, 0, -24), 3.6f, 0.5f, -80f, 90f, 0f, 1, 0.4f, new Color(1.0f, 0.6f, 0.3f), true);
             AddPad("boost", new Vector3(-13, 0, -24), new Vector3(1.6f, 0.3f, 2.5f));
-            for (int i = 0; i < 8; i++) SpawnPoints.Add(G(-22.5f + (i % 4) * 1.7f, 0.5f, -7.5f + (i / 4) * 1.8f));
+            // 출발선(z = -12) 바로 뒤에 네 명씩 두 줄
+            for (int i = 0; i < 8; i++) SpawnPoints.Add(G(-22.5f + (i % 4) * 1.7f, 0.5f, -14f - (i / 4) * 1.8f));
             foreach (Vector3 p in new[]
             {
                 new Vector3(-20, 1.2f, 18), new Vector3(-12, 1.2f, 22), new Vector3(-12, 1.2f, 26), new Vector3(mid.x, 1.2f, mid.z),

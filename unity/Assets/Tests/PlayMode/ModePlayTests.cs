@@ -93,6 +93,21 @@ namespace PartyWorld.Tests
         }
 
         [Test]
+        public void RacingStartsBehindTheLineFacingTheTrack()
+        {
+            var map = (Maps.RaceTrackMap)ModeRegistry.CreateMap("race_track", new GameObject("root").transform);
+            Vector3 line = map.CheckpointPoint(0);
+            Vector3 forward = Quaternion.Euler(0f, map.StartYaw.Value, 0f) * Vector3.forward;
+            Assert.Greater(Vector3.Dot(map.CheckpointPoint(1) - line, forward), 0f, "첫 체크포인트 쪽을 본다");
+            for (int i = 0; i < 8; i++)
+            {
+                float ahead = Vector3.Dot(map.GetStartPoint(i) - line, forward);
+                Assert.Less(ahead, -1f, $"{i}번 자리는 출발선 뒤");
+                Assert.Greater(ahead, -6f, $"{i}번 자리는 출발선 가까이");
+            }
+        }
+
+        [Test]
         public void ShoveHitsOnlyPeopleInFrontAndStealsCoins()
         {
             var host = new FakeHost();

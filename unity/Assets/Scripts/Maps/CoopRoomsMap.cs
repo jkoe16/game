@@ -20,6 +20,9 @@ namespace PartyWorld.Maps
         public readonly List<Vector3[]> StagePlates = new List<Vector3[]>();
         readonly List<Renderer[]> _plateRends = new List<Renderer[]>();
 
+        /// <summary>코스가 Godot +z 로 나아간다 = Unity -z</summary>
+        public override float? StartYaw => 180f;
+
         public override void Build()
         {
             MapId = "coop_rooms";

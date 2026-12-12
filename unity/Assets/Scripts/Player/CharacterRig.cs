@@ -15,7 +15,7 @@ namespace PartyWorld.Player
     /// </summary>
     public class CharacterRig : MonoBehaviour
     {
-        public static readonly string[] Hats = { "sprout", "none", "cap", "crown", "bow", "cat", "bunny", "flower" };
+        public static readonly string[] Hats = { "sprout", "none", "cap", "crown", "bow", "cat", "bunny", "flower", "party", "shades", "wizard", "halo" };
         /// <summary>감정표현 이름 (NetConfig.Emotes 순서 + 넘어짐)</summary>
         public static readonly string[] EmoteClips = { "wave", "dance", "victory", "defeat", "knockdown" };
 
@@ -193,6 +193,47 @@ namespace PartyWorld.Player
                     {
                         float ang = Mathf.PI * 2f * i / 5f;
                         Sphere(head, 0.045f, G(Mathf.Sin(ang) * 0.22f, 0.57f, Mathf.Cos(ang) * 0.22f), Vector3.one, gold);
+                    }
+                    break;
+                }
+                case "party":
+                {
+                    Material pink = Mat(new Color(1f, 0.45f, 0.65f));
+                    Material yellow = Mat(new Color(1f, 0.85f, 0.35f));
+                    Cylinder(head, 0.03f, 0.24f, 0.46f, G(0f, 0.6f, 0f), pink);
+                    Cylinder(head, 0.2f, 0.215f, 0.05f, G(0f, 0.47f, 0f), yellow);
+                    Cylinder(head, 0.12f, 0.135f, 0.05f, G(0f, 0.64f, 0f), yellow);
+                    Sphere(head, 0.075f, G(0f, 0.85f, 0f), Vector3.one, yellow);
+                    break;
+                }
+                case "shades":
+                {
+                    Material dark = Mat(new Color(0.1f, 0.1f, 0.14f));
+                    foreach (float side in new[] { -1f, 1f })
+                        Sphere(head, 0.13f, G(0.165f * side, 0.04f, 0.415f), new Vector3(1.1f, 0.8f, 0.4f), dark);
+                    Transform bridge = Cylinder(head, 0.02f, 0.02f, 0.14f, G(0f, 0.07f, 0.45f), dark);
+                    bridge.localRotation = R(0f, 0f, 90f);
+                    break;
+                }
+                case "wizard":
+                {
+                    Material blue = Mat(new Color(0.34f, 0.28f, 0.75f));
+                    Material gold = Mat(new Color(1f, 0.82f, 0.25f));
+                    Cylinder(head, 0.5f, 0.5f, 0.03f, G(0f, 0.32f, 0f), blue);
+                    Cylinder(head, 0.15f, 0.32f, 0.36f, G(0f, 0.5f, 0f), blue);
+                    Cylinder(head, 0.315f, 0.325f, 0.07f, G(0f, 0.37f, 0f), gold);
+                    Transform tip = Cylinder(head, 0.01f, 0.15f, 0.34f, G(0.05f, 0.82f, -0.04f), blue);
+                    tip.localRotation = R(-12f, 0f, -18f);
+                    Sphere(head, 0.06f, G(0f, 0.55f, 0.24f), Vector3.one, gold);
+                    break;
+                }
+                case "halo":
+                {
+                    Material gold = Mat(new Color(1f, 0.9f, 0.45f));
+                    for (int i = 0; i < 16; i++)
+                    {
+                        float ang = Mathf.PI * 2f * i / 16f;
+                        Sphere(head, 0.045f, G(Mathf.Sin(ang) * 0.27f, 0.66f, Mathf.Cos(ang) * 0.27f), new Vector3(1.4f, 0.9f, 1.4f), gold);
                     }
                     break;
                 }

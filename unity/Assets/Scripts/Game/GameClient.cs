@@ -425,8 +425,10 @@ namespace PartyWorld.Game
         /// <summary>모드 공개 상태 반영 (서버 메시지 또는 오프라인 호스트)</summary>
         public void ApplyModeState(Dictionary<string, object> st)
         {
+            string before = ModeState != null ? Auth.MiniJson.Str(ModeState, "phase") : "";
             ModeState = st;
             if (_map == null) return;
+            if (before != "countdown" && Auth.MiniJson.Str(st, "phase") == "countdown") FaceStart(); // 출발선에 다시 세워졌다
             _map.RoundStartTick = (int)Auth.MiniJson.Long(st, "round_start_tick");
             _map.ApplyModeState(st);
             var items = new List<float[]>();
@@ -622,6 +624,7 @@ namespace PartyWorld.Game
             // 분수(가운데)를 바라보며 시작
             Vector3 toCenter = -new Vector3(pos.x, 0f, pos.z);
             if (toCenter.sqrMagnitude > 0.01f) _camera.YawDegrees = Quaternion.LookRotation(toCenter).eulerAngles.y;
+            FaceStart();
             var cam3 = camGo.GetComponent<Camera>();
             cam3.clearFlags = CameraClearFlags.SolidColor;
             cam3.backgroundColor = _map.SkyColor;
@@ -636,6 +639,14 @@ namespace PartyWorld.Game
             _touch.Client = this;
         }
 
+        /// <summary>출발 방향이 있는 맵(레이스·협동)이면 캐릭터와 카메라가 코스를 바라보게 한다</summary>
+        void FaceStart()
+        {
+            if (_map == null || _map.StartYaw == null || LocalBody == null) return;
+            LocalBody.FacingYaw = _map.StartYaw.Value;
+            if (_camera != null) _camera.YawDegrees = _map.StartYaw.Value;
+        }
+
         void SpawnRemote(PlayerInfo info)
         {
             if (info.peer_id == MyId || _remotes.ContainsKey(info.peer_id)) return;
@@ -644,10 +655,11 @@ namespace PartyWorld.Game
             var r = go.AddComponent<RemotePlayer>();
             r.PeerId = info.peer_id;
             r.Nickname = info.nickname;
+            r.Level = info.level;
             r.Client = this;
             if (BotMode == "")
             {
-                r.Visual = PlayerVisual.Create(null, Auth.Appearance.BodyColors[Auth.Appearance.SanitizeColor(info.color)], info.nickname, Auth.Appearance.SanitizeHat(info.hat));
+                r.Visual = PlayerVisual.Create(null, Auth.Appearance.BodyColors[Auth.Appearance.SanitizeColor(info.color)], (info.level > 0 ? $"Lv{info.level} " : "") + info.nickname, Auth.Appearance.SanitizeHat(info.hat));
                 r.Visual.transform.SetParent(_root, true);
                 r.Visual.TargetPosition = info.pos;
             }

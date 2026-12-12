@@ -504,6 +504,8 @@ namespace PartyWorld.Maps
         public int SweeperArms(int i) => _sweepers[i].Arms;
 
         public virtual Vector3 GetStartPoint(int index) => GetSpawnPoint(index);
+        /// <summary>출발할 때 바라볼 방향 (Unity 각도). null = 맵 가운데</summary>
+        public virtual float? StartYaw => null;
 
         /// <summary>클라이언트: 서버가 보낸 모드 상태를 화면에 반영 (문 열림, 코인 등)</summary>
         public virtual void ApplyModeState(Dictionary<string, object> state) { }

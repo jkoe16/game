@@ -12,6 +12,8 @@ namespace PartyWorld.Net
         public string platform;
         public int color;
         public int hat;
+        /// <summary>레벨 (0 = 모름: 로그인 없는 서버나 예전 서버)</summary>
+        public int level;
         public Vector3 pos;
     }
 

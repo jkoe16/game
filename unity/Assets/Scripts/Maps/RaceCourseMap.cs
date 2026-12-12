@@ -36,6 +36,9 @@ namespace PartyWorld.Maps
 
         public int CheckpointCount => Checkpoints.Length;
 
+        /// <summary>코스가 Godot +z 로 나아간다 = Unity -z</summary>
+        public override float? StartYaw => 180f;
+
         public override void Build()
         {
             MapId = "race_course";

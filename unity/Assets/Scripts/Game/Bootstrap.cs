@@ -223,7 +223,7 @@ namespace PartyWorld.Game
             if (!Data.HasProfile)
             {
                 _nickname = "";
-                _color = UnityEngine.Random.Range(0, Appearance.BodyColors.Length);
+                _color = Appearance.RandomFreeColor();
                 _hat = 0;
                 _screen = Screen.Profile;
                 return;
@@ -623,8 +623,8 @@ namespace PartyWorld.Game
                 UiStyle.Label(Mathf.RoundToInt(20 * s), new Color(1f, 0.9f, 0.6f), TextAnchor.MiddleCenter));
             y += 40 * s;
             y = Field("닉네임 (2~16자, 한글·영문·숫자·_)", ref _nickname, x, y, w, s);
-            y = Picker("몸 색", Appearance.ColorNames, ref _color, x, y, w, s, Appearance.BodyColors[_color]);
-            y = Picker("모자", Appearance.HatNames, ref _hat, x, y, w, s, null);
+            y = Picker("몸 색", Appearance.ColorNames, ref _color, x, y, w, s, Appearance.BodyColors[_color], Appearance.ColorLevel(_color));
+            y = Picker("모자", Appearance.HatNames, ref _hat, x, y, w, s, null, Appearance.HatLevel(_hat));
             float half = (w - 10 * s) * 0.5f;
             if (Data.HasProfile && Button(new Rect(x, y, half, 50 * s), "취소", s))
             {
@@ -634,11 +634,13 @@ namespace PartyWorld.Game
                 _screen = Screen.Menu;
             }
             Rect save = Data.HasProfile ? new Rect(x + half + 10 * s, y, half, 50 * s) : new Rect(x, y, w, 50 * s);
-            if (Button(save, "저장", s, 22, true)) _ = SaveProfile();
+            int need = Mathf.Max(Appearance.ColorLevel(_color), Appearance.HatLevel(_hat));
+            if (need > Data.Level) UiStyle.Text(save, $"Lv {need}에 열려요", Mathf.RoundToInt(20 * s), new Color(1f, 0.75f, 0.6f), TextAnchor.MiddleCenter);
+            else if (Button(save, "저장", s, 22, true)) _ = SaveProfile();
             return y + 58 * s;
         }
 
-        float Picker(string label, string[] names, ref int index, float x, float y, float w, float s, Color? swatch)
+        float Picker(string label, string[] names, ref int index, float x, float y, float w, float s, Color? swatch, int needLevel)
         {
             GUI.Label(new Rect(x, y, w, 28 * s), label, UiStyle.Label(Mathf.RoundToInt(18 * s), Color.white));
             y += 30 * s;
@@ -650,7 +652,9 @@ namespace PartyWorld.Game
                 GUI.DrawTexture(new Rect(x + 70 * s, y + 6 * s, 32 * s, 32 * s), Texture2D.whiteTexture);
                 GUI.color = Color.white;
             }
-            GUI.Label(new Rect(x + 60 * s, y, w - 120 * s, 44 * s), names[index], UiStyle.Label(Mathf.RoundToInt(22 * s), Color.white, TextAnchor.MiddleCenter));
+            bool locked = needLevel > Data.Level;
+            GUI.Label(new Rect(x + 60 * s, y, w - 120 * s, 44 * s), names[index] + (locked ? $"  (Lv {needLevel})" : ""),
+                UiStyle.Label(Mathf.RoundToInt(22 * s), locked ? new Color(1f, 0.75f, 0.6f) : Color.white, TextAnchor.MiddleCenter));
             return y + 54 * s;
         }
 
@@ -663,8 +667,10 @@ namespace PartyWorld.Game
                 GUI.Label(new Rect(x, y, w, 28 * s), $"{_nickname}  ·  {Auth.DisplayAccount}", info);
                 y += 28 * s;
                 GUI.Label(new Rect(x, y, w, 28 * s),
-                    $"Lv {Progression.LevelForXp(xp)}  (경험치 {xp} · {MiniJson.Long(Data.Stats, "matches")}판 · {MiniJson.Long(Data.Stats, "wins")}승)", info);
-                y += 36 * s;
+                    $"Lv {Data.Level}  (경험치 {xp} · {MiniJson.Long(Data.Stats, "matches")}판 · {MiniJson.Long(Data.Stats, "wins")}승)", info);
+                y += 32 * s;
+                DrawXpBar(xp, x, y, w, s);
+                y += 48 * s;
             }
             else
             {
@@ -724,6 +730,22 @@ namespace PartyWorld.Game
             }
             if (Button(new Rect(x + 2 * (third + 10 * s), y, third, 44 * s), "로그아웃", s, 18)) SignOut();
             return y + 52 * s;
+        }
+
+        /// <summary>다음 레벨까지의 막대와 다음 보상 안내</summary>
+        void DrawXpBar(long xp, float x, float y, float w, float s)
+        {
+            var bar = new Rect(x, y, w, 12 * s);
+            GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.8f);
+            GUI.DrawTexture(bar, Texture2D.whiteTexture);
+            GUI.color = new Color(1f, 0.8f, 0.35f);
+            GUI.DrawTexture(new Rect(bar.x, bar.y, bar.width * Progression.Progress(xp), bar.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            int next = Appearance.NextRewardLevel(Data.Level);
+            string text = next > 0
+                ? $"Lv {next} 보상: {Appearance.RewardAt(next)}  (경험치 {Progression.XpForLevel(next) - xp} 더)"
+                : "보상을 모두 열었어요!";
+            GUI.Label(new Rect(x, y + 16 * s, w, 24 * s), text, UiStyle.Label(Mathf.RoundToInt(16 * s), new Color(1f, 0.88f, 0.6f), TextAnchor.MiddleCenter));
         }
 
         float DrawLinkEmail(float x, float y, float w, float s)
@@ -888,7 +910,7 @@ namespace PartyWorld.Game
         static void DrawRules(string rules, float s, float sw, float sh)
         {
             if (rules == "") return;
-            string[] lines = System.Text.RegularExpressions.Regex.Split(rules, @"(?<=[.!?])\s+");
+            string[] lines = System.Text.RegularExpressions.Regex.Split(rules, @"(?<=\S[.!?])\s+");
             float w = Mathf.Min(760 * s, sw - 40 * s), x = (sw - w) * 0.5f, h = lines.Length * 30 * s, y = sh * 0.6f;
             UiStyle.Panel(new Rect(x - 16 * s, y - 12 * s, w + 32 * s, h + 24 * s), new Color(0.16f, 0.17f, 0.36f, 0.72f));
             foreach (string line in lines)

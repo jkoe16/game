@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using PartyWorld.Maps;
 using PartyWorld.Modes;
 using PartyWorld.Auth;
@@ -29,6 +30,7 @@ namespace PartyWorld.Game
             public string Uid = "";
             public int Color;
             public int Hat;
+            public int Level;
             public int JoinedMs;
             public string Platform;
             public int SpawnIndex;
@@ -353,10 +355,19 @@ namespace PartyWorld.Game
             // 저장된 프로필이 있으면 클라이언트가 보낸 값 대신 그것을 쓴다 (서버가 기준)
             int color = Appearance.SanitizeColor(d.color);
             int hat = Appearance.SanitizeHat(d.hat);
+            int level = 0; // 0 = 모름 (이름표에 안 보임)
+            bool xpFailed = false;
             if (_dataFs != null && !auth.Uid.StartsWith("dev:"))
             {
-                DocResult prof = await _dataFs.GetDoc("profiles/" + auth.Uid);
+                Task<DocResult> profTask = _dataFs.GetDoc("profiles/" + auth.Uid), statsTask = _dataFs.GetDoc("stats/" + auth.Uid);
+                DocResult prof = await profTask, stats = await statsTask;
                 if (this == null || !_pending.ContainsKey(peerId)) return;
+                if (stats.Ok || stats.Status == 404) level = Progression.LevelForXp(stats.Ok ? MiniJson.Long(stats.Data, "xp") : 0);
+                else
+                {
+                    xpFailed = true;
+                    Count("data_errors");
+                }
                 if (prof.Ok)
                 {
                     string stored = SanitizeNickname(MiniJson.Str(prof.Data, "nickname"));
@@ -372,6 +383,12 @@ namespace PartyWorld.Game
                 {
                     Count("data_errors");
                 }
+            }
+            // 레벨 보상은 서버가 확인한다. 기록을 잠깐 못 읽은 것이면 빼앗지 않는다
+            if (!xpFailed)
+            {
+                color = Appearance.AllowedColor(color, Mathf.Max(level, 1));
+                hat = Appearance.AllowedHat(hat, Mathf.Max(level, 1));
             }
             if (_players.Count >= MaxPlayers)
             {
@@ -393,6 +410,7 @@ namespace PartyWorld.Game
                 Uid = auth.Uid,
                 Color = color,
                 Hat = hat,
+                Level = level,
                 JoinedMs = NowMs,
                 Nickname = nickname,
                 Platform = d.platform == "mobile" ? "mobile" : "pc",
@@ -492,6 +510,7 @@ namespace PartyWorld.Game
             platform = sp.Platform,
             color = sp.Color,
             hat = sp.Hat,
+            level = sp.Level,
             pos = sp.Body.transform.position,
         };
 
@@ -721,7 +740,9 @@ namespace PartyWorld.Game
 
         public void TeleportPlayer(int peerId, Vector3 pos)
         {
-            if (_players.TryGetValue(peerId, out ServerPlayer sp)) sp.Body.Teleport(pos);
+            if (!_players.TryGetValue(peerId, out ServerPlayer sp)) return;
+            sp.Body.Teleport(pos);
+            if (Map.StartYaw != null) sp.Body.FacingYaw = Map.StartYaw.Value; // 출발선에서 모두 코스를 바라보게
         }
 
         /// <summary>아이템 효과 (모드가 획득을 판정한 뒤). kind: speed / jump / shield</summary>

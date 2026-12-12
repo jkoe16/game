@@ -132,10 +132,28 @@ namespace PartyWorld.Tests
             Assert.AreEqual(3, Progression.LevelForXp(160));
             Assert.AreEqual(10, Progression.LevelForXp(3240));
             Assert.AreEqual(0.5f, Progression.Progress(100), 0.01f);
-            Assert.AreEqual(12, Appearance.BodyColors.Length, "Firestore 규칙 color < 12");
-            Assert.AreEqual(8, Appearance.HatNames.Length, "Firestore 규칙 hat < 8");
-            Assert.AreEqual(0, Appearance.SanitizeColor(12));
+            Assert.AreEqual(16, Appearance.BodyColors.Length, "Firestore 규칙 color < 16");
+            Assert.AreEqual(16, Appearance.ColorNames.Length);
+            Assert.AreEqual(12, Appearance.HatNames.Length, "Firestore 규칙 hat < 12");
+            Assert.AreEqual(12, Player.CharacterRig.Hats.Length, "모자 모양 수");
+            Assert.AreEqual(0, Appearance.SanitizeColor(16));
             Assert.AreEqual(0, Appearance.SanitizeHat(-1));
+        }
+
+        [Test]
+        public void LevelRewardsUnlockInOrder()
+        {
+            for (int i = 0; i < 12; i++) Assert.AreEqual(1, Appearance.ColorLevel(i), "원래 있던 색은 누구나");
+            for (int i = 0; i < 8; i++) Assert.AreEqual(1, Appearance.HatLevel(i), "원래 있던 모자는 누구나");
+            Assert.AreEqual(0, Appearance.AllowedHat(8, 2), "Lv 3 보상을 Lv 2가 쓰면 기본값");
+            Assert.AreEqual(8, Appearance.AllowedHat(8, 3));
+            Assert.AreEqual(0, Appearance.AllowedColor(15, 7));
+            Assert.AreEqual(15, Appearance.AllowedColor(15, 8));
+            Assert.AreEqual(2, Appearance.NextRewardLevel(1));
+            Assert.AreEqual(10, Appearance.NextRewardLevel(8));
+            Assert.AreEqual(0, Appearance.NextRewardLevel(10), "보상 끝");
+            StringAssert.Contains("파티 모자", Appearance.RewardAt(3));
+            Assert.AreEqual("", Appearance.RewardAt(9));
         }
 
         [Test]

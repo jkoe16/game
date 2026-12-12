@@ -115,6 +115,7 @@ namespace PartyWorld.Game
             UpdateMode(c, now);
             UpdateScore(c, now);
             DrawPops(s, sw, sh, now);
+            DrawLevelUp(s, sw, sh, now);
 
             // 가운데 큰 글자: 1.7배에서 0.35초 동안 톡 튀며 줄어든다
             if (_big != "")
@@ -288,6 +289,37 @@ namespace PartyWorld.Game
             _bannerAt = now;
             GameAudio.Play(win || (rank > 0 && rank <= 3) ? Sfx.Win : Sfx.Lose);
             if (rank > 0 && rank <= 3) SpawnConfetti();
+            if (!c.Offline && mine != null) OnXp(MiniJson.Long(mine, "xp"), now);
+        }
+
+        string _levelUp = "";
+        float _levelUpAt;
+
+        /// <summary>판이 끝나 레벨이 오르면 새로 열린 보상과 함께 알린다</summary>
+        void OnXp(long xp, float now)
+        {
+            PlayerData data = PlayerData.Instance;
+            if (!data.IsAvailable) return;
+            int before = data.Level;
+            data.AddXpLocally(xp);
+            if (data.Level <= before) return;
+            var rewards = new List<string>();
+            for (int lv = before + 1; lv <= data.Level; lv++) if (Appearance.RewardAt(lv) != "") rewards.Add(Appearance.RewardAt(lv));
+            _levelUp = $"레벨 업!  Lv {data.Level}" + (rewards.Count > 0 ? $"\n새 보상: {string.Join(", ", rewards)}  (메뉴 > 프로필에서 바꿔요)" : "");
+            _levelUpAt = now;
+            SpawnConfetti();
+        }
+
+        void DrawLevelUp(float s, float sw, float sh, float now)
+        {
+            float left = 7f - (now - _levelUpAt);
+            if (_levelUp == "" || left <= 0f) return;
+            string[] lines = _levelUp.Split('\n');
+            float w = Mathf.Min(700 * s, sw - 40 * s), h = (lines.Length > 1 ? 96 : 62) * s, a = Mathf.Clamp01(left);
+            var r = new Rect((sw - w) * 0.5f, sh * 0.76f, w, h);
+            UiStyle.Panel(r, new Color(0.45f, 0.25f, 0.6f, 0.9f * a));
+            DrawShadowed(new Rect(r.x, r.y + 8 * s, w, 46 * s), lines[0], Mathf.RoundToInt(34 * s), new Color(1f, 0.86f, 0.4f, a));
+            if (lines.Length > 1) GUI.Label(new Rect(r.x, r.y + 56 * s, w, 30 * s), lines[1], UiStyle.Label(Mathf.RoundToInt(18 * s), new Color(1, 1, 1, a), TextAnchor.MiddleCenter));
         }
 
         void SpawnConfetti()

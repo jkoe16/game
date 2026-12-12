@@ -5,7 +5,8 @@ rules_version = '2';
 //  - 클라이언트는 자기 프로필(닉네임·외형)만 형식 검증을 통과할 때 쓸 수 있다.
 //  - 플레이 기록/경험치/재화/매치 결과는 게임 서버(서비스 계정, 규칙 우회)만 쓴다 → 클라이언트 쓰기 전면 금지.
 //  - 명시하지 않은 경로는 모두 거부.
-// 값 범위는 scripts/systems/appearance.gd, validation.gd 와 반드시 일치시킬 것.
+// 값 범위는 unity/Assets/Scripts/Auth/PlayerData.cs 의 Appearance 와 반드시 일치시킬 것.
+// 레벨 보상(색 12~15, 모자 8~11)을 쓸 자격은 게임 서버가 입장할 때 확인한다.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -26,8 +27,8 @@ service cloud.firestore {
         && d.appearance is map
         && d.appearance.keys().hasOnly(['color', 'hat'])
         && d.appearance.keys().hasAll(['color', 'hat'])
-        && d.appearance.color is int && d.appearance.color >= 0 && d.appearance.color < 12
-        && d.appearance.hat is int && d.appearance.hat >= 0 && d.appearance.hat < 8;
+        && d.appearance.color is int && d.appearance.color >= 0 && d.appearance.color < 16
+        && d.appearance.hat is int && d.appearance.hat >= 0 && d.appearance.hat < 12;
     }
 
     // 공개 프로필: 로그인한 누구나 읽기(친구 목록·대기실 표시), 본인만 쓰기

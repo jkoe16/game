@@ -186,6 +186,15 @@ namespace PartyWorld.EditorTools
             Build(BuildTarget.StandaloneLinux64, StandaloneBuildSubtarget.Server, "Builds/LinuxServer/PartyWorldServer.x86_64");
         }
 
+        /// <summary>게임 파일 주소에 빌드 번호를 붙인다: 배포한 뒤 캐시에 남은 옛 파일과 섞이지 않게</summary>
+        static void StampWebPage(string path)
+        {
+            const string token = "__BUILD_STAMP__";
+            string html = System.IO.File.ReadAllText(path);
+            if (!html.Contains(token)) throw new BuildFailedException(path + ": " + token + " 자리가 없음");
+            System.IO.File.WriteAllText(path, html.Replace(token, System.DateTime.UtcNow.ToString("yyyyMMddHHmmss")));
+        }
+
         static void Build(BuildTarget target, StandaloneBuildSubtarget subtarget, string output)
         {
             SyncFirebaseConfig();
@@ -200,6 +209,7 @@ namespace PartyWorld.EditorTools
             };
             BuildReport report = BuildPipeline.BuildPlayer(options);
             Debug.Log($"[PartyWorld] {target} build {report.summary.result}, {report.summary.totalSize / (1024f * 1024f):0.0} MB, {report.summary.totalTime}");
+            if (target == BuildTarget.WebGL && report.summary.result == BuildResult.Succeeded) StampWebPage(output + "/index.html");
             if (Application.isBatchMode)
             {
                 EditorApplication.Exit(report.summary.result == BuildResult.Succeeded ? 0 : 1);

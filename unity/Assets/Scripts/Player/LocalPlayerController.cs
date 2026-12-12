@@ -26,7 +26,15 @@ namespace PartyWorld.Player
             public PlayerInputFrame Input;
             public Vector3 Pos;
             public int Wt;
+            public float SentAt;
         }
+
+        /// <summary>
+        /// 핑 (ms, 없으면 -1): 입력을 보낸 때부터 서버가 그 입력을 처리했다고 알려 준 스냅샷을 받은 때까지.
+        /// 스냅샷 간격만큼 조금 크게 나온다. 부드럽게 평균 낸다.
+        /// </summary>
+        public float PingMs { get; private set; } = -1f;
+        float _pendingAt;
 
         public PlayerBody Body;
         public ThirdPersonCamera Camera;
@@ -104,7 +112,7 @@ namespace PartyWorld.Player
 
             if (Online)
             {
-                _history.Add(new HistoryItem { Seq = Seq, Input = input, Pos = after, Wt = wt });
+                _history.Add(new HistoryItem { Seq = Seq, Input = input, Pos = after, Wt = wt, SentAt = Time.realtimeSinceStartup });
                 if (_history.Count > MaxHistory) _history.RemoveAt(0);
                 SendInputs();
             }
@@ -130,6 +138,7 @@ namespace PartyWorld.Player
         {
             _pending = e;
             _hasPending = true;
+            _pendingAt = Time.realtimeSinceStartup;
         }
 
         void ReconcileNow(SnapshotEntry e)
@@ -154,6 +163,8 @@ namespace PartyWorld.Player
             if (_history.Count > 0 && _history[0].Seq == ack)
             {
                 err = Vector3.Distance(_history[0].Pos, e.Pos);
+                float ms = (_pendingAt - _history[0].SentAt) * 1000f;
+                if (ms >= 0f && ms < 5000f) PingMs = PingMs < 0f ? ms : Mathf.Lerp(PingMs, ms, 0.1f);
                 _history.RemoveAt(0);
             }
             if (err <= CorrectionEpsilon) return;

@@ -41,6 +41,8 @@ namespace PartyWorld.Net
         public int tick;
         public PlayerInfo[] players;
         public string session;
+        /// <summary>서버 빌드 버전 (화면 표시용, 없으면 예전 서버)</summary>
+        public string server_version;
 
         // reject / notice
         public string reason;

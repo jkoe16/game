@@ -34,6 +34,8 @@ namespace PartyWorld.Game
         public event Action<string> StatusChanged;
 
         public int MyId { get; private set; }
+        /// <summary>서버 빌드 버전 (welcome 에서, 예전 서버면 "-")</summary>
+        public string ServerVersion { get; private set; } = "-";
         public bool Welcomed { get; private set; }
         public string RejectReason { get; private set; } = "";
         public bool Disconnected { get; private set; }
@@ -60,6 +62,11 @@ namespace PartyWorld.Game
         public event Action<string, string> TransferRequested;
         /// <summary>오프라인 시작 맵 (테스트·연습용)</summary>
         public string OfflineMapId = "lobby_plaza";
+        /// <summary>오프라인 연습 모드 ("lobby" = 혼자 광장, 미니게임 이름 = 바로 그 미니게임 연습)</summary>
+        public string OfflineModeId = "lobby";
+        /// <summary>오프라인 연습에서 다른 모드로 옮겨 갈 때 (모드 이름). 받는 쪽이 새 오프라인 클라이언트를 만든다.</summary>
+        public event Action<string> OfflineTransferRequested;
+        OfflineHost _offlineHost;
 
         readonly Dictionary<int, RemotePlayer> _remotes = new Dictionary<int, RemotePlayer>();
         readonly List<SnapshotEntry> _snap = new List<SnapshotEntry>();
@@ -156,11 +163,19 @@ namespace PartyWorld.Game
 
         void StartOffline()
         {
-            LoadMap(OfflineMapId);
+            string mode = ModeRegistry.Has(OfflineModeId) ? OfflineModeId : "lobby";
+            ModeId = mode;
+            LoadMap(mode == "lobby" ? OfflineMapId : ModeRegistry.Modes[mode].MapId);
             Welcomed = true;
-            MyId = 0;
+            MyId = 1; // Godot OfflineHost 와 같은 번호 (결과표에서 "나"를 찾는 데 쓴다)
             SpawnLocal(_map.GetSpawnPoint(0));
             SetStatus(_map.DisplayName + " (오프라인)");
+            // 모드 규칙을 로컬로 실행 (광장의 미니게임 문, 미니게임 연습). 봇·테스트 맵은 걷기만.
+            if (BotMode == "" && Controller != null && (mode != "lobby" || OfflineMapId == "lobby_plaza"))
+            {
+                _offlineHost = gameObject.AddComponent<OfflineHost>();
+                _offlineHost.Setup(this, _map, mode);
+            }
         }
 
         void SetStatus(string s)
@@ -301,17 +316,32 @@ namespace PartyWorld.Game
                     OnTransfer(m.route, m.target);
                     break;
                 case "notice":
-                    Notices.Add(m.text);
-                    if (m.text != null && m.text.StartsWith("!"))
-                    {
-                        // 화면 가운데 큰 알림 (아이템·체크포인트·이벤트)
-                        Announce = m.text.Substring(1);
-                        AnnounceUntil = Time.realtimeSinceStartup + 3f;
-                    }
-                    else SetStatus(m.text);
+                    ShowNotice(m.text);
                     break;
             }
         }
+
+        /// <summary>서버(또는 오프라인 호스트)의 알림. "!"로 시작하면 화면 가운데 큰 알림.</summary>
+        public void ShowNotice(string text)
+        {
+            Notices.Add(text);
+            if (text != null && text.StartsWith("!"))
+            {
+                // 화면 가운데 큰 알림 (아이템·체크포인트·이벤트)
+                Announce = text.Substring(1);
+                AnnounceUntil = Time.realtimeSinceStartup + 3f;
+            }
+            else SetStatus(text);
+        }
+
+        /// <summary>오프라인 호스트의 틱 (화면의 남은 시간 계산용)</summary>
+        public void SetOfflineTick(int tick)
+        {
+            LatestTick = tick;
+            _serverTickEst = tick;
+        }
+
+        public void RequestOfflineTransfer(string modeId) => OfflineTransferRequested?.Invoke(modeId);
 
         void OnWelcome(ControlMessage d)
         {
@@ -327,6 +357,7 @@ namespace PartyWorld.Game
             }
             Welcomed = true;
             MyId = d.peer_id;
+            ServerVersion = string.IsNullOrEmpty(d.server_version) ? "-" : d.server_version;
             LatestTick = d.tick;
             _serverTickEst = LatestTick;
             _lastSnapshotTime = Time.realtimeSinceStartup;
@@ -382,6 +413,12 @@ namespace PartyWorld.Game
             if (!(Auth.MiniJson.Parse(text) is Dictionary<string, object> msg)) return;
             Dictionary<string, object> st = Auth.MiniJson.Obj(msg, "state");
             if (st == null) return;
+            ApplyModeState(st);
+        }
+
+        /// <summary>모드 공개 상태 반영 (서버 메시지 또는 오프라인 호스트)</summary>
+        public void ApplyModeState(Dictionary<string, object> st)
+        {
             ModeState = st;
             if (_map == null) return;
             _map.RoundStartTick = (int)Auth.MiniJson.Long(st, "round_start_tick");
@@ -523,7 +560,7 @@ namespace PartyWorld.Game
 
             if (BotMode != "") return; // 봇은 모습·카메라가 필요 없다
 
-            _localVisual = PlayerVisual.Create(LocalBody, Auth.Appearance.BodyColors[Auth.Appearance.SanitizeColor(ColorIndex)], Nickname);
+            _localVisual = PlayerVisual.Create(LocalBody, Auth.Appearance.BodyColors[Auth.Appearance.SanitizeColor(ColorIndex)], Nickname, Auth.Appearance.SanitizeHat(HatIndex));
             _localVisual.transform.SetParent(_root, true);
             Controller.Visual = _localVisual;
 
@@ -561,7 +598,7 @@ namespace PartyWorld.Game
             r.Client = this;
             if (BotMode == "")
             {
-                r.Visual = PlayerVisual.Create(null, Auth.Appearance.BodyColors[Auth.Appearance.SanitizeColor(info.color)], info.nickname);
+                r.Visual = PlayerVisual.Create(null, Auth.Appearance.BodyColors[Auth.Appearance.SanitizeColor(info.color)], info.nickname, Auth.Appearance.SanitizeHat(info.hat));
                 r.Visual.transform.SetParent(_root, true);
                 r.Visual.TargetPosition = info.pos;
             }

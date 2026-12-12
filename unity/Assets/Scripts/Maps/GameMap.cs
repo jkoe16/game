@@ -19,6 +19,7 @@ namespace PartyWorld.Maps
         public Color SkyColor = new Color(0.45f, 0.68f, 0.98f);
 
         static Material _baseMaterial;
+        static Material _transparentBase;
         static Font _font;
         readonly Dictionary<Color, Material> _materials = new Dictionary<Color, Material>();
 
@@ -184,9 +185,16 @@ namespace PartyWorld.Maps
                     Destroy(probe);
                 }
             }
-            var m = new Material(_baseMaterial) { color = color };
-            if (color.a < 0.999f) MakeTransparent(m);
-            return m;
+            if (color.a < 0.999f)
+            {
+                // 반투명: 에디터에서 만든 재질을 바탕으로 (실행 중에 불투명 재질을 바꾸면 웹 빌드에서 반투명이 안 먹었다)
+                if (_transparentBase == null) _transparentBase = Resources.Load<Material>("Materials/LitTransparent");
+                if (_transparentBase != null) return new Material(_transparentBase) { color = color };
+                var t = new Material(_baseMaterial) { color = color };
+                MakeTransparent(t);
+                return t;
+            }
+            return new Material(_baseMaterial) { color = color };
         }
 
         /// <summary>URP Lit 재질을 반투명으로</summary>

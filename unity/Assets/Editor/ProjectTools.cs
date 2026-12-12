@@ -117,6 +117,41 @@ namespace PartyWorld.EditorTools
             EditorSceneManager.SaveScene(scene, path);
         }
 
+        /// <summary>화면에 보여 줄 빌드 버전 (git 커밋 앞 7자리, 아직 커밋 안 한 변경이 있으면 끝에 +). git 이 없으면 "dev".</summary>
+        static void WriteBuildVersion()
+        {
+            string version = "dev";
+            try
+            {
+                string head = RunGit("rev-parse --short=7 HEAD");
+                if (head != "") version = head + (RunGit("status --porcelain --untracked-files=no -- .") != "" ? "+" : "");
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("[PartyWorld] git version unavailable: " + ex.Message);
+            }
+            System.IO.Directory.CreateDirectory("Assets/Resources");
+            System.IO.File.WriteAllText("Assets/Resources/build_version.txt", version);
+            AssetDatabase.ImportAsset("Assets/Resources/build_version.txt");
+            Debug.Log("[PartyWorld] build version " + version);
+        }
+
+        static string RunGit(string args)
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("git", args)
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using (var p = System.Diagnostics.Process.Start(psi))
+            {
+                string output = p.StandardOutput.ReadToEnd().Trim();
+                p.WaitForExit(5000);
+                return p.ExitCode == 0 ? output : "";
+            }
+        }
+
         [MenuItem("PartyWorld/Build WebGL")]
         public static void BuildWebGL()
         {
@@ -152,6 +187,7 @@ namespace PartyWorld.EditorTools
         static void Build(BuildTarget target, StandaloneBuildSubtarget subtarget, string output)
         {
             SyncFirebaseConfig();
+            WriteBuildVersion();
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { MainScene, MovementScene },

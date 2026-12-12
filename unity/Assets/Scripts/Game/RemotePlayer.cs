@@ -47,6 +47,8 @@ namespace PartyWorld.Game
             if (Visual == null) return; // 봇 클라이언트는 모습이 없다
             Visual.TargetPosition = LastPosition;
             Visual.TargetYaw = Mathf.LerpAngle(a.Yaw, b.Yaw, t);
+            Visual.TargetVelocity = Vector3.Lerp(a.Vel, b.Vel, t);
+            Visual.TargetGrounded = ((t < 0.5f ? a.Flags : b.Flags) & SnapshotEntry.FlagGrounded) != 0;
         }
 
         void OnDestroy()

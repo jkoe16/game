@@ -1,0 +1,292 @@
+using System;
+using System.Collections.Generic;
+using PartyWorld.Auth;
+using PartyWorld.Net;
+using PartyWorld.UI;
+using UnityEngine;
+
+namespace PartyWorld.Game
+{
+    /// <summary>
+    /// 게임 화면 표시 중 Godot HUD 에서 옮긴 것들 (Bootstrap.OnGUI 가 부른다):
+    ///  - 함께 있는 사람 목록, 핑·서버 보정·FPS·버전 줄, 초대 링크 복사 + 안내 쪽지
+    ///  - 가운데 큰 글자 (3·2·1·출발!, 탈락·완주, 마지막 5초) 톡 튀어나오기
+    ///  - 결과 배너 (우승! / N위! / 미션 성공!) + 1~3위 색종이
+    ///  - 접속·이동 중 화면 덮개 (월드가 생기면 부드럽게 걷힌다)
+    /// </summary>
+    public class GameHud
+    {
+        static readonly Dictionary<string, Color> BigColors = new Dictionary<string, Color>
+        {
+            { "3", new Color(1f, 0.5f, 0.55f) }, { "2", new Color(1f, 0.8f, 0.35f) }, { "1", new Color(0.45f, 0.85f, 0.6f) },
+            { "출발!", new Color(1f, 0.55f, 0.8f) },
+        };
+        static readonly Color[] Medals = { new Color(1f, 0.78f, 0.25f), new Color(0.78f, 0.8f, 0.9f), new Color(0.92f, 0.62f, 0.42f) };
+        static readonly Color FadeColor = new Color(0.78f, 0.84f, 1f);
+
+        string _big = "";
+        float _bigAt;
+        Color _bigColor;
+        string _lastPhase = "";
+        string _banner = "";
+        Color _bannerColor;
+        float _bannerAt;
+        string _toast = "";
+        float _toastUntil;
+        float _fade = 1f;
+        float _lastTime = -1f;
+
+        struct Confetto
+        {
+            public Vector2 Pos, Vel;
+            public Color Color;
+            public float Spin, Size;
+        }
+        readonly List<Confetto> _confetti = new List<Confetto>();
+
+        public static Color MedalColor(int rank) => rank >= 1 && rank <= 3 ? Medals[rank - 1] : Color.white;
+
+        public void Toast(string text, float secs = 4f)
+        {
+            _toast = text;
+            _toastUntil = Time.realtimeSinceStartup + secs;
+        }
+
+        /// <summary>초대 링크: 웹은 지금 페이지 주소, 그 밖은 공식 웹 주소 + ?room=코드</summary>
+        public static string InviteLink(string code)
+        {
+            string page = Application.absoluteURL;
+            string baseUrl = "https://game-28f1b.web.app/";
+            if (!string.IsNullOrEmpty(page) && Uri.TryCreate(page, UriKind.Absolute, out Uri u) && (u.Scheme == "http" || u.Scheme == "https"))
+                baseUrl = u.GetLeftPart(UriPartial.Path);
+            return baseUrl + "?room=" + code;
+        }
+
+        /// <summary>웹 주소의 ?room=코드 (초대 링크로 들어온 경우). 없으면 ""</summary>
+        public static string InvitedRoom()
+        {
+            string page = Application.absoluteURL;
+            if (string.IsNullOrEmpty(page) || !Uri.TryCreate(page, UriKind.Absolute, out Uri u)) return "";
+            foreach (string part in u.Query.TrimStart('?').Split('&'))
+            {
+                int eq = part.IndexOf('=');
+                if (eq <= 0 || part.Substring(0, eq) != "room") continue;
+                string code = Uri.UnescapeDataString(part.Substring(eq + 1)).Trim().ToUpperInvariant();
+                return GatewayApi.RoomRe.IsMatch(code) ? code : "";
+            }
+            return "";
+        }
+
+        /// <summary>왼쪽 위 사람 목록·정보 줄. 다음 줄을 그릴 y 를 돌려준다.</summary>
+        public float DrawInfo(float s, GameClient c, float y, float fps)
+        {
+            float w = Screen.width - 300 * s;
+            if (!c.Offline && c.LocalBody != null)
+            {
+                var names = new List<string> { $"나({c.Nickname})" };
+                foreach (RemotePlayer r in c.Remotes.Values) names.Add(r.Nickname);
+                string shown = string.Join(", ", names.GetRange(0, Mathf.Min(8, names.Count)));
+                string more = names.Count > 8 ? $" 외 {names.Count - 8}명" : "";
+                GUI.Label(new Rect(12 * s, y, w, 24 * s), $"함께 있는 사람 {names.Count}명: {shown}{more}", UiStyle.Label(Mathf.RoundToInt(16 * s), new Color(1, 1, 1, 0.9f)));
+                y += 22 * s;
+            }
+            if (c.Offline) return y; // 오프라인: 윗줄에 FPS 가 이미 있다
+            string info;
+            {
+                int corr = c.Controller != null ? c.Controller.Corrections : 0;
+                float ping = c.Controller != null ? c.Controller.PingMs : -1f;
+                string p = ping >= 0f ? $"{ping:0} ms" : "-";
+                info = $"핑 {p} · 서버 보정 {corr}회 · FPS {fps:0} · 버전 {BuildInfo.Version}/서버 {c.ServerVersion}";
+            }
+            GUI.Label(new Rect(12 * s, y, w, 22 * s), info, UiStyle.Label(Mathf.RoundToInt(14 * s), new Color(1, 1, 1, 0.7f)));
+            return y + 24 * s;
+        }
+
+        /// <summary>가운데 큰 글자·결과 배너·색종이·쪽지·덮개 (다른 UI 위에 맨 나중에)</summary>
+        public void DrawOverlays(float s, GameClient c)
+        {
+            float now = Time.realtimeSinceStartup;
+            float dt = _lastTime < 0f ? 0f : Mathf.Min(0.1f, now - _lastTime);
+            if (Event.current.type == EventType.Repaint) _lastTime = now;
+            else dt = 0f;
+            float sw = Screen.width, sh = Screen.height;
+
+            UpdateMode(c, now);
+
+            // 가운데 큰 글자: 1.7배에서 0.35초 동안 톡 튀며 줄어든다
+            if (_big != "")
+            {
+                float t = Mathf.Clamp01((now - _bigAt) / 0.35f);
+                float scale = Mathf.Lerp(1.7f, 1f, BackOut(t));
+                float a = Mathf.Clamp01((now - _bigAt) / 0.15f);
+                int size = Mathf.RoundToInt(96 * s * scale);
+                DrawShadowed(new Rect(0, sh * 0.32f - size * 0.6f, sw, size * 1.2f), _big, size, new Color(_bigColor.r, _bigColor.g, _bigColor.b, a));
+            }
+
+            // 결과 배너: 0.3배에서 튀어나와 커진다
+            if (_banner != "")
+            {
+                float t = Mathf.Clamp01((now - _bannerAt) / 0.5f);
+                float scale = Mathf.Lerp(0.3f, 1f, ElasticOut(t));
+                int size = Mathf.RoundToInt(64 * s * scale);
+                DrawShadowed(new Rect(0, sh * 0.14f, sw, 90 * s), _banner, size, _bannerColor);
+            }
+
+            DrawConfetti(dt, s);
+
+            if (_toast != "" && now < _toastUntil)
+            {
+                float a = Mathf.Clamp01((_toastUntil - now) / 0.4f);
+                float w = Mathf.Min(640 * s, sw - 40 * s);
+                var r = new Rect((sw - w) * 0.5f, 60 * s, w, 76 * s);
+                GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.8f * a);
+                GUI.DrawTexture(r, Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                GUI.Label(r, _toast, UiStyle.Label(Mathf.RoundToInt(19 * s), new Color(1, 1, 1, a), TextAnchor.MiddleCenter));
+            }
+
+            // 화면 덮개: 월드가 없으면(접속·이동 중) 덮고, 생기면 걷어 낸다
+            float target = c.LocalBody != null ? 0f : 1f;
+            _fade = Mathf.MoveTowards(_fade, target, dt * (target > _fade ? 4f : 1.8f));
+            if (_fade > 0.01f)
+            {
+                GUI.color = new Color(FadeColor.r, FadeColor.g, FadeColor.b, _fade);
+                GUI.DrawTexture(new Rect(0, 0, sw, sh), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                if (c.LocalBody == null)
+                    GUI.Label(new Rect(0, sh * 0.45f, sw, 40 * s), c.Status, UiStyle.Label(Mathf.RoundToInt(24 * s), new Color(0.25f, 0.3f, 0.55f, _fade), TextAnchor.MiddleCenter));
+            }
+        }
+
+        void UpdateMode(GameClient c, float now)
+        {
+            Dictionary<string, object> st = c.ModeState;
+            string phase = st != null ? MiniJson.Str(st, "phase") : "";
+            string big = "";
+            if (st != null)
+            {
+                float secs = Mathf.Max(0f, (MiniJson.Long(st, "phase_end_tick") - c.LatestTick) / (float)NetConfig.TickRate);
+                if (phase == "countdown") big = secs > 0.05f ? Mathf.CeilToInt(secs).ToString() : "출발!";
+                else if (phase == "playing")
+                {
+                    string my = MyStatus(st, c.MyId);
+                    if (my == "out") big = "탈락! 관전 중";
+                    else if (my == "finished") big = "완주!";
+                    else if (my == "late") big = "다음 판을 기다려요";
+                    else if (secs > 0f && secs <= 5f) big = Mathf.CeilToInt(secs).ToString(); // 마지막 5초 카운트
+                }
+            }
+            if (big != _big)
+            {
+                _big = big;
+                _bigAt = now;
+                _bigColor = BigColors.TryGetValue(big, out Color col) ? col : new Color(1f, 0.6f, 0.75f);
+            }
+
+            bool showResults = phase == "results" && st != null && st.TryGetValue("results", out object ro) && ro is List<object> rl && rl.Count > 0;
+            if (showResults && _lastPhase != "results") OnResults(c, st, now);
+            if (!showResults) _banner = "";
+            _lastPhase = phase;
+        }
+
+        static string MyStatus(Dictionary<string, object> st, int myId)
+        {
+            Dictionary<string, object> players = MiniJson.Obj(st, "players");
+            Dictionary<string, object> me = players != null ? MiniJson.Obj(players, myId.ToString()) : null;
+            return me != null ? MiniJson.Str(me, "status") : "";
+        }
+
+        void OnResults(GameClient c, Dictionary<string, object> st, float now)
+        {
+            Dictionary<string, object> mine = null;
+            foreach (object o in (List<object>)st["results"])
+                if (o is Dictionary<string, object> r && MiniJson.Long(r, "peer_id") == c.MyId) mine = r;
+            int rank = mine != null ? (int)MiniJson.Long(mine, "rank") : 0;
+            bool win = mine != null && mine.TryGetValue("win", out object w) && w is bool wb && wb;
+            if (MiniJson.Str(st, "mode") == "coop")
+            {
+                _banner = win ? "미션 성공!" : "아쉬워요! 다음엔 꼭";
+                _bannerColor = win ? new Color(0.4f, 0.85f, 0.6f) : new Color(0.55f, 0.65f, 1f);
+                rank = win ? 1 : 99; // 성공하면 색종이
+            }
+            else if (rank == 1 && win)
+            {
+                _banner = "우승!";
+                _bannerColor = new Color(1f, 0.72f, 0.2f);
+            }
+            else if (rank > 0 && (rank <= 3 || win))
+            {
+                _banner = $"{rank}위! 잘했어요";
+                _bannerColor = new Color(1f, 0.55f, 0.7f);
+            }
+            else if (rank > 0)
+            {
+                _banner = $"아쉬워요! {rank}위";
+                _bannerColor = new Color(0.55f, 0.65f, 1f);
+            }
+            else
+            {
+                _banner = "결과 발표";
+                _bannerColor = new Color(1f, 0.6f, 0.75f);
+            }
+            _bannerAt = now;
+            if (rank > 0 && rank <= 3) SpawnConfetti();
+        }
+
+        void SpawnConfetti()
+        {
+            Color[] cols = { new Color(1f, 0.5f, 0.6f), new Color(1f, 0.8f, 0.3f), new Color(0.5f, 0.85f, 0.6f), new Color(0.5f, 0.7f, 1f), new Color(0.8f, 0.6f, 1f) };
+            for (int i = 0; i < 90; i++)
+            {
+                _confetti.Add(new Confetto
+                {
+                    Pos = new Vector2(UnityEngine.Random.value * Screen.width, -10f - UnityEngine.Random.value * 120f),
+                    Vel = new Vector2(UnityEngine.Random.Range(-60f, 60f), UnityEngine.Random.Range(140f, 260f)),
+                    Color = cols[i % cols.Length],
+                    Spin = UnityEngine.Random.Range(0f, 360f),
+                    Size = UnityEngine.Random.Range(6f, 11f),
+                });
+            }
+        }
+
+        void DrawConfetti(float dt, float s)
+        {
+            for (int i = _confetti.Count - 1; i >= 0; i--)
+            {
+                Confetto p = _confetti[i];
+                p.Pos += p.Vel * dt * s;
+                p.Vel.y += 60f * dt;
+                p.Spin += 240f * dt;
+                _confetti[i] = p;
+                if (p.Pos.y > Screen.height + 20f)
+                {
+                    _confetti.RemoveAt(i);
+                    continue;
+                }
+                float wv = p.Size * s * Mathf.Abs(Mathf.Cos(p.Spin * Mathf.Deg2Rad)) + 2f;
+                GUI.color = p.Color;
+                GUI.DrawTexture(new Rect(p.Pos.x - wv * 0.5f, p.Pos.y, wv, p.Size * s * 0.6f), Texture2D.whiteTexture);
+            }
+            GUI.color = Color.white;
+        }
+
+        static void DrawShadowed(Rect r, string text, int size, Color color)
+        {
+            GUI.Label(new Rect(r.x + 3, r.y + 3, r.width, r.height), text, UiStyle.Label(size, new Color(0.15f, 0.12f, 0.3f, 0.45f * color.a), TextAnchor.MiddleCenter));
+            GUI.Label(r, text, UiStyle.Label(size, color, TextAnchor.MiddleCenter));
+        }
+
+        static float BackOut(float t)
+        {
+            const float c1 = 1.70158f, c3 = c1 + 1f;
+            return 1f + c3 * Mathf.Pow(t - 1f, 3f) + c1 * Mathf.Pow(t - 1f, 2f);
+        }
+
+        static float ElasticOut(float t)
+        {
+            if (t <= 0f) return 0f;
+            if (t >= 1f) return 1f;
+            return Mathf.Pow(2f, -10f * t) * Mathf.Sin((t * 10f - 0.75f) * (2f * Mathf.PI / 3f)) + 1f;
+        }
+    }
+}

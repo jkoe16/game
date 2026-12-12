@@ -421,7 +421,7 @@ namespace PartyWorld.Game
                 mode_id = Mode.ModeId,
                 tick = Tick,
                 players = roster.ToArray(),
-                session = sp.SessionToken,
+                session = sp.SessionToken, server_version = BuildInfo.Version,
             }.ToJson());
             _net.SendText(peerId, ModeStateJson());
             string joined = new ControlMessage { t = "joined", player = Info(sp) }.ToJson();
@@ -471,7 +471,7 @@ namespace PartyWorld.Game
             _net.SendText(conn, new ControlMessage
             {
                 t = "welcome", peer_id = sp.PeerId, map_id = Map.MapId, mode_id = Mode.ModeId, tick = Tick,
-                players = roster.ToArray(), session = sp.SessionToken, resumed = true,
+                players = roster.ToArray(), session = sp.SessionToken, server_version = BuildInfo.Version, resumed = true,
             }.ToJson());
             _net.SendText(conn, ModeStateJson());
             Debug.Log($"[SERVER] player {sp.PeerId} ({sp.Nickname}) resumed on connection {conn}");

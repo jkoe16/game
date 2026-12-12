@@ -1,0 +1,623 @@
+using System.Collections.Generic;
+using PartyWorld.Maps;
+using UnityEngine;
+
+namespace PartyWorld.Player
+{
+    /// <summary>
+    /// 절차적 캐릭터 모델 + 애니메이션 (Godot CharacterVisual 이식, 클라이언트 전용).
+    ///  - 몸·머리·손·발이 따로 움직이는 동글동글한 캐릭터. 얼굴(눈·반짝임·볼터치·웃는 입)과 모자 7종.
+    ///  - 애니메이션은 Godot 와 같은 키프레임을 코드로 재생한다:
+    ///    서기/걷기/뛰기(속도로 섞기) · 점프/낙하(세로 속도로 섞기) · 착지 · 감정표현(인사, 춤, 만세, 시무룩, 넘어짐).
+    ///  - 발밑 원형 그림자로 점프 높이를 알려 준다 (모든 렌더러에서 같게 보이도록 캐릭터의 실제 그림자 대신 쓴다).
+    /// 좌표: Godot 모델은 +Z 가 앞이다. Unity 도 +Z 가 앞이므로 x 만 뒤집어 옮긴다
+    /// (위치 x 부호 반전, 회전은 y·z 축 각도 부호 반전).
+    /// </summary>
+    public class CharacterRig : MonoBehaviour
+    {
+        public static readonly string[] Hats = { "sprout", "none", "cap", "crown", "bow", "cat", "bunny", "flower" };
+        /// <summary>감정표현 이름 (NetConfig.Emotes 순서 + 넘어짐)</summary>
+        public static readonly string[] EmoteClips = { "wave", "dance", "victory", "defeat", "knockdown" };
+
+        const float GaitLen = 0.4f;
+        const float WalkPeriod = 0.44f;
+        const float RunPeriod = 0.32f;
+        const float WalkPoint = 0.45f;
+        const float AirFade = 0.12f;
+
+        // 부위 번호: 0 Rig, 1 Body, 2 Head, 3 HandL, 4 HandR, 5 FootL, 6 FootR
+        const int Rig = 0, Body = 1, Head = 2, HandL = 3, HandR = 4, FootL = 5, FootR = 6, PartCount = 7;
+        static readonly Vector3[] Rest =
+        {
+            G(0f, 0f, 0f), G(0f, 0.52f, 0f), G(0f, 1.12f, 0f),
+            G(0.50f, 0.55f, 0.05f), G(-0.50f, 0.55f, 0.05f),
+            G(0.20f, 0.10f, 0.02f), G(-0.20f, 0.10f, 0.02f),
+        };
+
+        readonly Transform[] _parts = new Transform[PartCount];
+        readonly List<Transform> _eyes = new List<Transform>();
+        Transform _shadow;
+        static Material _shadowMat;
+
+        // 애니메이션 상태
+        float _locoTime;
+        float _airTime;
+        float _airWeight;
+        bool _grounded = true;
+        float _airTimer;
+        float _minAirVy;
+        float _landTime = -1f;
+        Clip _emote;
+        float _emoteTime;
+        float _blinkIn = 2.5f;
+        float _blinkT = -1f;
+        Vector3 _vel;
+
+        static Mesh _sphere;
+        static Dictionary<string, Clip> _clips;
+
+        // ------------------------------------------------------------------ 만들기
+
+        public static CharacterRig Build(Transform parent, Color color, int hat)
+        {
+            var go = new GameObject("Character");
+            go.transform.SetParent(parent, false);
+            var rig = go.AddComponent<CharacterRig>();
+            rig.BuildModel(color, Hats[Mathf.Clamp(hat, 0, Hats.Length - 1)]);
+            rig.BuildShadow();
+            rig._blinkIn = Random.Range(1f, 4f);
+            return rig;
+        }
+
+        void BuildModel(Color color, string hat)
+        {
+            Material bodyMat = Mat(color);
+            Material bellyMat = Mat(Lighten(color, 0.45f));
+            Material limbMat = Mat(Darken(color, 0.12f));
+            Material eyeMat = Mat(new Color(0.12f, 0.1f, 0.16f));
+            Material shineMat = Mat(Color.white);
+            Material cheekMat = Mat(new Color(1f, 0.6f, 0.66f));
+            Material mouthMat = Mat(new Color(0.35f, 0.16f, 0.2f));
+
+            _parts[Rig] = new GameObject("Rig").transform;
+            _parts[Rig].SetParent(transform, false);
+            string[] names = { "Rig", "Body", "Head", "HandL", "HandR", "FootL", "FootR" };
+            for (int i = 1; i < PartCount; i++)
+            {
+                _parts[i] = new GameObject(names[i]).transform;
+                _parts[i].SetParent(_parts[Rig], false);
+                _parts[i].localPosition = Rest[i];
+            }
+
+            Transform body = _parts[Body];
+            Sphere(body, 0.42f, G(0f, 0f, 0f), new Vector3(1f, 1f, 0.92f), bodyMat);
+            Sphere(body, 0.28f, G(0f, -0.05f, 0.25f), new Vector3(1f, 1f, 0.45f), bellyMat);
+
+            Transform head = _parts[Head];
+            Sphere(head, 0.46f, Vector3.zero, new Vector3(1f, 0.92f, 0.95f), bodyMat);
+            foreach (float side in new[] { -1f, 1f })
+            {
+                // 큰 눈 + 반짝임 두 개 (눈 로컬 좌표)
+                Transform eye = Sphere(head, 0.075f, G(0.155f * side, 0.03f, 0.39f), new Vector3(1f, 1.35f, 0.6f), eyeMat);
+                _eyes.Add(eye);
+                Sphere(eye, 0.028f, G(0.025f, 0.032f, 0.06f), new Vector3(1f, 0.85f, 1f), shineMat);
+                Sphere(eye, 0.012f, G(-0.02f, -0.035f, 0.065f), Vector3.one, shineMat);
+                // 볼터치: 눈 바로 아래 바깥쪽, 납작한 타원
+                Sphere(head, 0.07f, G(0.255f * side, -0.075f, 0.345f), new Vector3(1.2f, 0.65f, 0.35f), cheekMat);
+            }
+            // 웃는 입: 작은 구슬을 호 모양으로
+            for (int i = 0; i < 5; i++)
+            {
+                float t = (i - 2) / 2f;
+                Sphere(head, 0.017f, G(t * 0.045f, -0.09f - 0.022f * (1f - t * t), 0.43f - 0.01f * t * t), Vector3.one, mouthMat);
+            }
+            BuildHat(head, hat, color);
+
+            Sphere(_parts[HandL], 0.13f, Vector3.zero, Vector3.one, bodyMat);
+            Sphere(_parts[HandR], 0.13f, Vector3.zero, Vector3.one, bodyMat);
+            Sphere(_parts[FootL], 0.16f, Vector3.zero, new Vector3(1f, 0.6f, 1.3f), limbMat);
+            Sphere(_parts[FootR], 0.16f, Vector3.zero, new Vector3(1f, 0.6f, 1.3f), limbMat);
+        }
+
+        void BuildHat(Transform head, string hat, Color color)
+        {
+            switch (hat)
+            {
+                case "cat":
+                {
+                    Material ear = Mat(Darken(color, 0.05f));
+                    Material inner = Mat(new Color(1f, 0.7f, 0.76f));
+                    foreach (float side in new[] { -1f, 1f })
+                    {
+                        Transform e = Cylinder(head, 0f, 0.16f, 0.28f, G(0.25f * side, 0.4f, 0f), ear);
+                        e.localRotation = R(-5f, 0f, -22f * side);
+                        e.localScale = new Vector3(1f, 1f, 0.6f);
+                        Transform ie = Cylinder(e, 0f, 0.1f, 0.18f, G(0f, -0.03f, 0.09f), inner);
+                        ie.localScale = new Vector3(1f, 1f, 0.4f);
+                    }
+                    break;
+                }
+                case "bunny":
+                {
+                    Material ear = Mat(Lighten(color, 0.1f));
+                    Material inner = Mat(new Color(1f, 0.7f, 0.76f));
+                    foreach (float side in new[] { -1f, 1f })
+                    {
+                        Transform e = Sphere(head, 0.09f, G(0.13f * side, 0.56f, -0.02f), new Vector3(0.8f, 2.4f, 0.5f), ear);
+                        e.localRotation = R(0f, 0f, -10f * side);
+                        Sphere(e, 0.06f, G(0f, 0f, 0.04f), new Vector3(0.7f, 0.9f, 0.4f), inner);
+                    }
+                    break;
+                }
+                case "flower":
+                {
+                    Material petal = Mat(new Color(1f, 0.95f, 0.98f));
+                    Material center = Mat(new Color(1f, 0.8f, 0.3f));
+                    var pin = new GameObject("FlowerPin").transform;
+                    pin.SetParent(head, false);
+                    pin.localPosition = G(0.28f, 0.3f, 0.2f);
+                    pin.localRotation = R(-25f, 35f, -20f);
+                    pin.localScale = Vector3.one * 1.35f;
+                    for (int i = 0; i < 5; i++)
+                    {
+                        float ang = Mathf.PI * 2f * i / 5f;
+                        Sphere(pin, 0.06f, G(Mathf.Sin(ang) * 0.07f, Mathf.Cos(ang) * 0.07f, 0f), new Vector3(1f, 1f, 0.45f), petal);
+                    }
+                    Sphere(pin, 0.045f, G(0f, 0f, 0.02f), new Vector3(1f, 1f, 0.6f), center);
+                    break;
+                }
+                case "sprout":
+                {
+                    Material green = Mat(new Color(0.4f, 0.8f, 0.35f));
+                    Cylinder(head, 0.02f, 0.02f, 0.16f, G(0f, 0.48f, 0f), green);
+                    foreach (float side in new[] { -1f, 1f })
+                    {
+                        Transform leaf = Sphere(head, 0.09f, G(0.08f * side, 0.57f, 0f), new Vector3(1f, 0.25f, 0.55f), green);
+                        leaf.localRotation = R(0f, 0f, -25f * side);
+                    }
+                    break;
+                }
+                case "cap":
+                {
+                    Material red = Mat(new Color(0.9f, 0.3f, 0.3f));
+                    Cylinder(head, 0.33f, 0.38f, 0.16f, G(0f, 0.36f, 0f), red);
+                    Transform brim = Cylinder(head, 0.26f, 0.26f, 0.03f, G(0f, 0.3f, 0.25f), red);
+                    brim.localScale = new Vector3(1f, 1f, 0.8f);
+                    break;
+                }
+                case "crown":
+                {
+                    Material gold = Mat(new Color(1f, 0.82f, 0.25f));
+                    Cylinder(head, 0.24f, 0.2f, 0.18f, G(0f, 0.46f, 0f), gold);
+                    for (int i = 0; i < 5; i++)
+                    {
+                        float ang = Mathf.PI * 2f * i / 5f;
+                        Sphere(head, 0.045f, G(Mathf.Sin(ang) * 0.22f, 0.57f, Mathf.Cos(ang) * 0.22f), Vector3.one, gold);
+                    }
+                    break;
+                }
+                case "bow":
+                {
+                    Material pink = Mat(new Color(1f, 0.45f, 0.65f));
+                    foreach (float side in new[] { -1f, 1f })
+                        Sphere(head, 0.11f, G(0.12f * side, 0.4f, 0.08f), new Vector3(1f, 0.7f, 0.45f), pink);
+                    Sphere(head, 0.05f, G(0f, 0.4f, 0.1f), Vector3.one, pink);
+                    break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 발밑 원형 그림자: 반투명 원판 3장을 겹쳐 가운데가 진한 부드러운 원을 만든다
+        /// (Godot 의 방사형 그라디언트 대신. 웹에서도 텍스처 없이 같게 보인다).
+        /// </summary>
+        void BuildShadow()
+        {
+            if (_shadowMat == null)
+            {
+                _shadowMat = GameMap.NewLit(new Color(0.18f, 0.14f, 0.32f, 0.2f));
+                if (_shadowMat.HasProperty("_Smoothness")) _shadowMat.SetFloat("_Smoothness", 0f);
+                _shadowMat.renderQueue = 2990; // 다른 반투명 물체보다 먼저 (땅 바로 위)
+            }
+            _shadow = new GameObject("BlobShadow").transform;
+            _shadow.SetParent(transform, false);
+            foreach (float r in new[] { 0.65f, 0.48f, 0.3f })
+            {
+                Transform disc = Cylinder(_shadow, r, r, 0.002f, Vector3.zero, _shadowMat);
+                var mr = disc.GetComponent<MeshRenderer>();
+                mr.receiveShadows = false;
+            }
+        }
+
+        // ------------------------------------------------------------------ 매 프레임
+
+        /// <summary>몸 상태를 넣는다 (내 캐릭터는 몸체에서, 다른 플레이어는 스냅샷에서)</summary>
+        public void UpdateMotion(Vector3 vel, bool grounded, float dt)
+        {
+            _vel = vel;
+            if (grounded)
+            {
+                if (!_grounded && _minAirVy < -5f) _landTime = 0f;
+                _grounded = true;
+                _airTimer = 0f;
+                _minAirVy = 0f;
+            }
+            else
+            {
+                _airTimer += dt;
+                _minAirVy = Mathf.Min(_minAirVy, vel.y);
+                // 작은 턱에서 깜빡이지 않도록 짧은 공중 상태는 무시 (점프로 위로 뜰 때는 즉시 전환)
+                if (_grounded && (_airTimer > 0.08f || vel.y > 2f))
+                {
+                    _grounded = false;
+                    _airTime = 0f;
+                }
+            }
+        }
+
+        public void PlayEmote(string name)
+        {
+            EnsureClips();
+            if (!_clips.TryGetValue(name, out Clip c) || System.Array.IndexOf(EmoteClips, name) < 0) return;
+            _emote = c;
+            _emoteTime = 0f;
+        }
+
+        void LateUpdate()
+        {
+            float dt = Time.deltaTime;
+            EnsureClips();
+            float hs = new Vector2(_vel.x, _vel.z).magnitude / MovementMath.WalkSpeed;
+            _locoTime += dt * GaitTimeScale(hs);
+            _airTime += dt;
+            _airWeight = Mathf.MoveTowards(_airWeight, _grounded ? 0f : 1f, dt / AirFade);
+
+            // 걷기 블렌드: 서기(0) · 걷기(0.45) · 뛰기(1)
+            float b = Mathf.Clamp01(hs);
+            Pose pose = b <= WalkPoint
+                ? Pose.Lerp(_clips["idle"].Sample(_locoTime), _clips["walk"].Sample(_locoTime), b / WalkPoint)
+                : Pose.Lerp(_clips["walk"].Sample(_locoTime), _clips["run"].Sample(_locoTime), (b - WalkPoint) / (1f - WalkPoint));
+            if (_airWeight > 0f)
+            {
+                float a = Mathf.Clamp(_vel.y / 8f, -1f, 1f) * 0.5f + 0.5f; // 낙하(-1) → 점프(1)
+                Pose air = Pose.Lerp(_clips["fall"].Sample(_airTime), _clips["jump"].Sample(_airTime), a);
+                pose = Pose.Lerp(pose, air, _airWeight);
+            }
+            if (_landTime >= 0f)
+            {
+                _landTime += dt;
+                pose = OneShot(pose, _clips["land"], _landTime, 0.02f, 0.1f, out bool done);
+                if (done) _landTime = -1f;
+            }
+            if (_emote != null)
+            {
+                _emoteTime += dt;
+                pose = OneShot(pose, _emote, _emoteTime, 0.15f, 0.2f, out bool done);
+                if (done) _emote = null;
+            }
+            for (int i = 0; i < PartCount; i++)
+            {
+                _parts[i].localPosition = pose.Pos[i];
+                _parts[i].localRotation = pose.Rot[i];
+                _parts[i].localScale = pose.Scl[i];
+            }
+            UpdateBlink(dt);
+            UpdateShadow();
+        }
+
+        static Pose OneShot(Pose under, Clip clip, float t, float fadeIn, float fadeOut, out bool done)
+        {
+            done = t >= clip.Length;
+            if (done) return under;
+            float w = Mathf.Min(1f, t / fadeIn) * Mathf.Min(1f, (clip.Length - t) / fadeOut);
+            return Pose.Lerp(under, clip.Sample(t), Mathf.Clamp01(w));
+        }
+
+        /// <summary>
+        /// 걷기·뛰기 재생 속도: 서 있을 땐 1(숨쉬기 그대로), 걷기 지점까지는 걷기 박자,
+        /// 그 위로는 속도에 따라 걷기 박자에서 뛰기 박자로 매끄럽게 빨라진다.
+        /// </summary>
+        public static float GaitTimeScale(float hs)
+        {
+            float walkScale = GaitLen / WalkPeriod;
+            if (hs <= WalkPoint) return Mathf.Lerp(1f, walkScale, Mathf.Clamp01(hs / WalkPoint));
+            float t = Mathf.Clamp01((hs - WalkPoint) / (1f - WalkPoint));
+            return GaitLen / Mathf.Lerp(WalkPeriod, RunPeriod, t);
+        }
+
+        /// <summary>2~5초마다 눈을 깜빡인다</summary>
+        void UpdateBlink(float dt)
+        {
+            if (_eyes.Count == 0) return;
+            if (_blinkT >= 0f)
+            {
+                _blinkT += dt;
+                float k = Mathf.Abs(_blinkT / 0.07f - 1f); // 1 → 0 → 1
+                bool end = _blinkT >= 0.14f;
+                foreach (Transform e in _eyes)
+                {
+                    Vector3 s = e.localScale;
+                    s.y = end ? 1.35f : 1.35f * Mathf.Max(k, 0.08f);
+                    e.localScale = s;
+                }
+                if (end) _blinkT = -1f;
+            }
+            else
+            {
+                _blinkIn -= dt;
+                if (_blinkIn <= 0f)
+                {
+                    _blinkT = 0f;
+                    _blinkIn = Random.Range(2f, 5f);
+                }
+            }
+        }
+
+        void UpdateShadow()
+        {
+            if (_shadow == null) return;
+            Vector3 from = transform.position + Vector3.up * 0.4f;
+            // 시작점이 내 캐릭터 충돌체 안이라 자기 몸은 맞지 않는다
+            if (!Physics.Raycast(from, Vector3.down, out RaycastHit hit, 30f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                _shadow.gameObject.SetActive(false);
+                return;
+            }
+            float h = from.y - 0.4f - hit.point.y;
+            _shadow.gameObject.SetActive(true);
+            _shadow.position = hit.point + Vector3.up * 0.03f;
+            _shadow.rotation = Quaternion.identity;
+            // 높이 뛸수록 작아진다 (Godot 는 옅어지기도 했지만, 재질을 모두가 같이 써서 크기로만 보여 준다)
+            float k = Mathf.Clamp(1f - h / 6f, 0.35f, 1f);
+            _shadow.localScale = new Vector3(k, 1f, k);
+        }
+
+        // ------------------------------------------------------------------ 도형
+
+        Transform Sphere(Transform parent, float radius, Vector3 pos, Vector3 scl, Material mat)
+        {
+            if (_sphere == null)
+            {
+                var probe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                _sphere = probe.GetComponent<MeshFilter>().sharedMesh;
+                Destroy(probe);
+            }
+            var go = new GameObject("Sphere");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scl;
+            // 반지름은 자식 메시 크기로 (Godot 처럼 부모 scale 에 자식 위치가 같이 늘어나게)
+            var mesh = new GameObject("Mesh");
+            mesh.transform.SetParent(go.transform, false);
+            mesh.transform.localScale = Vector3.one * radius * 2f;
+            mesh.AddComponent<MeshFilter>().sharedMesh = _sphere;
+            var r = mesh.AddComponent<MeshRenderer>();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return go.transform;
+        }
+
+        static readonly Dictionary<Vector3, Mesh> CylinderCache = new Dictionary<Vector3, Mesh>();
+
+        Transform Cylinder(Transform parent, float top, float bottom, float height, Vector3 pos, Material mat)
+        {
+            var key = new Vector3(top, bottom, height);
+            if (!CylinderCache.TryGetValue(key, out Mesh m))
+                CylinderCache[key] = m = GameMap.CylinderMesh(top, bottom, height, 20);
+            var go = new GameObject("Cylinder");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.AddComponent<MeshFilter>().sharedMesh = m;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return go.transform;
+        }
+
+        static readonly Dictionary<Color, Material> MatCache = new Dictionary<Color, Material>();
+
+        static Material Mat(Color c)
+        {
+            if (!MatCache.TryGetValue(c, out Material m))
+            {
+                MatCache[c] = m = GameMap.NewLit(c);
+                // 툰 느낌: 반사광을 줄여 파스텔 색이 그대로 보이게
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.15f);
+            }
+            return m;
+        }
+
+        static Color Lighten(Color c, float k) => new Color(c.r + (1f - c.r) * k, c.g + (1f - c.g) * k, c.b + (1f - c.b) * k, c.a);
+        static Color Darken(Color c, float k) => new Color(c.r * (1f - k), c.g * (1f - k), c.b * (1f - k), c.a);
+
+        /// <summary>Godot 모델 좌표 → Unity (x 반전)</summary>
+        static Vector3 G(float x, float y, float z) => new Vector3(-x, y, z);
+        static Vector3 G(Vector3 v) => new Vector3(-v.x, v.y, v.z);
+        /// <summary>Godot 오일러 각도(도) → Unity 회전 (x 반전이라 y·z 축 부호가 바뀐다)</summary>
+        static Quaternion R(float x, float y, float z) => Quaternion.Euler(x, -y, -z);
+
+        // ------------------------------------------------------------------ 애니메이션 데이터
+
+        struct Pose
+        {
+            public Vector3[] Pos;
+            public Quaternion[] Rot;
+            public Vector3[] Scl;
+
+            public static Pose RestPose()
+            {
+                var p = new Pose { Pos = new Vector3[PartCount], Rot = new Quaternion[PartCount], Scl = new Vector3[PartCount] };
+                for (int i = 0; i < PartCount; i++)
+                {
+                    p.Pos[i] = Rest[i];
+                    p.Rot[i] = Quaternion.identity;
+                    p.Scl[i] = Vector3.one;
+                }
+                return p;
+            }
+
+            public static Pose Lerp(Pose a, Pose b, float t)
+            {
+                var p = new Pose { Pos = new Vector3[PartCount], Rot = new Quaternion[PartCount], Scl = new Vector3[PartCount] };
+                for (int i = 0; i < PartCount; i++)
+                {
+                    p.Pos[i] = Vector3.LerpUnclamped(a.Pos[i], b.Pos[i], t);
+                    p.Rot[i] = Quaternion.Slerp(a.Rot[i], b.Rot[i], t);
+                    p.Scl[i] = Vector3.LerpUnclamped(a.Scl[i], b.Scl[i], t);
+                }
+                return p;
+            }
+        }
+
+        enum Kind { Pos, Rot, Scl }
+
+        class Track
+        {
+            public int Part;
+            public Kind Kind;
+            public float[] Times;
+            public Vector3[] Values;
+
+            public Vector3 Sample(float t)
+            {
+                if (t <= Times[0]) return Values[0];
+                for (int i = 1; i < Times.Length; i++)
+                    if (t <= Times[i])
+                        return Vector3.Lerp(Values[i - 1], Values[i], (t - Times[i - 1]) / Mathf.Max(Times[i] - Times[i - 1], 1e-5f));
+                return Values[Values.Length - 1];
+            }
+        }
+
+        class Clip
+        {
+            public float Length;
+            public bool Loop;
+            public readonly List<Track> Tracks = new List<Track>();
+
+            /// <summary>keys: 시간, 값 쌍. 위치는 쉬는 자세 기준 오프셋(Godot 좌표), 회전은 오일러 각도(도)</summary>
+            public Clip P(int part, params object[] keys) => Add(part, Kind.Pos, keys);
+            public Clip R(int part, params object[] keys) => Add(part, Kind.Rot, keys);
+            public Clip S(int part, params object[] keys) => Add(part, Kind.Scl, keys);
+
+            Clip Add(int part, Kind kind, object[] keys)
+            {
+                int n = keys.Length / 2;
+                var tr = new Track { Part = part, Kind = kind, Times = new float[n], Values = new Vector3[n] };
+                for (int i = 0; i < n; i++)
+                {
+                    tr.Times[i] = System.Convert.ToSingle(keys[i * 2]);
+                    tr.Values[i] = (Vector3)keys[i * 2 + 1];
+                }
+                Tracks.Add(tr);
+                return this;
+            }
+
+            public Pose Sample(float t)
+            {
+                if (Loop && Length > 0f) t = Mathf.Repeat(t, Length);
+                Pose p = Pose.RestPose();
+                foreach (Track tr in Tracks)
+                {
+                    Vector3 v = tr.Sample(t);
+                    switch (tr.Kind)
+                    {
+                        case Kind.Pos: p.Pos[tr.Part] = Rest[tr.Part] + G(v); break;
+                        case Kind.Rot: p.Rot[tr.Part] = CharacterRig.R(v.x, v.y, v.z); break;
+                        default: p.Scl[tr.Part] = v; break;
+                    }
+                }
+                return p;
+            }
+        }
+
+        static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);
+
+        static void EnsureClips()
+        {
+            if (_clips != null) return;
+            Vector3 zero = Vector3.zero, one = Vector3.one;
+            _clips = new Dictionary<string, Clip>();
+
+            _clips["idle"] = new Clip { Length = 1.6f, Loop = true }
+                .S(Rig, 0f, one, 0.8f, V(1.03f, 0.97f, 1.03f), 1.6f, one)
+                .R(Head, 0f, zero, 0.8f, V(0, 0, 3), 1.6f, zero)
+                .P(HandL, 0f, zero, 0.8f, V(0, -0.02f, 0), 1.6f, zero)
+                .P(HandR, 0f, zero, 0.8f, V(0, -0.02f, 0), 1.6f, zero);
+
+            // 걷기·뛰기 클립 길이를 같게 맞춰 섞일 때 두 발 위치가 엇갈리지 않게 한다
+            _clips["walk"] = Gait(GaitLen, 0.2f, 0.1f, 0.06f, 0.14f, 4f, 3f);
+            _clips["run"] = Gait(GaitLen, 0.3f, 0.16f, 0.10f, 0.22f, 12f, 4f);
+
+            _clips["jump"] = new Clip { Length = 0.25f }
+                .S(Rig, 0f, V(0.85f, 1.2f, 0.85f), 0.25f, V(0.95f, 1.05f, 0.95f))
+                .P(HandL, 0f, V(0.05f, 0.3f, 0))
+                .P(HandR, 0f, V(-0.05f, 0.3f, 0))
+                .P(FootL, 0f, V(0, 0.05f, -0.05f))
+                .P(FootR, 0f, V(0, 0.08f, 0.05f));
+
+            _clips["fall"] = new Clip { Length = 0.4f, Loop = true }
+                .P(HandL, 0f, V(0.1f, 0.35f, 0), 0.2f, V(0.14f, 0.45f, 0), 0.4f, V(0.1f, 0.35f, 0))
+                .P(HandR, 0f, V(-0.14f, 0.45f, 0), 0.2f, V(-0.1f, 0.35f, 0), 0.4f, V(-0.14f, 0.45f, 0))
+                .P(FootL, 0f, V(0, 0.04f, 0.06f), 0.2f, V(0, 0.08f, -0.06f), 0.4f, V(0, 0.04f, 0.06f))
+                .P(FootR, 0f, V(0, 0.08f, -0.06f), 0.2f, V(0, 0.04f, 0.06f), 0.4f, V(0, 0.08f, -0.06f));
+
+            _clips["land"] = new Clip { Length = 0.25f }
+                .S(Rig, 0f, V(1.25f, 0.75f, 1.25f), 0.1f, V(0.94f, 1.07f, 0.94f), 0.25f, one);
+
+            Vector3 up = V(0.05f, 0.55f, 0.1f), side = V(0.2f, 0.55f, 0.1f);
+            _clips["wave"] = new Clip { Length = 1.5f }
+                .P(HandL, 0f, zero, 0.2f, up, 0.4f, side, 0.6f, up, 0.8f, side, 1.0f, up, 1.3f, up, 1.5f, zero)
+                .R(Head, 0f, zero, 0.3f, V(0, 0, 8), 1.2f, V(0, 0, 8), 1.5f, zero);
+
+            var rk = new List<object>();
+            var pk = new List<object>();
+            var hl = new List<object>();
+            var hr = new List<object>();
+            for (int i = 0; i < 9; i++)
+            {
+                float t = i * 0.25f;
+                float s = i % 2 == 0 ? 0f : (i % 4 == 1 ? 1f : -1f);
+                rk.Add(t); rk.Add(V(0, 25f * s, 8f * s));
+                pk.Add(t); pk.Add(V(0, i % 2 == 0 ? 0f : 0.12f, 0));
+                hl.Add(t); hl.Add(i % 4 < 2 ? V(0.05f, 0.5f, 0) : V(0.05f, 0f, 0.1f));
+                hr.Add(t); hr.Add(i % 4 < 2 ? V(-0.05f, 0f, 0.1f) : V(-0.05f, 0.5f, 0));
+            }
+            _clips["dance"] = new Clip { Length = 2f }.R(Rig, rk.ToArray()).P(Rig, pk.ToArray()).P(HandL, hl.ToArray()).P(HandR, hr.ToArray());
+
+            var vk = new List<object>();
+            for (int i = 0; i < 9; i++)
+            {
+                vk.Add(i * 0.2f);
+                vk.Add(i % 2 == 1 && i < 8 ? V(0, 0.45f, 0) : zero);
+            }
+            _clips["victory"] = new Clip { Length = 1.6f }
+                .P(Rig, vk.ToArray())
+                .P(HandL, 0f, zero, 0.15f, V(0.1f, 0.55f, 0), 1.4f, V(0.1f, 0.55f, 0), 1.6f, zero)
+                .P(HandR, 0f, zero, 0.15f, V(-0.1f, 0.55f, 0), 1.4f, V(-0.1f, 0.55f, 0), 1.6f, zero);
+
+            _clips["defeat"] = new Clip { Length = 1.8f }
+                .R(Head, 0f, zero, 0.3f, V(25, 0, 0), 1.5f, V(25, 0, 5), 1.8f, zero)
+                .R(Rig, 0f, zero, 0.3f, V(10, 0, 0), 1.5f, V(10, 0, 0), 1.8f, zero)
+                .S(Rig, 0f, one, 0.3f, V(1.05f, 0.9f, 1.05f), 1.5f, V(1.05f, 0.9f, 1.05f), 1.8f, one)
+                .P(HandL, 0f, zero, 0.3f, V(-0.1f, -0.15f, 0.12f), 1.5f, V(-0.1f, -0.15f, 0.12f), 1.8f, zero)
+                .P(HandR, 0f, zero, 0.3f, V(0.1f, -0.15f, 0.12f), 1.5f, V(0.1f, -0.15f, 0.12f), 1.8f, zero);
+
+            _clips["knockdown"] = new Clip { Length = 1.4f }
+                .R(Rig, 0f, zero, 0.25f, V(-80, 0, 0), 1.0f, V(-80, 0, 0), 1.4f, zero)
+                .P(Rig, 0f, zero, 0.25f, V(0, 0.4f, -0.3f), 1.0f, V(0, 0.4f, -0.3f), 1.4f, zero);
+        }
+
+        static Clip Gait(float length, float stride, float lift, float bob, float swing, float pitch, float roll)
+        {
+            float q = length / 4f;
+            Vector3 zero = Vector3.zero;
+            return new Clip { Length = length, Loop = true }
+                .P(FootL, 0f, V(0, 0, stride), q, V(0, lift, 0), 2 * q, V(0, 0, -stride), 3 * q, zero, length, V(0, 0, stride))
+                .P(FootR, 0f, V(0, 0, -stride), q, zero, 2 * q, V(0, 0, stride), 3 * q, V(0, lift, 0), length, V(0, 0, -stride))
+                .P(Rig, 0f, zero, q, V(0, bob, 0), 2 * q, zero, 3 * q, V(0, bob, 0), length, zero)
+                .P(HandL, 0f, V(0, 0, -swing), 2 * q, V(0, 0.03f, swing), length, V(0, 0, -swing))
+                .P(HandR, 0f, V(0, 0.03f, swing), 2 * q, V(0, 0, -swing), length, V(0, 0.03f, swing))
+                .R(Rig, 0f, V(pitch, 0, roll), 2 * q, V(pitch, 0, -roll), length, V(pitch, 0, roll));
+        }
+    }
+}

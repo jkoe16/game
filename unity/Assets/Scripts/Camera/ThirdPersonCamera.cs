@@ -65,11 +65,7 @@ namespace PartyWorld.CameraRig
                 float scroll = mouse.scroll.ReadValue().y;
                 if (scroll > 0f) Zoom(-0.6f);
                 else if (scroll < 0f) Zoom(0.6f);
-                if (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame)
-                {
-                    Cursor.lockState = CursorLockMode.Locked;
-                    Cursor.visible = false;
-                }
+                // 클릭으로 마우스를 잠그는 것은 Bootstrap.DrawInGame이 한다 (화면 버튼을 누른 클릭은 빼야 하므로)
             }
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using PartyWorld.Auth;
 using PartyWorld.Net;
 using PartyWorld.UI;
+using PartyWorld.Sound;
 using UnityEngine;
 
 namespace PartyWorld.Game
@@ -180,6 +181,7 @@ namespace PartyWorld.Game
             {
                 _big = big;
                 _bigAt = now;
+                PlayBigSound(big, phase);
                 _bigColor = BigColors.TryGetValue(big, out Color col) ? col : new Color(1f, 0.6f, 0.75f);
             }
 
@@ -187,6 +189,14 @@ namespace PartyWorld.Game
             if (showResults && _lastPhase != "results") OnResults(c, st, now);
             if (!showResults) _banner = "";
             _lastPhase = phase;
+        }
+
+        static void PlayBigSound(string big, string phase)
+        {
+            if (big == "출발!") GameAudio.Play(Sfx.Go);
+            else if (big == "완주!") GameAudio.Play(Sfx.Finish);
+            else if (big.StartsWith("탈락")) GameAudio.Play(Sfx.Out);
+            else if (int.TryParse(big, out int _)) GameAudio.Play(Sfx.Tick, phase == "countdown" ? 1f : 0.7f);
         }
 
         static string MyStatus(Dictionary<string, object> st, int myId)
@@ -230,6 +240,7 @@ namespace PartyWorld.Game
                 _bannerColor = new Color(1f, 0.6f, 0.75f);
             }
             _bannerAt = now;
+            GameAudio.Play(win || (rank > 0 && rank <= 3) ? Sfx.Win : Sfx.Lose);
             if (rank > 0 && rank <= 3) SpawnConfetti();
         }
 

@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using PartyWorld.Auth;
 using PartyWorld.Net;
 using PartyWorld.Sandbox;
+using PartyWorld.Sound;
 using PartyWorld.UI;
 using UnityEngine;
 
@@ -38,6 +39,8 @@ namespace PartyWorld.Game
         string _inviteNote = ""; // 초대 링크(?room=코드)로 들어왔을 때 안내
         readonly GameHud _hud = new GameHud();
         readonly ServerWake _wake = new ServerWake();
+        GameAudio _audio;
+        bool _soundOpen; // 소리 설정 창
         readonly List<System.Diagnostics.Process> _localServers = new List<System.Diagnostics.Process>();
 
         GameClient _client;
@@ -55,6 +58,11 @@ namespace PartyWorld.Game
                 StartServer();
                 return;
             }
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // 브라우저가 Esc로 마우스를 풀면 게임도 풀린 것으로 본다 (기본값이면 다음 클릭이 버튼 대신 다시 잠그기가 된다)
+            WebGLInput.stickyCursorLock = false;
+#endif
+            if (!Application.isBatchMode) _audio = gameObject.AddComponent<GameAudio>();
             _url = ArgValue("--connect") ?? DefaultUrl();
             _ = _wake.Ensure(_url); // 로그인하는 동안 잠든 서버를 미리 깨운다
             string invited = GameHud.InvitedRoom();
@@ -468,6 +476,7 @@ namespace PartyWorld.Game
         void Update()
         {
             TextInput.EndFrame();
+            if (_audio != null) _audio.Follow(_client);
             _fpsFrames++;
             _fpsTimer += Time.unscaledDeltaTime;
             if (_fpsTimer >= 0.5f)
@@ -507,8 +516,11 @@ namespace PartyWorld.Game
             GUI.Label(new Rect(x, y - 50 * s + UnityEngine.Screen.height * 0.84f - 18 * s, w, 30 * s), _wake.Label(),
                 UiStyle.Label(Mathf.RoundToInt(18 * s), _wake.Status == ServerWake.State.Ready ? new Color(0.8f, 1f, 0.8f) : new Color(1f, 0.95f, 0.7f), TextAnchor.MiddleCenter));
             y += 30 * s;
+            if (Button(new Rect(UnityEngine.Screen.width - 96 * s, 3 * s, 88 * s, 32 * s), "소리", s, 17)) _soundOpen = !_soundOpen;
             GUI.enabled = !_busy;
-            switch (_screen)
+            // 웹의 입력 칸은 캔버스 위에 떠 있어서 창을 겹쳐 그릴 수 없다 → 화면 내용을 바꿔 그린다
+            if (_soundOpen) y = DrawSound(x, y, w, s);
+            else switch (_screen)
             {
                 case Screen.Loading: break;
                 case Screen.Login: y = DrawLogin(x, y, w, s); break;
@@ -536,7 +548,41 @@ namespace PartyWorld.Game
             return y + 50 * s;
         }
 
-        static bool Button(Rect r, string text, float s, int size = 22) => GUI.Button(r, text, UiStyle.Button(Mathf.RoundToInt(size * s)));
+        static bool Button(Rect r, string text, float s, int size = 22)
+        {
+            bool pressed = GUI.Button(r, text, UiStyle.Button(Mathf.RoundToInt(size * s)));
+            if (pressed) GameAudio.Play(Sfx.Click);
+            return pressed;
+        }
+
+        /// <summary>소리 설정: 배경음악·효과음 크기 (0~10, 이 기기에 저장)</summary>
+        float DrawSound(float x, float y, float w, float s)
+        {
+            int music = VolumeRow("배경음악", GameAudio.MusicVolume, x, y, w, s);
+            y += 84 * s;
+            int sfx = VolumeRow("효과음", GameAudio.SfxVolume, x, y, w, s);
+            y += 84 * s;
+            if (music != GameAudio.MusicVolume || sfx != GameAudio.SfxVolume) GameAudio.SetVolume(music, sfx);
+            if (Button(new Rect(x, y, w, 50 * s), "닫기", s)) _soundOpen = false;
+            return y + 58 * s;
+        }
+
+        static int VolumeRow(string label, int value, float x, float y, float w, float s)
+        {
+            GUI.Label(new Rect(x, y, w, 28 * s), $"{label}  {(value == 0 ? "끔" : value.ToString())}", UiStyle.Label(Mathf.RoundToInt(18 * s), Color.white));
+            y += 30 * s;
+            float side = 56 * s, gap = 10 * s, h = 44 * s;
+            if (Button(new Rect(x, y, side, h), "－", s)) value--;
+            if (Button(new Rect(x + w - side, y, side, h), "＋", s)) value++;
+            float barW = w - 2 * (side + gap), cell = barW / GameAudio.MaxVolume;
+            for (int i = 0; i < GameAudio.MaxVolume; i++)
+            {
+                GUI.color = i < value ? new Color(1f, 0.55f, 0.72f) : new Color(1f, 1f, 1f, 0.2f);
+                GUI.DrawTexture(new Rect(x + side + gap + i * cell + 2 * s, y + 8 * s, cell - 4 * s, h - 16 * s), Texture2D.whiteTexture);
+            }
+            GUI.color = Color.white;
+            return Mathf.Clamp(value, 0, GameAudio.MaxVolume);
+        }
 
         float DrawLogin(float x, float y, float w, float s)
         {
@@ -726,15 +772,21 @@ namespace PartyWorld.Game
             string info = _client != null
                 ? $"{RoomLabel()}{_client.Status}   인원 {(_client.Welcomed ? _client.Remotes.Count + 1 : 0)}   FPS {_fps:0}"
                 : $"이동 시험장   FPS {_fps:0}";
-            GUI.Label(new Rect(12 * s, 8 * s, UnityEngine.Screen.width - 160 * s, 34 * s), info, UiStyle.Label(Mathf.RoundToInt(20 * s), Color.white));
-            if (Button(new Rect(UnityEngine.Screen.width - 120 * s, 8 * s, 108 * s, 40 * s), "메뉴", s, 20)) BackToMenu();
+            GUI.Label(new Rect(12 * s, 8 * s, UnityEngine.Screen.width - 240 * s, 34 * s), info, UiStyle.Label(Mathf.RoundToInt(20 * s), Color.white));
+            if (Button(new Rect(UnityEngine.Screen.width - 120 * s, 8 * s, 108 * s, 40 * s), "메뉴", s, 20))
+            {
+                _soundOpen = false;
+                BackToMenu();
+                return;
+            }
+            if (Button(new Rect(UnityEngine.Screen.width - 208 * s, 8 * s, 80 * s, 40 * s), "소리", s, 18)) _soundOpen = !_soundOpen;
             float y = 40 * s;
             if (_client != null)
             {
                 y = _hud.DrawInfo(s, _client, y, _fps);
                 // 친구 방이면 초대 링크 복사 (?room=코드 링크로 들어오면 바로 그 방 코드가 채워진다)
                 string code = _client.Offline ? "" : GatewayApi.RoomCodeOf(_client.Url);
-                if (code != "" && Button(new Rect(UnityEngine.Screen.width - 300 * s, 8 * s, 170 * s, 40 * s), "초대 링크 복사", s, 18))
+                if (code != "" && Button(new Rect(UnityEngine.Screen.width - 386 * s, 8 * s, 170 * s, 40 * s), "초대 링크 복사", s, 18))
                 {
                     string link = GameHud.InviteLink(code);
                     Clipboard.Copy(link);
@@ -749,6 +801,20 @@ namespace PartyWorld.Game
                     UiStyle.Label(Mathf.RoundToInt(16 * s), new Color(1, 1, 1, 0.8f)));
             }
             if (_client != null) _hud.DrawOverlays(s, _client);
+            if (_soundOpen)
+            {
+                float w = Mathf.Min(460 * s, UnityEngine.Screen.width - 60 * s), x = (UnityEngine.Screen.width - w) * 0.5f, top = UnityEngine.Screen.height * 0.5f - 120 * s;
+                GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.85f);
+                GUI.DrawTexture(new Rect(x - 20 * s, top - 18 * s, w + 40 * s, 254 * s), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                DrawSound(x, top, w, s);
+            }
+            // 버튼이 쓰지 않은 클릭만 여기까지 온다 → 시점 회전용으로 마우스를 잠근다
+            else if (Event.current.type == EventType.MouseDown && !TouchControls.IsTouchActive)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
         }
 
         /// <summary>미니게임 화면: 모드 이름·단계·남은 시간, 순위표, 결과, 가운데 큰 알림</summary>

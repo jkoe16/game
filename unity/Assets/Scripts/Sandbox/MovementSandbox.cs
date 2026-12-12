@@ -115,7 +115,7 @@ namespace PartyWorld.Sandbox
             foreach (var cam in FindObjectsByType<Camera>(FindObjectsSortMode.None)) Destroy(cam.gameObject);
             var camGo = new GameObject("PlayerCamera");
             camGo.tag = "MainCamera";
-            camGo.AddComponent<AudioListener>();
+            if (FindAnyObjectByType<AudioListener>() == null) camGo.AddComponent<AudioListener>();
             var rig = camGo.AddComponent<ThirdPersonCamera>();
             rig.Target = _body;
             rig.TargetVisual = visual;

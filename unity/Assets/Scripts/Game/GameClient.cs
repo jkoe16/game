@@ -32,6 +32,8 @@ namespace PartyWorld.Game
         public bool ShareServerMap;
 
         public event Action<string> StatusChanged;
+        /// <summary>서버·오프라인 호스트의 알림 ("!"로 시작하면 큰 알림). 소리를 내는 데 쓴다.</summary>
+        public event Action<string> NoticeShown;
 
         public int MyId { get; private set; }
         /// <summary>서버 빌드 버전 (welcome 에서, 예전 서버면 "-")</summary>
@@ -325,6 +327,7 @@ namespace PartyWorld.Game
         public void ShowNotice(string text)
         {
             Notices.Add(text);
+            NoticeShown?.Invoke(text);
             if (text != null && text.StartsWith("!"))
             {
                 // 화면 가운데 큰 알림 (아이템·체크포인트·이벤트)
@@ -568,7 +571,7 @@ namespace PartyWorld.Game
             var camGo = new GameObject("PlayerCamera");
             camGo.transform.SetParent(_root, false);
             camGo.tag = "MainCamera";
-            camGo.AddComponent<AudioListener>();
+            if (FindAnyObjectByType<AudioListener>() == null) camGo.AddComponent<AudioListener>(); // 보통은 GameAudio에 있다
             _camera = camGo.AddComponent<ThirdPersonCamera>();
             _camera.Target = LocalBody;
             _camera.TargetVisual = _localVisual;

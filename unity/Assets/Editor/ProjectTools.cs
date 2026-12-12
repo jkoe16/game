@@ -158,6 +158,8 @@ namespace PartyWorld.EditorTools
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
             // 아무 웹 호스팅에서나 열리게 (서버가 gzip 헤더를 안 붙여도 브라우저가 직접 푼다)
             PlayerSettings.WebGL.decompressionFallback = true;
+            // 창을 꽉 채우는 게임 전용 페이지 (Assets/WebGLTemplates/PartyWorld)
+            PlayerSettings.WebGL.template = "PROJECT:PartyWorld";
             PlayerSettings.runInBackground = true;
             Build(BuildTarget.WebGL, StandaloneBuildSubtarget.Player, "Builds/WebGL");
         }

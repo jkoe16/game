@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using PartyWorld.Auth;
@@ -30,6 +31,14 @@ namespace PartyWorld.Tests
             while (!cond() && Time.realtimeSinceStartup < end) yield return null;
         }
 
+        /// <summary>LIVE_FULL_ROUND=1 이면 판 끝까지, LIVE_MODES=a,b 이면 그 모드만 (환경변수)</summary>
+        static bool FullRound => System.Environment.GetEnvironmentVariable("LIVE_FULL_ROUND") == "1";
+        static bool Selected(string mode)
+        {
+            string only = System.Environment.GetEnvironmentVariable("LIVE_MODES");
+            return string.IsNullOrEmpty(only) || System.Array.IndexOf(only.Split(','), mode) >= 0;
+        }
+
         static string Phase(GameClient c) => c.ModeState != null && c.ModeState.TryGetValue("phase", out object p) ? p as string : "";
 
         static GameClient Bot(string url, string nick, string token)
@@ -42,17 +51,51 @@ namespace PartyWorld.Tests
             return c;
         }
 
-        [UnityTest]
+        [UnityTest, Timeout(600000)] // 판 끝까지 보면 레이싱·협동은 3분을 넘는다
         public IEnumerator TwoPlayersStartMinigamesOnLiveServer([Values("obstacle_race", "survival", "racing", "coop", "party")] string mode)
         {
             if (!FirebaseConfig.Default.IsReady) Assert.Ignore("Firebase 설정 없음");
+            if (!Selected(mode)) Assert.Ignore("LIVE_MODES 에 없음");
             var authA = new FirebaseAuth(FirebaseConfig.Default) { PersistSession = false };
             var authB = new FirebaseAuth(FirebaseConfig.Default) { PersistSession = false };
             Task<AuthResult> la = authA.SignInAnonymous();
             yield return Await(la);
             Task<AuthResult> lb = authB.SignInAnonymous();
             yield return Await(lb);
-            try
+
+            // 확인이 중간에 실패해도 게스트 계정은 꼭 지운다 (finally 안에서는 기다릴 수 없어 직접 한 걸음씩 돌린다)
+            System.Exception failure = null;
+            IEnumerator body = Body(mode, la, lb, authA, authB);
+            while (true)
+            {
+                object step;
+                try
+                {
+                    if (!body.MoveNext()) break;
+                    step = body.Current;
+                }
+                catch (System.Exception ex)
+                {
+                    failure = ex;
+                    break;
+                }
+                yield return step;
+            }
+            foreach (var go in Object.FindObjectsByType<GameObject>())
+            {
+                if (go.transform.parent == null) Object.Destroy(go);
+            }
+            Task<AuthResult> da = authA.DeleteAccount();
+            yield return Await(da);
+            Task<AuthResult> db = authB.DeleteAccount();
+            yield return Await(db);
+            if (!da.Result.Ok || !db.Result.Ok) Debug.LogWarning($"[LIVE] 테스트 계정 삭제 실패: {authA.Uid} {authB.Uid}");
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            Assert.IsTrue(da.Result.Ok && db.Result.Ok, "테스트 계정 삭제");
+        }
+
+        IEnumerator Body(string mode, Task<AuthResult> la, Task<AuthResult> lb, FirebaseAuth authA, FirebaseAuth authB)
+        {
             {
                 Assert.IsTrue(la.Result.Ok && lb.Result.Ok, "게스트 로그인");
                 Task<GatewayApi.Answer> room = GatewayApi.CreateRoom(NetConfig.CloudUrl, new System.Random());
@@ -74,19 +117,33 @@ namespace PartyWorld.Tests
                 yield return new WaitForSeconds(5f);
                 Assert.IsTrue(a.Welcomed && b.Welcomed && a.RejectReason == "" && b.RejectReason == "", "경기 중 연결 유지");
                 Debug.Log($"[LIVE] {mode} ok, phase {Phase(a)}");
+                if (!FullRound) yield break;
+
+                // 판 끝까지: 결과 → 방 광장으로 이동 요청 → 그 광장에 다시 들어가짐
+                float started = Time.realtimeSinceStartup;
+                yield return WaitUntil(() => Phase(a) == "results", 240f);
+                Assert.AreEqual("results", Phase(a), mode + ": 시간이 끝나면 결과");
+                var results = a.ModeState["results"] as List<object>;
+                Assert.IsNotNull(results, "결과 목록");
+                Assert.AreEqual(2, results.Count, "두 명 모두 결과에 있음");
+                Debug.Log($"[LIVE] {mode} results after {Time.realtimeSinceStartup - started:0}s: {MiniJson.Serialize(results)}");
+
+                yield return WaitUntil(() => a.TransferUrl != "" && b.TransferUrl != "", 30f);
+                // 게이트웨이는 "/r/코드" 와 "/r/코드/lobby" 를 같은 방 광장으로 본다
+                string lobby = GatewayApi.WithPath(url, "/r/" + GatewayApi.RoomCodeOf(url)).TrimEnd('/');
+                string moved = a.TransferUrl.TrimEnd('/');
+                Assert.IsTrue(moved == lobby || moved == lobby + "/lobby", mode + ": 결과 뒤 방 광장으로 이동 요청 (" + moved + ")");
+                string backUrl = a.TransferUrl;
+                Object.Destroy(a.gameObject);
+                Object.Destroy(b.gameObject);
+                yield return null;
+                GameClient back = Bot(backUrl, "검사봇A", authA.IdToken);
+                back.BotMode = "walker";
+                yield return WaitUntil(() => back.Welcomed, 60f);
+                Assert.IsTrue(back.Welcomed, "광장에 다시 들어감 " + back.RejectReason);
+                Assert.AreEqual("lobby", back.ModeId);
+                Debug.Log($"[LIVE] {mode} back in lobby {back.MapId}");
             }
-            finally
-            {
-                foreach (var go in Object.FindObjectsByType<GameObject>())
-                {
-                    if (go.transform.parent == null) Object.Destroy(go);
-                }
-            }
-            Task<AuthResult> da = authA.DeleteAccount();
-            yield return Await(da);
-            Task<AuthResult> db = authB.DeleteAccount();
-            yield return Await(db);
-            Assert.IsTrue(da.Result.Ok && db.Result.Ok, "테스트 계정 삭제");
         }
     }
 }

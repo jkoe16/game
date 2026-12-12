@@ -162,6 +162,17 @@ namespace PartyWorld.Maps
         public Material Mat(Color color)
         {
             if (_materials.TryGetValue(color, out Material m)) return m;
+            m = NewLit(color);
+            _materials[color] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// URP Lit 재질을 새로 만든다. CreatePrimitive 의 기본 재질은 웹 빌드에서 셰이더가 빠져
+        /// 분홍으로 보이므로, 도형 색은 항상 이것으로 입힌다.
+        /// </summary>
+        public static Material NewLit(Color color)
+        {
             if (_baseMaterial == null)
             {
                 // Resources 의 재질을 쓰면 URP Lit 셰이더가 빌드에 확실히 들어간다 (없으면 기본 재질)
@@ -173,9 +184,8 @@ namespace PartyWorld.Maps
                     Destroy(probe);
                 }
             }
-            m = new Material(_baseMaterial) { color = color };
+            var m = new Material(_baseMaterial) { color = color };
             if (color.a < 0.999f) MakeTransparent(m);
-            _materials[color] = m;
             return m;
         }
 

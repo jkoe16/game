@@ -46,7 +46,7 @@ namespace PartyWorld.Player
             capsule.transform.SetParent(v._model, false);
             capsule.transform.localPosition = new Vector3(0f, PlayerBody.CapsuleHeight * 0.5f, 0f);
             capsule.transform.localScale = new Vector3(PlayerBody.CapsuleRadius * 2f, PlayerBody.CapsuleHeight * 0.5f, PlayerBody.CapsuleRadius * 2f);
-            capsule.GetComponent<Renderer>().material.color = color;
+            capsule.GetComponent<Renderer>().sharedMaterial = GameMap.NewLit(color);
 
             // 앞쪽 표시 (눈 대신): 어느 쪽을 보는지 알 수 있게
             var nose = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -54,7 +54,7 @@ namespace PartyWorld.Player
             nose.transform.SetParent(v._model, false);
             nose.transform.localPosition = new Vector3(0f, 1.25f, PlayerBody.CapsuleRadius);
             nose.transform.localScale = new Vector3(0.35f, 0.15f, 0.2f);
-            nose.GetComponent<Renderer>().material.color = Color.white;
+            nose.GetComponent<Renderer>().sharedMaterial = GameMap.NewLit(Color.white);
 
             if (!string.IsNullOrEmpty(nickname))
             {

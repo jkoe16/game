@@ -83,7 +83,7 @@ namespace PartyWorld.Sandbox
             go.transform.SetParent(parent, false);
             go.transform.localPosition = center;
             go.transform.localScale = size;
-            go.GetComponent<Renderer>().material.color = color;
+            go.GetComponent<Renderer>().sharedMaterial = PartyWorld.Maps.GameMap.NewLit(color);
         }
 
         static void Ramp(Transform parent, string name, Vector3 foot, float angle, Color color)
@@ -98,7 +98,7 @@ namespace PartyWorld.Sandbox
             go.transform.localRotation = Quaternion.Euler(-angle, 0f, 0f);
             // 경사면 아래쪽 끝이 foot에 오도록
             go.transform.localPosition = foot + new Vector3(0f, Mathf.Sin(rad) * length * 0.5f, Mathf.Cos(rad) * length * 0.5f);
-            go.GetComponent<Renderer>().material.color = color;
+            go.GetComponent<Renderer>().sharedMaterial = PartyWorld.Maps.GameMap.NewLit(color);
         }
 
         void SpawnPlayer(Vector3 spawn)

@@ -37,6 +37,7 @@ namespace PartyWorld.Game
         string _roomCode = "";
         string _inviteNote = ""; // 초대 링크(?room=코드)로 들어왔을 때 안내
         readonly GameHud _hud = new GameHud();
+        readonly ServerWake _wake = new ServerWake();
         readonly List<System.Diagnostics.Process> _localServers = new List<System.Diagnostics.Process>();
 
         GameClient _client;
@@ -55,6 +56,7 @@ namespace PartyWorld.Game
                 return;
             }
             _url = ArgValue("--connect") ?? DefaultUrl();
+            _ = _wake.Ensure(_url); // 로그인하는 동안 잠든 서버를 미리 깨운다
             string invited = GameHud.InvitedRoom();
             if (invited != "")
             {
@@ -258,6 +260,14 @@ namespace PartyWorld.Game
             await Run(kind == "create" ? "방 만드는 중…" : "접속 준비 중…", async () =>
             {
                 string url = _url.Trim();
+                // 서버가 잠들어 있으면 방 확인·만들기가 실패하므로 켜질 때까지 기다린다 (남은 안내는 메뉴 아래 줄에 나온다)
+                bool awake = await _wake.Ensure(url);
+                if (this == null) return;
+                if (!awake)
+                {
+                    SetMessage("서버가 응답하지 않아요. 잠시 뒤 다시 해 주세요", true);
+                    return;
+                }
                 GatewayApi.Answer a = kind == "create" ? await GatewayApi.CreateRoom(url, new System.Random())
                     : kind == "room" ? await GatewayApi.CheckRoom(url, _roomCode)
                     : await GatewayApi.QuickMatch(url);
@@ -457,6 +467,7 @@ namespace PartyWorld.Game
 
         void Update()
         {
+            TextInput.EndFrame();
             _fpsFrames++;
             _fpsTimer += Time.unscaledDeltaTime;
             if (_fpsTimer >= 0.5f)
@@ -492,6 +503,9 @@ namespace PartyWorld.Game
             // 업데이트가 실제로 반영됐는지 확인하는 빌드 버전 (패널 오른쪽 아래)
             GUI.Label(new Rect(x, y - 70 * s + UnityEngine.Screen.height * 0.84f + 36 * s, w + 14 * s, 20 * s), "버전 " + BuildInfo.Version,
                 UiStyle.Label(Mathf.RoundToInt(13 * s), new Color(1, 1, 1, 0.55f), TextAnchor.LowerRight));
+            // 서버 상태는 패널 맨 아래 안쪽 (켜지는 동안 고장으로 보이지 않게)
+            GUI.Label(new Rect(x, y - 50 * s + UnityEngine.Screen.height * 0.84f - 18 * s, w, 30 * s), _wake.Label(),
+                UiStyle.Label(Mathf.RoundToInt(18 * s), _wake.Status == ServerWake.State.Ready ? new Color(0.8f, 1f, 0.8f) : new Color(1f, 0.95f, 0.7f), TextAnchor.MiddleCenter));
             y += 30 * s;
             GUI.enabled = !_busy;
             switch (_screen)
@@ -512,13 +526,13 @@ namespace PartyWorld.Game
             }
         }
 
-        float Field(string label, ref string value, float x, float y, float w, float s, bool password = false)
+        float Field(string label, ref string value, float x, float y, float w, float s, TextInput.Kind kind = TextInput.Kind.Text)
         {
             GUI.Label(new Rect(x, y, w, 28 * s), label, UiStyle.Label(Mathf.RoundToInt(18 * s), Color.white));
             y += 28 * s;
             var r = new Rect(x, y, w, 42 * s);
-            GUIStyle st = UiStyle.TextField(Mathf.RoundToInt(20 * s));
-            value = password ? GUI.PasswordField(r, value, '●', 128, st) : GUI.TextField(r, value, 254, st);
+            int max = kind == TextInput.Kind.Password ? 128 : 254;
+            value = TextInput.Field(_screen + label, r, value, max, Mathf.RoundToInt(20 * s), kind);
             return y + 50 * s;
         }
 
@@ -526,8 +540,8 @@ namespace PartyWorld.Game
 
         float DrawLogin(float x, float y, float w, float s)
         {
-            y = Field("이메일", ref _email, x, y, w, s);
-            y = Field("비밀번호 (6자 이상)", ref _password, x, y, w, s, true);
+            y = Field("이메일", ref _email, x, y, w, s, TextInput.Kind.Email);
+            y = Field("비밀번호 (6자 이상)", ref _password, x, y, w, s, TextInput.Kind.Password);
             float half = (w - 10 * s) * 0.5f;
             if (Button(new Rect(x, y, half, 50 * s), "로그인", s)) _ = Login(() => Auth.SignInEmail(_email, _password));
             if (Button(new Rect(x + half + 10 * s, y, half, 50 * s), "가입하기", s)) _ = Login(() => Auth.SignUpEmail(_email, _password));
@@ -611,13 +625,12 @@ namespace PartyWorld.Game
             {
                 y = Field("닉네임", ref _nickname, x, y, w, s);
             }
-            y = Field("서버 주소", ref _url, x, y, w, s);
+            y = Field("서버 주소", ref _url, x, y, w, s, TextInput.Kind.Url);
             if (Button(new Rect(x, y, w, 56 * s), "빠른 매칭 (공개 광장)", s, 24)) JoinOnline("quick");
             y += 64 * s;
             float half = (w - 10 * s) * 0.5f;
             // 친구 방: 코드를 만들어 친구에게 알려 주거나, 받은 코드로 입장 (클라우드 서버에서)
-            _roomCode = GUI.TextField(new Rect(x, y, half, 48 * s), _roomCode ?? "", 8, UiStyle.TextField(Mathf.RoundToInt(22 * s))).ToUpperInvariant();
-            if (_roomCode == "") GUI.Label(new Rect(x + 10 * s, y, half, 48 * s), "방 코드", UiStyle.Label(Mathf.RoundToInt(20 * s), new Color(1, 1, 1, 0.45f), TextAnchor.MiddleLeft));
+            _roomCode = TextInput.Field("room", new Rect(x, y, half, 48 * s), _roomCode, 8, Mathf.RoundToInt(22 * s), TextInput.Kind.RoomCode, "방 코드");
             float q = (half - 10 * s) * 0.5f;
             if (Button(new Rect(x + half + 10 * s, y, q, 48 * s), "방 입장", s, 20)) JoinOnline("room");
             if (Button(new Rect(x + half + 20 * s + q, y, q, 48 * s), "방 만들기", s, 20)) JoinOnline("create");
@@ -670,8 +683,8 @@ namespace PartyWorld.Game
 
         float DrawLinkEmail(float x, float y, float w, float s)
         {
-            y = Field("이메일", ref _email, x, y, w, s);
-            y = Field("비밀번호 (6자 이상)", ref _password, x, y, w, s, true);
+            y = Field("이메일", ref _email, x, y, w, s, TextInput.Kind.Email);
+            y = Field("비밀번호 (6자 이상)", ref _password, x, y, w, s, TextInput.Kind.Password);
             float half = (w - 10 * s) * 0.5f;
             if (Button(new Rect(x, y, half, 50 * s), "취소", s))
             {

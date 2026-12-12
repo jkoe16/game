@@ -151,11 +151,12 @@ namespace PartyWorld.Tests
         });
 
         /// <summary>실제 길이(180초)의 판을 봇 2명이 시간 안에 끝까지 깨는지. 오래 걸려서 이름으로 골라 돌린다.</summary>
-        IEnumerator PlayToFinish(string mode)
+        IEnumerator PlayToFinish(string mode, int players = 2)
         {
-            _server = StartMode(mode, new ModeConfig { MinPlayers = 2, WaitSec = 0.5f, CountdownSec = 1f, ResultsSec = 1.5f, Lobby = "" });
+            _server = StartMode(mode, new ModeConfig { MinPlayers = players, WaitSec = 0.5f, CountdownSec = 1f, ResultsSec = 1.5f, Lobby = "" });
             GameClient a = AddBot(_server, "토끼");
-            GameClient b = AddBot(_server, "여우");
+            GameClient b = players > 1 ? AddBot(_server, "여우") : a;
+            for (int i = 2; i < players; i++) AddBot(_server, "친구" + i);
             yield return WaitUntil(() => Phase(a) == "playing" && Phase(b) == "playing", 10f);
             Assert.AreEqual("playing", Phase(a), mode + ": 경기 시작");
             float next = 0f;
@@ -182,6 +183,33 @@ namespace PartyWorld.Tests
 
         [UnityTest, Explicit("실제 길이의 판 (최대 3분)"), Timeout(300000)]
         public IEnumerator CoopClearsAllStages() => PlayToFinish("coop");
+
+        [UnityTest, Explicit("실제 길이의 판 (최대 3분)"), Timeout(300000)]
+        public IEnumerator CoopClearsAlone() => PlayToFinish("coop", 1);
+
+        [UnityTest, Explicit("실제 길이의 판 (최대 3분)"), Timeout(300000)]
+        public IEnumerator CoopClearsWithThree() => PlayToFinish("coop", 3);
+
+        [UnityTest, Explicit("실제 길이의 판 (최대 3분)"), Timeout(300000)]
+        public IEnumerator CoopClearsWithFour() => PlayToFinish("coop", 4);
+
+        [Test]
+        public void CoopLightsOnePlatePerPlayerAndMovesThem()
+        {
+            for (int n = 1; n <= 4; n++)
+            {
+                for (int stage = 0; stage < 3; stage++)
+                {
+                    for (int step = 0; step < CoopMode.StepsPerRoom[stage]; step++)
+                    {
+                        int[] now = CoopMode.ActivePlates(stage, step, n);
+                        CollectionAssert.AllItemsAreUnique(now);
+                        Assert.AreEqual(n, now.Length);
+                        if (step > 0 && n < 4) CollectionAssert.AreNotEquivalent(CoopMode.ActivePlates(stage, step - 1, n), now, "다른 발판으로 바뀜");
+                    }
+                }
+            }
+        }
 
         [UnityTest]
         public IEnumerator LobbyPortalTransfersToOpenGame()

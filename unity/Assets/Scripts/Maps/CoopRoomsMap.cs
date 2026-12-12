@@ -6,13 +6,14 @@ namespace PartyWorld.Maps
 {
     /// <summary>
     /// 협동 미션 "하늘 신전" (Godot coop_rooms.gd 이식, 충돌 배치 동일): 방 3개 + 목표 방이 +Z(Godot)로 이어지고 문이 막는다.
-    /// 각 방에 발판 4개. 모드가 정한 필요 인원만큼 동시에 밟으면 다음 문이 열린다.
+    /// 각 방에 발판 4개. 모드가 고른 발판(주황)을 모두 동시에 밟으면 다음 문이 열린다.
     /// </summary>
     public class CoopRoomsMap : GameMap
     {
         public const float PlateRadius = 1.2f;
         const float RoomLen = 20f;
-        static readonly Color PlateIdle = new Color(0.95f, 0.55f, 0.35f);
+        static readonly Color PlateOff = new Color(0.62f, 0.6f, 0.62f);
+        static readonly Color PlateActive = new Color(1f, 0.5f, 0.15f);
         static readonly Color PlateOn = new Color(0.45f, 0.95f, 0.5f);
 
         /// <summary>[단계] → 발판 위치 (Unity 좌표)</summary>
@@ -44,7 +45,7 @@ namespace PartyWorld.Maps
                     plates[k] = G(godot[k]);
                     if (!Headless)
                     {
-                        GameObject go = AddCylinder(godot[k] + new Vector3(0, 0.04f, 0), PlateRadius, 0.08f, PlateIdle, false, 32);
+                        GameObject go = AddCylinder(godot[k] + new Vector3(0, 0.04f, 0), PlateRadius, 0.08f, PlateOff, false, 32);
                         rends[k] = go.GetComponentInChildren<Renderer>();
                     }
                 }
@@ -102,14 +103,25 @@ namespace PartyWorld.Maps
             if (Headless) return;
             int stage = (int)MiniJson.Long(extra, "stage");
             var occ = extra != null && extra.TryGetValue("occupied", out object oc) ? oc as List<object> : null;
+            List<int> active = Active(extra);
             for (int s = 0; s < _plateRends.Count; s++)
             {
                 for (int k = 0; k < _plateRends[s].Length; k++)
                 {
                     bool on = s < stage || (s == stage && occ != null && k < occ.Count && occ[k] is bool b && b);
-                    if (_plateRends[s][k] != null) _plateRends[s][k].sharedMaterial = Mat(on ? PlateOn : PlateIdle);
+                    if (_plateRends[s][k] != null) _plateRends[s][k].sharedMaterial = Mat(on ? PlateOn : s == stage && active.Contains(k) ? PlateActive : PlateOff);
                 }
             }
+        }
+
+        static List<int> Active(Dictionary<string, object> extra)
+        {
+            var r = new List<int>();
+            if (extra != null && extra.TryGetValue("active", out object o) && o is List<object> l)
+            {
+                foreach (object v in l) r.Add(System.Convert.ToInt32(v));
+            }
+            return r;
         }
 
         public override Vector3? GetBotTarget(Vector3 pos, Dictionary<string, object> state, int myId)
@@ -130,7 +142,8 @@ namespace PartyWorld.Maps
             ids.Sort();
             int idx = Mathf.Max(ids.IndexOf(myId), 0);
             Vector3[] plates = StagePlates[stage];
-            return plates[idx % plates.Length];
+            List<int> active = Active(extra);
+            return plates[active.Count > 0 ? active[idx % active.Count] : idx % plates.Length];
         }
     }
 }

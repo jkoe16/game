@@ -852,6 +852,7 @@ namespace PartyWorld.Game
             {
                 GUI.Label(new Rect(12 * s, y, sw * 0.6f, 52 * s), MiniJson.Str(st, "rules"), UiStyle.Label(Mathf.RoundToInt(16 * s), new Color(1, 1, 1, 0.85f)));
             }
+            if (phase == "playing" && MiniJson.Str(st, "mode") == "coop") DrawCoopProgress(MiniJson.Obj(st, "extra"), s, sw);
             if (st.TryGetValue("board", out object bo) && bo is List<object> board)
             {
                 float by = 56 * s + (y - 40 * s);
@@ -882,6 +883,27 @@ namespace PartyWorld.Game
                     GUI.Label(new Rect(x, ry, w, 32 * s), text, rs);
                 }
             }
+        }
+
+        /// <summary>협동: 빛나는 발판을 몇 개 밟았고 얼마나 버텼는지 (화면 위 가운데)</summary>
+        static void DrawCoopProgress(Dictionary<string, object> extra, float s, float sw)
+        {
+            int steps = (int)MiniJson.Long(extra, "steps");
+            if (steps == 0) return; // 다 깼거나 예전 서버
+            int on = 0;
+            if (extra.TryGetValue("occupied", out object o) && o is List<object> occ)
+            {
+                foreach (object v in occ) if (v is bool b && b) on++;
+            }
+            long need = MiniJson.Long(extra, "required");
+            float w = Mathf.Min(320 * s, sw - 40 * s), x = (sw - w) * 0.5f, y = 112 * s;
+            string round = steps > 1 ? $"   ({MiniJson.Long(extra, "step") + 1}/{steps})" : "";
+            GUI.Label(new Rect(x, y, w, 28 * s), $"빛나는 발판 {on}/{need}{round}", UiStyle.Label(Mathf.RoundToInt(20 * s), Color.white, TextAnchor.MiddleCenter));
+            GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.6f);
+            GUI.DrawTexture(new Rect(x, y + 30 * s, w, 16 * s), Texture2D.whiteTexture);
+            GUI.color = on >= need ? new Color(0.45f, 0.95f, 0.5f) : new Color(1f, 0.6f, 0.3f);
+            GUI.DrawTexture(new Rect(x + 2 * s, y + 32 * s, (w - 4 * s) * Mathf.Clamp01(MiniJson.Long(extra, "hold") / 100f), 12 * s), Texture2D.whiteTexture);
+            GUI.color = Color.white;
         }
 
         // ------------------------------------------------------------------ 명령줄

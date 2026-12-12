@@ -565,7 +565,7 @@ namespace PartyWorld.Game
             y += 40 * s;
             y = Field("닉네임 (2~16자, 한글·영문·숫자·_)", ref _nickname, x, y, w, s);
             y = Picker("몸 색", Appearance.ColorNames, ref _color, x, y, w, s, Appearance.BodyColors[_color]);
-            y = Picker("모자 (모양은 다음 단계에서 보여요)", Appearance.HatNames, ref _hat, x, y, w, s, null);
+            y = Picker("모자", Appearance.HatNames, ref _hat, x, y, w, s, null);
             float half = (w - 10 * s) * 0.5f;
             if (Data.HasProfile && Button(new Rect(x, y, half, 50 * s), "취소", s))
             {

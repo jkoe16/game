@@ -121,12 +121,26 @@ namespace PartyWorld.Tests
 
                 // 판 끝까지: 결과 → 방 광장으로 이동 요청 → 그 광장에 다시 들어가짐
                 float started = Time.realtimeSinceStartup;
-                yield return WaitUntil(() => Phase(a) == "results", 240f);
+                float nextLog = 0f;
+                yield return WaitUntil(() =>
+                {
+                    if (Time.realtimeSinceStartup >= nextLog && a.LocalBody != null && b.LocalBody != null)
+                    {
+                        nextLog = Time.realtimeSinceStartup + 5f;
+                        Debug.Log($"[LIVE-POS] {mode} {Time.realtimeSinceStartup - started:0}s a={a.LocalBody.transform.position:0.0} b={b.LocalBody.transform.position:0.0} " +
+                                  $"ping={a.Controller.PingMs:0} corr={a.Controller.Corrections}/{b.Controller.Corrections} " +
+                                  string.Join(" | ", (a.ModeState["board"] as List<object>) ?? new List<object>()));
+                    }
+                    return Phase(a) == "results";
+                }, 240f);
                 Assert.AreEqual("results", Phase(a), mode + ": 시간이 끝나면 결과");
                 var results = a.ModeState["results"] as List<object>;
                 Assert.IsNotNull(results, "결과 목록");
                 Assert.AreEqual(2, results.Count, "두 명 모두 결과에 있음");
                 Debug.Log($"[LIVE] {mode} results after {Time.realtimeSinceStartup - started:0}s: {MiniJson.Serialize(results)}");
+
+                // 레이싱은 1등 완주, 협동은 3단계 성공까지 봇이 해내야 한다 (시간 종료로 끝나면 실패)
+                if (mode == "racing" || mode == "coop") Assert.AreEqual(true, ((Dictionary<string, object>)results[0])["win"], mode + ": 시간 안에 완주");
 
                 yield return WaitUntil(() => a.TransferUrl != "" && b.TransferUrl != "", 30f);
                 // 게이트웨이는 "/r/코드" 와 "/r/코드/lobby" 를 같은 방 광장으로 본다

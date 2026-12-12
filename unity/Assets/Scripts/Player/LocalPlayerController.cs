@@ -242,9 +242,11 @@ namespace PartyWorld.Player
             _stuckTicks = to.magnitude > 0.6f && hs < 1.5f && Body.StunTime <= 0f ? _stuckTicks + 1 : 0;
             bool near = to.magnitude < 1.5f;
             inp.Jump = _stuckTicks > 8 || target.y - pos.y > 0.8f || (Seq % 40 == 0 && !near);
-            if (Map != null && to.magnitude > 0.6f)
+            if (Map != null)
             {
-                int hint = Map.BotHint(pos, new Vector3(to.x, 0f, to.y).normalized, WorldTickFor(Seq + 1));
+                // 목표에 서서 기다리는 중(협동 발판)에도 장애물은 피한다
+                Vector3 dir = to.magnitude > 0.6f ? new Vector3(to.x, 0f, to.y).normalized : Vector3.zero;
+                int hint = Map.BotHint(pos, dir, WorldTickFor(Seq + 1));
                 if (hint == 1) inp.Jump = true;
                 else if (hint == 2)
                 {

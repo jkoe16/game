@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using PartyWorld.Auth;
 using PartyWorld.Game;
 using PartyWorld.Modes;
 using UnityEngine;
@@ -148,6 +149,39 @@ namespace PartyWorld.Tests
         {
             Assert.Greater(m.Entries.Values.Sum(e => e.Score), 0, "봇이 보물을 주움");
         });
+
+        /// <summary>실제 길이(180초)의 판을 봇 2명이 시간 안에 끝까지 깨는지. 오래 걸려서 이름으로 골라 돌린다.</summary>
+        IEnumerator PlayToFinish(string mode)
+        {
+            _server = StartMode(mode, new ModeConfig { MinPlayers = 2, WaitSec = 0.5f, CountdownSec = 1f, ResultsSec = 1.5f, Lobby = "" });
+            GameClient a = AddBot(_server, "토끼");
+            GameClient b = AddBot(_server, "여우");
+            yield return WaitUntil(() => Phase(a) == "playing" && Phase(b) == "playing", 10f);
+            Assert.AreEqual("playing", Phase(a), mode + ": 경기 시작");
+            float next = 0f;
+            float end = Time.realtimeSinceStartup + 200f;
+            while (Phase(a) != "results" && Time.realtimeSinceStartup < end)
+            {
+                if (Time.realtimeSinceStartup >= next)
+                {
+                    next = Time.realtimeSinceStartup + 5f;
+                    Debug.Log($"[FINISH] {mode} {(_server.Tick - _server.Mode.RoundStartTick) / 60}s a={a.LocalBody.transform.position:0.0} b={b.LocalBody.transform.position:0.0} " +
+                              string.Join(" | ", (a.ModeState["board"] as List<object>) ?? new List<object>()));
+                }
+                yield return null;
+            }
+            Assert.AreEqual("results", Phase(a), mode + ": 결과");
+            var results = a.ModeState["results"] as List<object>;
+            Debug.Log($"[FINISH] {mode} {MiniJson.Serialize(results)}");
+            // 레이싱은 1등이 들어오면 25초 뒤 판이 끝나므로 1등만 본다 (협동은 팀 전원이 같은 결과)
+            Assert.AreEqual(true, ((Dictionary<string, object>)results[0])["win"], mode + ": 시간 안에 완주");
+        }
+
+        [UnityTest, Explicit("실제 길이의 판 (최대 3분)"), Timeout(300000)]
+        public IEnumerator RacingFinishesAllLaps() => PlayToFinish("racing");
+
+        [UnityTest, Explicit("실제 길이의 판 (최대 3분)"), Timeout(300000)]
+        public IEnumerator CoopClearsAllStages() => PlayToFinish("coop");
 
         [UnityTest]
         public IEnumerator LobbyPortalTransfersToOpenGame()

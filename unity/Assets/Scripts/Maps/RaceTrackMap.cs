@@ -40,6 +40,7 @@ namespace PartyWorld.Maps
             new Vector3(19, 0, 8), new Vector3(20, 0, -22), new Vector3(5, 0, -24), new Vector3(-19, 0, -24),
         };
         readonly Dictionary<int, int> _botIdx = new Dictionary<int, int>();
+        readonly Dictionary<int, Vector2> _botLast = new Dictionary<int, Vector2>();
 
         public int CheckpointCount => Checkpoints.Length;
 
@@ -127,8 +128,11 @@ namespace PartyWorld.Maps
             var p = new Vector2(g.x, g.z);
             int idx = _botIdx.TryGetValue(myId, out int v) ? v : 1;
             if (Vector2.Distance(p, new Vector2(Route[idx].x, Route[idx].z)) < 2.5f) idx = (idx + 1) % Route.Length;
-            // 리스폰 등으로 경로에서 크게 벗어나면 가장 가까운 지점 다음으로 재설정
-            if (Vector2.Distance(p, new Vector2(Route[idx].x, Route[idx].z)) > 45f)
+            // 떨어져서 체크포인트로 옮겨졌거나(한 번에 3m 넘게 이동) 경로에서 크게 벗어나면 가장 가까운 지점 다음으로 재설정.
+            // 그대로 두면 트랙 밖을 가로질러 예전 목표로 가다가 계속 떨어진다
+            bool moved = _botLast.TryGetValue(myId, out Vector2 last) && Vector2.Distance(p, last) > 3f;
+            _botLast[myId] = p;
+            if (moved || Vector2.Distance(p, new Vector2(Route[idx].x, Route[idx].z)) > 45f)
             {
                 int best = 0;
                 for (int i = 0; i < Route.Length; i++)

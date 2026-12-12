@@ -409,6 +409,14 @@ namespace PartyWorld.Maps
         {
             Vector3 p = G(pos);
             Vector3 dg = G(dir);
+            foreach (Sweeper s in _sweepers)
+            {
+                // 곧 막대가 지나갈 자리면 미리 뛴다 (점프 후 약 5틱이면 낮은 막대보다 높다)
+                for (int t = 6; t <= 12; t += 2)
+                {
+                    if (SweeperHitG(s, p + dg * (MovementMath.WalkSpeed * t / 60f), tick + t) != Vector3.zero) return 1;
+                }
+            }
             foreach (Roller s in _rollers)
             {
                 if (!HazardActive(s.From, tick)) continue;

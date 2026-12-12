@@ -61,6 +61,7 @@ namespace PartyWorld.UI
         static Vector2 ToTopLeft(Vector2 p) => new Vector2(p.x, Screen.height - p.y);
 
         Vector2 JumpCenter => new Vector2(Screen.width - 130f * Scale, Screen.height - 150f * Scale);
+        Vector2 ShoveCenter => new Vector2(Screen.width - 120f * Scale, Screen.height - 310f * Scale);
         Vector2 EmoteCenter => new Vector2(Screen.width - 290f * Scale, Screen.height - 90f * Scale);
         Vector2 EmoteItemCenter(int i) => EmoteCenter + new Vector2(-20f - i * 100f, -150f) * Scale;
 
@@ -103,6 +104,11 @@ namespace PartyWorld.UI
             }
             if (Client != null)
             {
+                if (Client.CanShove && Vector2.Distance(pos, ShoveCenter) <= ButtonRadius * 0.85f * Scale)
+                {
+                    if (Controller != null) Controller.ExternalInteract = true;
+                    return;
+                }
                 if (Vector2.Distance(pos, EmoteCenter) <= ButtonRadius * 0.7f * Scale)
                 {
                     _emoteOpen = !_emoteOpen;
@@ -215,6 +221,12 @@ namespace PartyWorld.UI
             GUI.Label(new Rect(JumpCenter.x - br, JumpCenter.y - br, br * 2f, br * 2f), "점프", style);
 
             if (Client == null) return;
+            if (Client.CanShove)
+            {
+                float pr = ButtonRadius * 0.8f * s;
+                DrawCircle(_circle, ShoveCenter, pr, new Color(1f, 0.42f, 0.55f, Client.ShoveWait > 0f ? 0.35f : 0.88f));
+                GUI.Label(new Rect(ShoveCenter.x - pr, ShoveCenter.y - pr, pr * 2f, pr * 2f), "밀치기", UiStyle.Label(Mathf.RoundToInt(24f * s), Color.white, TextAnchor.MiddleCenter));
+            }
             float er = ButtonRadius * 0.7f * s;
             DrawCircle(_circle, EmoteCenter, er, new Color(0.6f, 0.5f, 1f, 0.85f));
             GUI.Label(new Rect(EmoteCenter.x - er, EmoteCenter.y - er, er * 2f, er * 2f), "♥", UiStyle.Label(Mathf.RoundToInt(34f * s), Color.white, TextAnchor.MiddleCenter));

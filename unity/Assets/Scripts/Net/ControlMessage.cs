@@ -18,7 +18,7 @@ namespace PartyWorld.Net
     /// <summary>
     /// 신뢰성 메시지 (JSON 텍스트 프레임). Godot RPC 하나가 t 값 하나에 대응한다.
     ///  클라이언트 → 서버: hello, emote, leave
-    ///  서버 → 클라이언트: welcome, reject, joined, left, emote, notice
+    ///  서버 → 클라이언트: welcome, reject, joined, left, emote, notice, shove(target = 맞은 사람 번호들 "3,5")
     /// 쓰지 않는 필드는 기본값으로 남는다.
     /// </summary>
     [Serializable]

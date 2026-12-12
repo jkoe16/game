@@ -13,10 +13,13 @@ namespace PartyWorld.Modes
     /// </summary>
     public class PartyCoinsMode : GameMode
     {
-        const int WaveCoins = 14;
+        const int WaveCoins = 18;
         const float PickRadius = 1.3f;
-        const int StarEvery = 30, StarLifetime = 10, BonusLast = 20;
-        const int ChestFirst = 35, ChestEvery = 40, ChestLifetime = 14;
+        const int StarEvery = 20, StarLifetime = 9, BonusLast = 20;
+        const int ChestFirst = 25, ChestEvery = 30, ChestLifetime = 14;
+        /// <summary>2.5초 안에 이어 주우면 콤보. 5번마다 보너스</summary>
+        const int ComboTicks = 150, ComboEvery = 5, ComboBonus = 3;
+        const int StealMax = 2;
 
         public readonly List<float[]> Coins = new List<float[]>();
         int _wave;
@@ -28,10 +31,36 @@ namespace PartyWorld.Modes
 
         public override string ModeId => "party";
         public override string Title => "보물 수집";
-        public override string RulesText => "금화 1 · 보석 3 · 가운데 별 5 · 숨은 전설 상자 10점! 높은 발판은 2배 구역, 마지막 20초는 모두 2배";
-        protected override string[] EventPool => new[] { "아이템 폭풍", "부스트 출발", "보호막 출발", "황금 러시" };
+        public override string RulesText => "금화 1 · 보석 3 · 가운데 별 5 · 숨은 전설 상자 10점! 이어서 주우면 5콤보마다 +3점. 상대를 밀치면(E) 2점을 빼앗아요. 높은 발판과 마지막 20초는 2배!";
+        protected override string[] EventPool => new[] { "아이템 폭풍", "부스트 출발", "보호막 출발", "황금 러시", BrawlEvent };
 
         CoinArenaMap Arena => (CoinArenaMap)Map;
+
+        protected override void InitEntry(Entry e)
+        {
+            e.Data["combo"] = 0;
+            e.Data["combo_tick"] = 0;
+        }
+
+        protected override void OnShoved(Entry from, Entry to)
+        {
+            int n = Mathf.Min(StealMax, to.Score);
+            if (n <= 0) return;
+            to.Score -= n;
+            from.Score += n;
+            Server.NotifyPlayer(from.PeerId, $"!+{n}점! {to.Nickname}의 보물을 빼앗았다");
+            Dirty = true;
+        }
+
+        void AddCombo(Entry e)
+        {
+            int combo = Tick - e.I("combo_tick") <= ComboTicks ? e.I("combo") + 1 : 1;
+            e.Data["combo"] = combo;
+            e.Data["combo_tick"] = Tick;
+            if (combo % ComboEvery != 0) return;
+            e.Score += ComboBonus;
+            Server.NotifyPlayer(e.PeerId, $"!+{ComboBonus}점! {combo}콤보!");
+        }
 
         protected override void OnRoundStart()
         {
@@ -49,8 +78,8 @@ namespace PartyWorld.Modes
         {
             if (ev == "황금 러시")
             {
-                _starEvery = 15;
-                _nextStar = Mathf.Min(_nextStar, Tick + 15 * 60);
+                _starEvery = 10;
+                _nextStar = Mathf.Min(_nextStar, Tick + 10 * 60);
                 return;
             }
             base.ApplyEvent(ev);
@@ -138,6 +167,7 @@ namespace PartyWorld.Modes
                     int pts = value * (_bonus ? 2 : 1) * zone;
                     e.Score += pts;
                     if (value >= 3) Server.NotifyPlayer(e.PeerId, $"!+{pts}점!");
+                    AddCombo(e);
                     Dirty = true;
                     break;
                 }

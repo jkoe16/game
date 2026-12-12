@@ -44,7 +44,7 @@ namespace PartyWorld.CameraRig
         {
             _camera = GetComponent<Camera>();
             if (_camera == null) _camera = gameObject.AddComponent<Camera>();
-            _camera.fieldOfView = 68f;
+            _camera.fieldOfView = BaseFov;
             _camera.farClipPlane = 400f;
             _camera.nearClipPlane = 0.1f;
             _targetDistance = Distance;
@@ -72,6 +72,24 @@ namespace PartyWorld.CameraRig
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
             }
+        }
+
+        const float BaseFov = 68f;
+        float _shake;
+        float _lastStun;
+
+        /// <summary>화면 흔들림 (0.1 약함 ~ 0.4 셈). 금방 잦아든다.</summary>
+        public void Shake(float amount) => _shake = Mathf.Max(_shake, amount);
+
+        /// <summary>맞으면 흔들리고, 속도 UP 동안은 시야가 넓어져 빠르게 느껴진다</summary>
+        void UpdateFeel(float delta)
+        {
+            if (Target.StunTime > 0.3f && _lastStun <= 0f) Shake(0.35f);
+            _lastStun = Target.StunTime;
+            _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, Target.BoostTime > 0f ? BaseFov + 10f : BaseFov, 1f - Mathf.Exp(-6f * delta));
+            if (_shake < 0.005f) return;
+            transform.position += transform.rotation * new Vector3(Random.Range(-1f, 1f), Random.Range(-1f, 1f), 0f) * _shake;
+            _shake *= Mathf.Exp(-9f * delta);
         }
 
         void LateUpdate()
@@ -108,6 +126,7 @@ namespace PartyWorld.CameraRig
                 dist = Mathf.Max(hit.distance - ProbeMargin, 0f);
             }
             transform.SetPositionAndRotation(_follow + back * dist, rot);
+            UpdateFeel(delta);
         }
 
         /// <summary>회전. deltaPx는 Godot 방식(오른쪽 +x, 아래 +y) 화면 이동량.</summary>

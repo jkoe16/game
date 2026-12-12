@@ -12,7 +12,8 @@ namespace PartyWorld.Modes
         Vector3 GetPlayerPos(int peerId);
         void TeleportPlayer(int peerId, Vector3 pos);
         void GiveItem(int peerId, string kind, float secs);
-        void KnockPlayer(int peerId, Vector3 impulse, float stun);
+        /// <summary>넘어뜨렸으면 true (보호막이 막으면 false)</summary>
+        bool KnockPlayer(int peerId, Vector3 impulse, float stun);
         void NotifyPlayer(int peerId, string text);
         void TransferPlayer(int peerId, string route, string target);
         void TransferAll(string route, string target);
@@ -108,7 +109,7 @@ namespace PartyWorld.Modes
         protected virtual bool IsWin(Entry e, int rank) => rank == 1;
         /// <summary>모드 고유 공개 상태 (문, 코인 등)</summary>
         protected virtual Dictionary<string, object> ExtraState() => new Dictionary<string, object>();
-        protected virtual string[] EventPool => new[] { "아이템 폭풍", "부스트 출발", "보호막 출발" };
+        protected virtual string[] EventPool => new[] { "아이템 폭풍", "부스트 출발", "보호막 출발", BrawlEvent };
         protected virtual void InitEntry(Entry e) { }
         protected virtual void OnReset() { }
 
@@ -127,11 +128,60 @@ namespace PartyWorld.Modes
             { "아이템 폭풍", "아이템 상자가 3초마다 다시 생겨요" },
             { "부스트 출발", "모두 속도 UP으로 출발!" },
             { "보호막 출발", "모두 6초 보호막으로 출발!" },
-            { "황금 러시", "황금 별이 15초마다 나타나요!" },
+            { "황금 러시", "황금 별이 10초마다 나타나요!" },
+            { BrawlEvent, "밀치기가 더 세고 두 배 자주 나가요!" },
         };
 
         /// <summary>떨어졌을 때 돌아갈 곳 (Unity 좌표). null = 탈락(관전석으로)</summary>
         public virtual Vector3? OnFell(int peerId) => Map.GetSpawnPoint(0);
+
+        // ================================================================ 밀치기 (E 키 / 터치 버튼)
+
+        public const string BrawlEvent = "밀치기 대소동";
+        public const int ShoveCooldownTicks = 72;
+        const int ShoveSafeTicks = 120; // 밀린 사람은 2초 동안 또 밀리지 않는다 (계속 넘어져 있지 않게)
+        const float ShoveRange = 2.4f;
+        readonly Dictionary<int, int> _shoveReady = new Dictionary<int, int>();
+        readonly Dictionary<int, int> _shoveSafe = new Dictionary<int, int>();
+
+        /// <summary>밀치기가 되는 모드인지 (광장·협동은 안 됨)</summary>
+        public virtual bool AllowShove => true;
+
+        /// <summary>앞에 있는 사람들을 민다. 맞은 사람 번호 목록 (빈 목록 = 헛손질, null = 지금은 못 함)</summary>
+        public List<int> Shove(int peerId, float yawDeg)
+        {
+            if (!AllowShove || (Phase != "playing" && Phase != "waiting")) return null;
+            string active = Phase == "playing" ? "playing" : "waiting"; // 기다리는 동안에도 장난칠 수 있다
+            if (!Entries.TryGetValue(peerId, out Entry me) || me.Status != active) return null;
+            if (_shoveReady.TryGetValue(peerId, out int ready) && Tick < ready) return null;
+            bool brawl = Event == BrawlEvent;
+            _shoveReady[peerId] = Tick + (brawl ? ShoveCooldownTicks / 2 : ShoveCooldownTicks);
+            Vector3 from = Server.GetPlayerPos(peerId);
+            Vector3 fwd = Quaternion.Euler(0f, yawDeg, 0f) * Vector3.forward;
+            var hit = new List<int>();
+            foreach (Entry o in Entries.Values)
+            {
+                if (o == me || o.Status != active) continue;
+                if (_shoveSafe.TryGetValue(o.PeerId, out int safe) && Tick < safe) continue;
+                Vector3 d = Server.GetPlayerPos(o.PeerId) - from;
+                if (Mathf.Abs(d.y) > 1.6f) continue;
+                d.y = 0f;
+                float dist = d.magnitude;
+                if (dist > ShoveRange) continue;
+                Vector3 dir = dist > 0.05f ? d / dist : fwd;
+                if (dist > 0.8f && Vector3.Dot(dir, fwd) < 0.45f) continue;
+                Vector3 push = (dir + fwd).normalized * (brawl ? 12f : 8.5f);
+                if (!Server.KnockPlayer(o.PeerId, push + Vector3.up * 4.5f, 0.55f)) continue;
+                _shoveSafe[o.PeerId] = Tick + ShoveSafeTicks;
+                hit.Add(o.PeerId);
+                Server.NotifyPlayer(o.PeerId, $"!{me.Nickname}에게 밀렸다!");
+                if (Phase == "playing") OnShoved(me, o);
+            }
+            return hit;
+        }
+
+        /// <summary>라운드 중 from이 to를 밀쳤을 때 (모드별 덤)</summary>
+        protected virtual void OnShoved(Entry from, Entry to) { }
 
         // ================================================================ 공통 흐름
 
@@ -167,6 +217,8 @@ namespace PartyWorld.Modes
         public virtual void OnPlayerLeft(int peerId)
         {
             Entries.Remove(peerId);
+            _shoveReady.Remove(peerId);
+            _shoveSafe.Remove(peerId);
             Dirty = true;
         }
 

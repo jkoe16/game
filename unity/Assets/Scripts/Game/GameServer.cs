@@ -649,6 +649,16 @@ namespace PartyWorld.Game
                 sp.Body.Teleport(p ?? Mode.SpectatorPoint());
                 sp.Respawns++;
             }
+            else if (input.Interact && b.StunTime <= 0f && !b.Frozen) Shove(sp);
+        }
+
+        /// <summary>밀치기: 규칙(사거리·쿨다운·결과)은 모드가 정하고, 여기서는 모두에게 모습만 알린다</summary>
+        void Shove(ServerPlayer sp)
+        {
+            List<int> hit = Mode.Shove(sp.PeerId, sp.Body.FacingYaw);
+            if (hit == null) return;
+            string msg = new ControlMessage { t = "shove", peer_id = sp.PeerId, target = string.Join(",", hit) }.ToJson();
+            foreach (int id in ActiveIds()) _net.SendText(id, msg);
         }
 
         void SendSnapshot()
@@ -728,10 +738,8 @@ namespace PartyWorld.Game
         }
 
         /// <summary>모드가 넘어뜨림 (번개·충격파). 보호막이면 막힌다. 클라이언트는 스냅샷 보정으로 따라온다.</summary>
-        public void KnockPlayer(int peerId, Vector3 impulse, float stun)
-        {
-            if (_players.TryGetValue(peerId, out ServerPlayer sp)) sp.Body.Knock(impulse, stun);
-        }
+        public bool KnockPlayer(int peerId, Vector3 impulse, float stun) =>
+            _players.TryGetValue(peerId, out ServerPlayer sp) && sp.Body.Knock(impulse, stun);
 
         public void NotifyPlayer(int peerId, string text)
         {

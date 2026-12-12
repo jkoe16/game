@@ -1,11 +1,23 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace PartyWorld.UI
 {
-    /// <summary>화면 글자 스타일. 웹 빌드에서도 한글이 나오도록 NanumGothic을 쓴다.</summary>
+    /// <summary>
+    /// 화면 글자·버튼·판 모양. 웹 빌드에서도 한글이 나오도록 NanumGothic을 쓴다.
+    /// 글자 크기는 720p 기준 값 × 화면 배율이고, 작은 글자가 흐리지 않게 전체를 조금 키워 굵게 그린다.
+    /// </summary>
     public static class UiStyle
     {
+        const float TextScale = 1.1f;
+        const int Corner = 16;
+        public static readonly Color PanelColor = new Color(0.16f, 0.17f, 0.36f, 0.8f);
+
         static Font _font;
+        static Texture2D _panel, _normal, _hover, _active, _primary, _primaryHover;
+        static GUIStyle _panelStyle;
+        static readonly Dictionary<(int, Color, TextAnchor), GUIStyle> _labels = new Dictionary<(int, Color, TextAnchor), GUIStyle>();
+        static readonly Dictionary<(int, bool), GUIStyle> _buttons = new Dictionary<(int, bool), GUIStyle>();
 
         public static Font Font
         {
@@ -16,23 +28,104 @@ namespace PartyWorld.UI
             }
         }
 
+        /// <summary>메뉴 배율: 720p 기준. 세로 화면에서는 폭에 맞춘다 (글자가 판 밖으로 나가지 않게)</summary>
+        public static float MenuScale => Mathf.Max(0.5f, Mathf.Min(Screen.height / 720f, Screen.width / 640f));
+
+        /// <summary>게임 화면 배율: 휴대폰은 화면이 작으니 더 크게</summary>
+        public static float HudScale => Application.isMobilePlatform
+            ? Mathf.Max(0.5f, Mathf.Min(Screen.height / 560f, Screen.width / 760f))
+            : Mathf.Max(0.8f, Mathf.Min(Screen.height / 720f, Screen.width / 900f));
+
         public static GUIStyle Label(int size, Color color, TextAnchor anchor = TextAnchor.UpperLeft)
         {
-            var s = new GUIStyle(GUI.skin.label) { font = Font, fontSize = size, alignment = anchor, wordWrap = false };
-            s.normal.textColor = color;
+            var key = (size, color, anchor);
+            if (_labels.TryGetValue(key, out GUIStyle s)) return s;
+            if (_labels.Count > 400) _labels.Clear(); // 서서히 사라지는 글자는 색이 계속 바뀐다
+            s = new GUIStyle(GUI.skin.label) { font = Font, fontSize = Mathf.RoundToInt(size * TextScale), fontStyle = FontStyle.Bold, alignment = anchor, wordWrap = false, richText = false, padding = new RectOffset(), clipping = TextClipping.Overflow };
+            s.normal.textColor = s.hover.textColor = color;
+            _labels[key] = s;
             return s;
         }
 
-        public static GUIStyle Button(int size)
+        public static GUIStyle TextField(int size) => new GUIStyle(GUI.skin.textField) { font = Font, fontSize = size };
+
+        /// <summary>밝은 배경 위에서도 읽히게 그림자를 깐 글자</summary>
+        public static void Text(Rect r, string text, int size, Color color, TextAnchor anchor = TextAnchor.UpperLeft)
         {
-            var s = new GUIStyle(GUI.skin.button) { font = Font, fontSize = size };
+            if (Event.current.type != EventType.Repaint) return;
+            float d = Mathf.Max(1f, size * 0.07f);
+            GUIStyle shadow = Label(size, new Color(0.1f, 0.1f, 0.28f, 0.75f * color.a), anchor);
+            GUI.Label(new Rect(r.x + d, r.y + d, r.width, r.height), text, shadow);
+            GUI.Label(new Rect(r.x - d * 0.5f, r.y + d * 0.5f, r.width, r.height), text, shadow);
+            GUI.Label(r, text, Label(size, color, anchor));
+        }
+
+        public static GUIStyle Button(int size, bool primary = false)
+        {
+            if (_buttons.TryGetValue((size, primary), out GUIStyle s) && _normal != null) return s;
+            Init();
+            s = new GUIStyle
+            {
+                font = Font, fontSize = Mathf.RoundToInt(size * 1.05f), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
+                border = new RectOffset(Corner, Corner, Corner, Corner), clipping = TextClipping.Overflow,
+            };
+            s.normal.background = primary ? _primary : _normal;
+            s.hover.background = primary ? _primaryHover : _hover;
+            s.active.background = _active;
+            s.normal.textColor = s.hover.textColor = s.active.textColor = Color.white;
+            _buttons[(size, primary)] = s;
             return s;
         }
 
-        public static GUIStyle TextField(int size)
+        /// <summary>모서리가 둥근 판</summary>
+        public static void Panel(Rect r, Color color)
         {
-            var s = new GUIStyle(GUI.skin.textField) { font = Font, fontSize = size };
-            return s;
+            if (Event.current.type != EventType.Repaint) return;
+            Init();
+            Color old = GUI.color;
+            // 선형 색 공간에서는 어두운 판이 훨씬 옅게 섞이므로 불투명도를 보정한다
+            color.a = 1f - Mathf.Pow(1f - color.a, 1.8f);
+            GUI.color = color;
+            _panelStyle.Draw(r, GUIContent.none, false, false, false, false);
+            GUI.color = old;
+        }
+
+        static void Init()
+        {
+            if (_panel != null) return;
+            _panel = Rounded(Color.white, Color.white);
+            _normal = Rounded(new Color(0.45f, 0.5f, 0.9f), new Color(0.33f, 0.36f, 0.74f));
+            _hover = Rounded(new Color(0.55f, 0.6f, 0.98f), new Color(0.4f, 0.44f, 0.84f));
+            _active = Rounded(new Color(0.32f, 0.35f, 0.72f), new Color(0.32f, 0.35f, 0.72f));
+            _primary = Rounded(new Color(1f, 0.5f, 0.62f), new Color(0.86f, 0.34f, 0.5f));
+            _primaryHover = Rounded(new Color(1f, 0.6f, 0.7f), new Color(0.93f, 0.42f, 0.57f));
+            _panelStyle = new GUIStyle { border = new RectOffset(Corner, Corner, Corner, Corner) };
+            _panelStyle.normal.background = _panel;
+            _buttons.Clear();
+        }
+
+        /// <summary>둥근 사각형 그림. 아래 5픽셀은 어두운 색이라 도톰한 버튼처럼 보인다.</summary>
+        static Texture2D Rounded(Color face, Color edge)
+        {
+            const int n = 48;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float a = Inside(x, y, 0f);
+                Color c = Color.Lerp(edge, face, Inside(x, y, 5f)); // 텍스처는 아래가 0
+                c.a = a;
+                t.SetPixel(x, y, c);
+            }
+            t.Apply();
+            return t;
+
+            float Inside(int x, int y, float bottom)
+            {
+                float px = x + 0.5f, py = y + 0.5f;
+                float cx = Mathf.Clamp(px, Corner, n - Corner), cy = Mathf.Clamp(py, Corner + bottom, n - Corner);
+                return Mathf.Clamp01(Corner - 0.5f - new Vector2(px - cx, py - cy).magnitude + 0.5f);
+            }
         }
     }
 }

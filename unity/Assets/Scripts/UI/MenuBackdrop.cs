@@ -19,8 +19,8 @@ namespace PartyWorld.UI
         static void Init()
         {
             if (_gradient != null) return;
-            const int bands = 24; // Godot 판처럼 띠 24개
-            _gradient = new Texture2D(1, bands, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            const int bands = 24;
+            _gradient = new Texture2D(1, bands, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
             for (int i = 0; i < bands; i++)
                 _gradient.SetPixel(0, bands - 1 - i, Color.Lerp(Top, Bottom, i / (float)(bands - 1))); // 텍스처는 아래가 0
             _gradient.Apply();

@@ -19,9 +19,11 @@ namespace PartyWorld.Maps
         public Color SkyColor = new Color(0.45f, 0.68f, 0.98f);
 
         static Material _baseMaterial;
+        static Shader _softShader;
         static Material _transparentBase;
         static Font _font;
         readonly Dictionary<Color, Material> _materials = new Dictionary<Color, Material>();
+        readonly Dictionary<Color, Material> _groundMaterials = new Dictionary<Color, Material>();
 
         /// <summary>그래픽이 없는 환경 (전용 서버). 장식·글자를 만들지 않는다.</summary>
         /// <summary>밝기만 바꾼 색 (Color * 숫자는 투명도까지 바꿔 반투명 재질이 되므로 쓰지 않는다)</summary>
@@ -59,7 +61,7 @@ namespace PartyWorld.Maps
             var col = go.GetComponent<BoxCollider>();
             if (collide && col == null) go.AddComponent<BoxCollider>();
             if (!collide && col != null) Destroy(col);
-            if (!Headless && show) go.GetComponent<Renderer>().sharedMaterial = Mat(color);
+            if (!Headless && show) go.GetComponent<Renderer>().sharedMaterial = size.x >= 8f || size.z >= 8f ? GroundMat(color) : Mat(color);
             return go;
         }
 
@@ -75,7 +77,11 @@ namespace PartyWorld.Maps
                 mc.sharedMesh = CylinderMesh(radius, radius, height, Mathf.Min(segments, 48));
                 mc.convex = true;
             }
-            if (!Headless) AddVisualMesh(go, CylinderMesh(radius, radius, height, segments), color);
+            if (!Headless)
+            {
+                AddVisualMesh(go, CylinderMesh(radius, radius, height, segments), color);
+                if (radius >= 5f) go.GetComponent<Renderer>().sharedMaterial = GroundMat(color);
+            }
             return go;
         }
 
@@ -145,8 +151,9 @@ namespace PartyWorld.Maps
             var tm = go.AddComponent<TextMesh>();
             tm.font = _font;
             tm.text = text;
-            tm.fontSize = 64;
-            tm.characterSize = scale / 6.4f;
+            tm.fontSize = 48;
+            tm.fontStyle = FontStyle.Bold;
+            tm.characterSize = scale / 4.8f;
             tm.anchor = TextAnchor.MiddleCenter;
             tm.alignment = TextAlignment.Center;
             tm.color = color;
@@ -168,8 +175,19 @@ namespace PartyWorld.Maps
             return m;
         }
 
+        /// <summary>넓은 바닥용: 은은한 타일 무늬 (달릴 때 속도가 느껴지게)</summary>
+        Material GroundMat(Color color)
+        {
+            if (color.a < 0.999f) return Mat(color);
+            if (_groundMaterials.TryGetValue(color, out Material m)) return m;
+            m = NewLit(color);
+            if (m.HasProperty("_Pattern")) m.SetFloat("_Pattern", 1f);
+            _groundMaterials[color] = m;
+            return m;
+        }
+
         /// <summary>
-        /// URP Lit 재질을 새로 만든다. CreatePrimitive 의 기본 재질은 웹 빌드에서 셰이더가 빠져
+        /// 새 재질: 불투명은 파스텔 조명 셰이더(PartySoft), 반투명은 URP Lit. CreatePrimitive 의 기본 재질은 웹 빌드에서 셰이더가 빠져
         /// 분홍으로 보이므로, 도형 색은 항상 이것으로 입힌다.
         /// </summary>
         public static Material NewLit(Color color)
@@ -194,6 +212,8 @@ namespace PartyWorld.Maps
                 MakeTransparent(t);
                 return t;
             }
+            if (_softShader == null) _softShader = Resources.Load<Shader>("Shaders/PartySoft");
+            if (_softShader != null && _softShader.isSupported) return new Material(_softShader) { color = color };
             return new Material(_baseMaterial) { color = color };
         }
 
@@ -261,13 +281,21 @@ namespace PartyWorld.Maps
         }
     }
 
-    /// <summary>항상 카메라를 바라보는 글자·아이콘</summary>
+    /// <summary>항상 카메라를 바라보는 글자·아이콘. 글자는 벽을 뚫고 보이므로 멀면 숨긴다.</summary>
     public class Billboard : MonoBehaviour
     {
+        const float HideDistance = 42f;
+        Renderer _renderer;
+
+        void Awake() => _renderer = GetComponent<Renderer>();
+
         void LateUpdate()
         {
             Camera cam = Camera.main;
-            if (cam != null) transform.rotation = Quaternion.LookRotation(transform.position - cam.transform.position);
+            if (cam == null) return;
+            Vector3 d = transform.position - cam.transform.position;
+            transform.rotation = Quaternion.LookRotation(d);
+            if (_renderer != null) _renderer.enabled = d.sqrMagnitude < HideDistance * HideDistance;
         }
     }
 }

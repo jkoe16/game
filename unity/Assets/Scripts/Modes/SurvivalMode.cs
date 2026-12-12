@@ -13,18 +13,18 @@ namespace PartyWorld.Modes
     public class SurvivalMode : GameMode
     {
         const int Lives = 2;
-        static readonly int[] StageTimes = { 27, 55, 72 };
+        static readonly int[] StageTimes = { 11, 34, 49 };
         static readonly string[] StageText = { "섬 가장자리가 무너지기 시작해요!", "막대가 더 빨라져요! 집중!", "안쪽 타일도 무너져요! 가운데로!" };
 
         int _startedWith;
         int _stage;
         int _gustWarned = -1;
 
-        public SurvivalMode() { RoundTicks = 120 * 60; }
+        public SurvivalMode() { RoundTicks = 100 * 60; }
 
         public override string ModeId => "survival";
         public override string Title => "최후의 생존자";
-        public override string RulesText => "섬이 무너져요! 흔들리는 타일을 피하고, 돌풍엔 반대로 걸어 버텨요. 빨간 막대는 점프·파란 막대는 점프 금지! 목숨 2개";
+        public override string RulesText => "섬이 무너져요! 흔들리는 타일을 피하고, 돌풍엔 반대로 걸어 버텨요. 빨간 막대는 점프·파란 막대는 점프 금지! 가장자리에서 상대를 밀쳐요(E). 목숨 2개";
 
         SurvivalArenaMap Arena => (SurvivalArenaMap)Map;
 

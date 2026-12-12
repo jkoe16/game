@@ -50,6 +50,10 @@
       <div id="banner"></div>
     </div>
     <script>
+      // Unity 6.7의 터치 처리는 JSPI(WebAssembly.promising)를 쓰는 브라우저(최신 Chrome)에서
+      // "SuspendError: trying to suspend without WebAssembly.promising" 오류로 게임을 멈춘다.
+      // 없는 것으로 보이게 하면 Unity가 Safari 등에서 쓰는 우회 경로로 돌아간다.
+      if (window.WebAssembly) { WebAssembly.promising = undefined; WebAssembly.Suspending = undefined; }
       const canvas = document.querySelector("#unity-canvas");
       const loading = document.querySelector("#loading");
       const bar = document.querySelector("#bar");

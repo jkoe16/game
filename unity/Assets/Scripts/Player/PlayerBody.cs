@@ -124,13 +124,14 @@ namespace PartyWorld.Player
         }
 
         /// <summary>넉백: 서버·클라이언트가 같은 조건에서 호출</summary>
-        public void Knock(Vector3 impulse, float stun)
+        public bool Knock(Vector3 impulse, float stun)
         {
-            if (ShieldTime > 0f && stun > 0f) return; // 보호막: 넘어지지 않음 (점프 패드 같은 stun 0 은 그대로)
+            if (ShieldTime > 0f && stun > 0f) return false; // 보호막: 넘어지지 않음 (점프 패드 같은 stun 0 은 그대로)
             Velocity = impulse;
             StunTime = Mathf.Max(StunTime, stun);
             AirTime = MovementMath.CoyoteTime + 0.001f;
             OnFloor = false;
+            return true;
         }
 
         /// <summary>상태는 그대로 두고 위치만 옮긴다 (이동 발판에 실려 가기)</summary>

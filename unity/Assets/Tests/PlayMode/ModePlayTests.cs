@@ -59,6 +59,84 @@ namespace PartyWorld.Tests
 
         static string Phase(GameClient c) => c.ModeState != null && c.ModeState.TryGetValue("phase", out object p) ? p as string : "";
 
+        /// <summary>위치만 정해 주는 가짜 서버 (밀치기 규칙 확인용)</summary>
+        class FakeHost : IModeHost
+        {
+            public readonly Dictionary<int, Vector3> Pos = new Dictionary<int, Vector3>();
+            public readonly List<int> Knocked = new List<int>();
+            public int Shielded = -1;
+            public Vector3 GetPlayerPos(int id) => Pos[id];
+            public void TeleportPlayer(int id, Vector3 pos) => Pos[id] = pos;
+            public void GiveItem(int id, string kind, float secs) { }
+            public bool KnockPlayer(int id, Vector3 impulse, float stun)
+            {
+                if (id == Shielded) return false;
+                Knocked.Add(id);
+                return true;
+            }
+            public void NotifyPlayer(int id, string text) { }
+            public void TransferPlayer(int id, string route, string target) { }
+            public void TransferAll(string route, string target) { }
+        }
+
+        static GameMode ShoveMode(GameMode m, FakeHost host, string phase = "playing")
+        {
+            m.Setup(host, null, null);
+            m.Phase = phase;
+            m.Tick = 1000;
+            for (int i = 1; i <= 4; i++) m.Entries[i] = new Entry { PeerId = i, Nickname = "P" + i, Status = phase, Score = i == 2 ? 5 : 0 };
+            host.Pos[1] = Vector3.zero;
+            host.Pos[2] = new Vector3(0, 0, 1.5f);  // 앞
+            host.Pos[3] = new Vector3(0, 0, -1.5f); // 뒤
+            host.Pos[4] = new Vector3(0, 0, 5f);    // 멀리
+            return m;
+        }
+
+        [Test]
+        public void ShoveHitsOnlyPeopleInFrontAndStealsCoins()
+        {
+            var host = new FakeHost();
+            GameMode m = ShoveMode(new PartyCoinsMode(), host);
+            CollectionAssert.AreEqual(new[] { 2 }, m.Shove(1, 0f), "앞의 가까운 사람만");
+            Assert.AreEqual(2, m.Entries[1].Score, "2점 빼앗음");
+            Assert.AreEqual(3, m.Entries[2].Score, "2점 잃음");
+            Assert.IsNull(m.Shove(1, 0f), "쿨다운 중");
+            m.Tick += GameMode.ShoveCooldownTicks;
+            CollectionAssert.IsEmpty(m.Shove(1, 0f), "방금 밀린 사람은 2초 동안 안 밀림");
+            m.Tick += 200;
+            host.Shielded = 2;
+            CollectionAssert.IsEmpty(m.Shove(1, 0f), "보호막이 막음");
+            Assert.AreEqual(3, m.Entries[2].Score, "보호막이면 안 빼앗김");
+        }
+
+        [Test]
+        public void ShoveIsOffInLobbyCoopAndForSpectators()
+        {
+            Assert.IsNull(ShoveMode(new CoopMode(), new FakeHost()).Shove(1, 0f), "협동");
+            Assert.IsNull(ShoveMode(new LobbyMode(), new FakeHost()).Shove(1, 0f), "광장");
+            Assert.IsNull(ShoveMode(new SurvivalMode(), new FakeHost(), "countdown").Shove(1, 0f), "카운트다운");
+            GameMode m = ShoveMode(new SurvivalMode(), new FakeHost());
+            m.Entries[1].Status = "out";
+            Assert.IsNull(m.Shove(1, 0f), "탈락한 사람");
+        }
+
+        [UnityTest]
+        public IEnumerator ShoveReachesServerAndKnocksOther()
+        {
+            _server = StartMode("party", new ModeConfig { MinPlayers = 5 }); // 시작 지점 둘레에 막대가 없는 맵
+            GameClient a = AddBot(_server, "토끼", "walker");
+            GameClient b = AddBot(_server, "여우", "walker");
+            yield return WaitUntil(() => a.Welcomed && b.Welcomed && a.LocalBody != null && Phase(a) == "waiting", 5f);
+            yield return new WaitForSeconds(0.5f);
+            _server.TeleportPlayer(b.MyId, _server.GetPlayerPos(a.MyId) + new Vector3(0.6f, 0.2f, 0f));
+            a.Controller.ExternalInteract = true;
+            yield return WaitUntil(() => b.LocalBody.StunTime > 0.1f, 3f);
+            Assert.Greater(b.LocalBody.StunTime, 0.1f, "밀린 사람 화면에도 넘어짐이 반영됨");
+            yield return WaitUntil(() => b.Notices.Any(n => n.Contains("밀렸다")), 1f);
+            Assert.IsTrue(b.Notices.Any(n => n.Contains("밀렸다")), "밀린 사람에게 알림");
+            Assert.LessOrEqual(a.LocalBody.StunTime, 0f, "민 사람은 멀쩡함");
+        }
+
         [UnityTest]
         public IEnumerator ObstacleRaceRoundFlow()
         {

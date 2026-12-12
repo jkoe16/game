@@ -255,6 +255,33 @@ namespace PartyWorld.Player
             }
         }
 
+        const float ShoveSeconds = 0.32f;
+        float _shoveTime = -1f;
+
+        /// <summary>두 손을 앞으로 뻗어 민다</summary>
+        public void PlayShove() => _shoveTime = 0f;
+
+        void ApplyShove(float dt)
+        {
+            if (_shoveTime < 0f) return;
+            _shoveTime += dt;
+            if (_shoveTime >= ShoveSeconds)
+            {
+                _shoveTime = -1f;
+                return;
+            }
+            float k = Mathf.Sin(Mathf.PI * Mathf.Sqrt(_shoveTime / ShoveSeconds)); // 빠르게 뻗고 천천히 돌아온다
+            for (int i = 0; i < PartCount; i++)
+            {
+                if (i != FootL && i != FootR) _parts[i].localPosition += new Vector3(0f, 0f, 0.14f * k);
+            }
+            foreach (int hand in new[] { HandL, HandR })
+            {
+                Vector3 p = _parts[hand].localPosition;
+                _parts[hand].localPosition = Vector3.Lerp(p, new Vector3(p.x * 0.5f, p.y + 0.2f, 0.75f), k);
+            }
+        }
+
         public void PlayEmote(string name)
         {
             EnsureClips();
@@ -301,6 +328,7 @@ namespace PartyWorld.Player
                 _parts[i].localRotation = pose.Rot[i];
                 _parts[i].localScale = pose.Scl[i];
             }
+            ApplyShove(dt);
             UpdateBlink(dt);
             UpdateShadow();
         }

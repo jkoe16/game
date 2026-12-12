@@ -88,8 +88,8 @@ namespace PartyWorld.Game
                 foreach (RemotePlayer r in c.Remotes.Values) names.Add(r.Nickname);
                 string shown = string.Join(", ", names.GetRange(0, Mathf.Min(8, names.Count)));
                 string more = names.Count > 8 ? $" 외 {names.Count - 8}명" : "";
-                GUI.Label(new Rect(12 * s, y, w, 24 * s), $"함께 있는 사람 {names.Count}명: {shown}{more}", UiStyle.Label(Mathf.RoundToInt(16 * s), new Color(1, 1, 1, 0.9f)));
-                y += 22 * s;
+                UiStyle.Text(new Rect(12 * s, y, w, 26 * s), $"함께 있는 사람 {names.Count}명: {shown}{more}", Mathf.RoundToInt(17 * s), new Color(1, 1, 1, 0.95f));
+                y += 25 * s;
             }
             if (c.Offline) return y; // 오프라인: 윗줄에 FPS 가 이미 있다
             string info;
@@ -99,7 +99,7 @@ namespace PartyWorld.Game
                 string p = ping >= 0f ? $"{ping:0} ms" : "-";
                 info = $"핑 {p} · 서버 보정 {corr}회 · FPS {fps:0} · 버전 {BuildInfo.Version}/서버 {c.ServerVersion}";
             }
-            GUI.Label(new Rect(12 * s, y, w, 22 * s), info, UiStyle.Label(Mathf.RoundToInt(14 * s), new Color(1, 1, 1, 0.7f)));
+            UiStyle.Text(new Rect(12 * s, y, w, 22 * s), info, Mathf.RoundToInt(14 * s), new Color(1, 1, 1, 0.8f));
             return y + 24 * s;
         }
 
@@ -113,6 +113,8 @@ namespace PartyWorld.Game
             float sw = Screen.width, sh = Screen.height;
 
             UpdateMode(c, now);
+            UpdateScore(c, now);
+            DrawPops(s, sw, sh, now);
 
             // 가운데 큰 글자: 1.7배에서 0.35초 동안 톡 튀며 줄어든다
             if (_big != "")
@@ -140,9 +142,7 @@ namespace PartyWorld.Game
                 float a = Mathf.Clamp01((_toastUntil - now) / 0.4f);
                 float w = Mathf.Min(640 * s, sw - 40 * s);
                 var r = new Rect((sw - w) * 0.5f, 60 * s, w, 76 * s);
-                GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.8f * a);
-                GUI.DrawTexture(r, Texture2D.whiteTexture);
-                GUI.color = Color.white;
+                UiStyle.Panel(r, new Color(0.16f, 0.17f, 0.36f, 0.85f * a));
                 GUI.Label(r, _toast, UiStyle.Label(Mathf.RoundToInt(19 * s), new Color(1, 1, 1, a), TextAnchor.MiddleCenter));
             }
 
@@ -189,6 +189,52 @@ namespace PartyWorld.Game
             if (showResults && _lastPhase != "results") OnResults(c, st, now);
             if (!showResults) _banner = "";
             _lastPhase = phase;
+        }
+
+        // ---- 점수 팝업·콤보
+        struct Pop
+        {
+            public string Text;
+            public Color Color;
+            public float At;
+        }
+        readonly List<Pop> _pops = new List<Pop>();
+        Dictionary<string, object> _scoreState;
+        long _score;
+        long _combo;
+        float _comboAt = -10f;
+
+        /// <summary>보물 수집: 점수가 바뀌면 캐릭터 위로 "+3"이 떠오른다</summary>
+        void UpdateScore(GameClient c, float now)
+        {
+            Dictionary<string, object> st = c.ModeState;
+            if (st == null || ReferenceEquals(st, _scoreState)) return;
+            _scoreState = st;
+            if (MiniJson.Str(st, "mode") != "party" || MiniJson.Str(st, "phase") != "playing")
+            {
+                _score = _combo = 0;
+                return;
+            }
+            Dictionary<string, object> me = MiniJson.Obj(MiniJson.Obj(st, "players"), c.MyId.ToString());
+            long d = MiniJson.Long(me, "score") - _score, combo = MiniJson.Long(me, "combo");
+            _score += d;
+            if (d != 0) _pops.Add(new Pop { Text = d > 0 ? "+" + d : d.ToString(), Color = d < 0 ? new Color(1f, 0.45f, 0.45f) : d >= 3 ? new Color(1f, 0.6f, 0.85f) : new Color(1f, 0.9f, 0.4f), At = now });
+            if (combo != _combo) _comboAt = now;
+            _combo = combo;
+        }
+
+        void DrawPops(float s, float sw, float sh, float now)
+        {
+            _pops.RemoveAll(p => now - p.At > 0.9f);
+            foreach (Pop p in _pops)
+            {
+                float t = (now - p.At) / 0.9f;
+                int size = Mathf.RoundToInt(44 * s * Mathf.Lerp(1.5f, 1f, BackOut(Mathf.Clamp01(t * 4f))));
+                DrawShadowed(new Rect(0, sh * (0.42f - 0.1f * t), sw, 60 * s), p.Text, size, new Color(p.Color.r, p.Color.g, p.Color.b, Mathf.Clamp01((1f - t) * 3f)));
+            }
+            float left = 2.5f - (now - _comboAt);
+            if (_combo < 2 || left <= 0f) return;
+            DrawShadowed(new Rect(0, sh * 0.7f, sw, 50 * s), $"{_combo}콤보", Mathf.RoundToInt(34 * s * (1f + 0.25f * Mathf.Clamp01(1f - (now - _comboAt) * 6f))), new Color(1f, 0.72f, 0.3f, Mathf.Clamp01(left)));
         }
 
         static void PlayBigSound(string big, string phase)
@@ -283,8 +329,7 @@ namespace PartyWorld.Game
 
         static void DrawShadowed(Rect r, string text, int size, Color color)
         {
-            GUI.Label(new Rect(r.x + 3, r.y + 3, r.width, r.height), text, UiStyle.Label(size, new Color(0.15f, 0.12f, 0.3f, 0.45f * color.a), TextAnchor.MiddleCenter));
-            GUI.Label(r, text, UiStyle.Label(size, color, TextAnchor.MiddleCenter));
+            UiStyle.Text(r, text, size, color, TextAnchor.MiddleCenter);
         }
 
         static float BackOut(float t)

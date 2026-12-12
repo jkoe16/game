@@ -45,7 +45,8 @@ namespace PartyWorld.Player
 
             v._rig = CharacterRig.Build(v._model, color, hat);
 
-            if (!string.IsNullOrEmpty(nickname))
+            // 내 이름은 화면 가운데를 가리므로 띄우지 않는다
+            if (!string.IsNullOrEmpty(nickname) && body == null)
             {
                 var tag = new GameObject("NameTag");
                 tag.transform.SetParent(root.transform, false);
@@ -55,7 +56,7 @@ namespace PartyWorld.Player
             }
             var emote = new GameObject("EmoteLabel");
             emote.transform.SetParent(root.transform, false);
-            emote.transform.localPosition = new Vector3(0f, 2.65f, 0f);
+            emote.transform.localPosition = new Vector3(0f, body == null ? 2.65f : 2.2f, 0f);
             v._emoteLabel = GameMap.MakeText(emote, "", 0.4f, new Color(1f, 0.9f, 0.4f));
             emote.AddComponent<Billboard>();
             return v;
@@ -68,6 +69,28 @@ namespace PartyWorld.Player
             foreach (char ch in key ?? "") h = h * 31 + ch;
             float hue = ((h & 0x7fffffff) % 360) / 360f;
             return Color.HSVToRGB(hue, 0.55f, 0.95f);
+        }
+
+        public void PlayShove()
+        {
+            if (_rig != null) _rig.PlayShove();
+        }
+
+        bool _wasGrounded = true;
+        float _fallSpeed;
+        float _trail;
+
+        /// <summary>착지 먼지와 속도 UP 자취</summary>
+        void UpdateDust(Vector3 pos, Vector3 vel, bool grounded, float dt)
+        {
+            if (_rig == null) return;
+            if (grounded && !_wasGrounded && _fallSpeed < -5f) Game.Fx.Dust(pos, 7);
+            _fallSpeed = grounded ? 0f : Mathf.Min(_fallSpeed, vel.y);
+            _wasGrounded = grounded;
+            _trail += dt;
+            if (_trail < 0.09f || !grounded || new Vector2(vel.x, vel.z).magnitude < MovementMath.WalkSpeed * 1.2f) return;
+            _trail = 0f;
+            Game.Fx.Dust(pos, 2);
         }
 
         public void PlayEmote(int id)
@@ -98,6 +121,7 @@ namespace PartyWorld.Player
                 if (_rig != null) _rig.UpdateMotion(TargetVelocity, TargetGrounded, dt);
             }
             transform.position = pos;
+            UpdateDust(pos, Body != null ? Body.Velocity : TargetVelocity, Body != null ? Body.OnFloor : TargetGrounded, dt);
             _yaw = Mathf.LerpAngle(_yaw, targetYaw, 1f - Mathf.Exp(-TurnRate * dt));
             if (_model != null) _model.rotation = Quaternion.Euler(0f, _yaw, 0f);
             UpdateEmoteLabel(dt);

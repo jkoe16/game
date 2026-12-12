@@ -195,17 +195,20 @@ namespace PartyWorld.Maps
                 }
                 float[] c = coins[i];
                 node.localPosition = new Vector3(c[0], c[1], c[2]);
+                if (c[3] < 0.5f && node.gameObject.activeSelf && _coinValues[i] > 0)
+                    Game.Fx.Burst(node.position, CoinColor(_coinValues[i]), _coinValues[i] >= 3 ? 14 : 7);
                 node.gameObject.SetActive(c[3] > 0.5f);
                 int v = (int)c[4];
                 if (_coinValues[i] == v) continue;
                 _coinValues[i] = v;
                 // 금화 1 · 보석 3(하늘색, 크게) · 황금 별 5 · 전설 보물상자 10
                 float scale = v >= 10 ? 2.6f : v >= 5 ? 2.2f : v >= 3 ? 1.5f : 1f;
-                Color col = v >= 10 ? new Color(0.85f, 0.5f, 1.0f) : v >= 5 ? new Color(1.0f, 0.95f, 0.4f) : v >= 3 ? new Color(0.45f, 0.85f, 1.0f) : new Color(1.0f, 0.8f, 0.25f);
                 node.localScale = Vector3.one * scale;
-                node.GetComponentInChildren<MeshRenderer>().sharedMaterial = Mat(col);
+                node.GetComponentInChildren<MeshRenderer>(true).sharedMaterial = Mat(CoinColor(v));
             }
         }
+
+        static Color CoinColor(int v) => v >= 10 ? new Color(0.85f, 0.5f, 1.0f) : v >= 5 ? new Color(1.0f, 0.95f, 0.4f) : v >= 3 ? new Color(0.45f, 0.85f, 1.0f) : new Color(1.0f, 0.8f, 0.25f);
 
         void Update()
         {

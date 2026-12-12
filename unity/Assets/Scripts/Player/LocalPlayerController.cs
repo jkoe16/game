@@ -50,6 +50,9 @@ namespace PartyWorld.Player
         /// <summary>모바일 가상 조이스틱 입력 (x = 오른쪽, y = 앞). 키보드 입력과 합산.</summary>
         public Vector2 ExternalMove;
         public bool ExternalJump;
+        public bool ExternalInteract;
+        /// <summary>밀치기를 누른 틱 (모습·소리를 바로 보여 주기용. 결과는 서버가 정한다)</summary>
+        public event Action Interacted;
         /// <summary>테스트·부하 확인용 봇: "walker"면 원을 그리며 걷고 가끔 점프</summary>
         public string BotMode = "";
 
@@ -204,6 +207,8 @@ namespace PartyWorld.Player
                 _botTime += Time.fixedDeltaTime;
                 inp.SetMove(new Vector2(Mathf.Cos(_botTime * 0.7f), Mathf.Sin(_botTime * 0.7f)));
                 inp.Jump = Seq % 90 == 45;
+                inp.Interact = ExternalInteract;
+                ExternalInteract = false;
                 return inp;
             }
 
@@ -221,9 +226,11 @@ namespace PartyWorld.Player
             inp.Jump = _jumpHold > 0;
             _jumpHold = Mathf.Max(_jumpHold - 1, 0);
             if (inp.Jump && Body.Velocity.y > 2f) _jumpHold = 0; // 이미 뛰어올랐으면 남은 유지 입력은 버린다
-            inp.Interact = _interactPressed;
+            inp.Interact = _interactPressed || ExternalInteract;
+            if (inp.Interact) Interacted?.Invoke();
             _jumpPressed = false;
             _interactPressed = false;
+            ExternalInteract = false;
             ExternalJump = false;
             return inp;
         }

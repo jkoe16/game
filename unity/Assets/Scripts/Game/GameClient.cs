@@ -314,6 +314,9 @@ namespace PartyWorld.Game
                         rp.Visual.PlayEmote(m.emote);
                     }
                     break;
+                case "shove":
+                    OnShove(m.peer_id, m.target);
+                    break;
                 case "transfer":
                     OnTransfer(m.route, m.target);
                     break;
@@ -485,6 +488,52 @@ namespace PartyWorld.Game
             if (kb.digit4Key.wasPressedThisFrame) RequestEmote(3);
         }
 
+        // ------------------------------------------------------------------ 밀치기
+
+        float _nextShove;
+
+        /// <summary>지금 밀치기를 쓸 수 있는 놀이인지 (광장·협동·관전 중에는 안 됨)</summary>
+        public bool CanShove
+        {
+            get
+            {
+                string mode = ModeState != null ? Auth.MiniJson.Str(ModeState, "mode") : "";
+                if (mode == "" || mode == "lobby" || mode == "coop") return false;
+                string phase = Auth.MiniJson.Str(ModeState, "phase");
+                Dictionary<string, object> me = Auth.MiniJson.Obj(Auth.MiniJson.Obj(ModeState, "players"), MyId.ToString());
+                return (phase == "playing" || phase == "waiting") && Auth.MiniJson.Str(me, "status") == phase;
+            }
+        }
+
+        /// <summary>다시 밀칠 수 있을 때까지 남은 비율 (0 = 준비됨)</summary>
+        public float ShoveWait => Mathf.Clamp01((_nextShove - Time.time) / ShoveCooldown);
+
+        float ShoveCooldown => ModeState != null && Auth.MiniJson.Str(Auth.MiniJson.Obj(ModeState, "extra"), "event") == GameMode.BrawlEvent
+            ? GameMode.ShoveCooldownTicks / 120f : GameMode.ShoveCooldownTicks / 60f;
+
+        void OnInteract()
+        {
+            if (!CanShove || Time.time < _nextShove || LocalBody.StunTime > 0f) return;
+            _nextShove = Time.time + ShoveCooldown;
+            if (_localVisual != null) _localVisual.PlayShove();
+            Sound.GameAudio.Play(Sound.Sfx.Shove);
+        }
+
+        void OnShove(int from, string targets)
+        {
+            if (from != MyId && _remotes.TryGetValue(from, out RemotePlayer r) && r.Visual != null) r.Visual.PlayShove();
+            foreach (string part in (targets ?? "").Split(','))
+            {
+                if (!int.TryParse(part, out int id)) continue;
+                PlayerVisual v = id == MyId ? _localVisual : _remotes.TryGetValue(id, out RemotePlayer o) ? o.Visual : null;
+                if (v == null) continue;
+                Fx.Burst(v.transform.position + Vector3.up, new Color(1f, 0.85f, 0.3f), 14, 6f, 0.2f);
+                if (from != MyId) continue;
+                if (_camera != null) _camera.Shake(0.14f);
+                Sound.GameAudio.Play(Sound.Sfx.Hit, 0.8f);
+            }
+        }
+
         public void RequestEmote(int i)
         {
             if (LocalBody == null || i < 0 || i >= NetConfig.Emotes.Length) return;
@@ -525,11 +574,6 @@ namespace PartyWorld.Game
             _map = ModeRegistry.CreateMap(mapId, _root);
             if (BotMode == "" && !GameMap.Headless)
             {
-                RenderSettings.fog = true;
-                RenderSettings.fogColor = Color.Lerp(_map.SkyColor, Color.white, 0.35f);
-                RenderSettings.fogMode = FogMode.Linear;
-                RenderSettings.fogStartDistance = 60f;
-                RenderSettings.fogEndDistance = 160f;
                 if (FindAnyObjectByType<Light>() == null)
                 {
                     var sun = new GameObject("Sun").AddComponent<Light>();
@@ -581,7 +625,9 @@ namespace PartyWorld.Game
             var cam3 = camGo.GetComponent<Camera>();
             cam3.clearFlags = CameraClearFlags.SolidColor;
             cam3.backgroundColor = _map.SkyColor;
+            GraphicsTuning.ApplyWorld(_map, cam3, FindAnyObjectByType<Light>());
             Controller.Camera = _camera;
+            Controller.Interacted += OnInteract;
 
             _touch = new GameObject("TouchControls").AddComponent<TouchControls>();
             _touch.transform.SetParent(_root, false);

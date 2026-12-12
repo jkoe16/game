@@ -91,10 +91,8 @@ namespace PartyWorld.Game
             }
         }
 
-        public void KnockPlayer(int peerId, Vector3 impulse, float stun)
-        {
-            if (peerId == _peerId && _client.LocalBody != null) _client.LocalBody.Knock(impulse, stun);
-        }
+        public bool KnockPlayer(int peerId, Vector3 impulse, float stun) =>
+            peerId == _peerId && _client.LocalBody != null && _client.LocalBody.Knock(impulse, stun);
 
         public void NotifyPlayer(int peerId, string text)
         {

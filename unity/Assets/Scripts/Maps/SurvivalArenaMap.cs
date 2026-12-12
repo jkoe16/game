@@ -18,7 +18,7 @@ namespace PartyWorld.Maps
         static readonly Color TileA = new Color(1.0f, 0.78f, 0.88f);
         static readonly Color TileB = new Color(0.86f, 0.78f, 1.0f);
 
-        const float GustFirst = 40f, GustEvery = 18f, GustLen = 3f, GustSpeed = 2.6f;
+        const float GustFirst = 22f, GustEvery = 13f, GustLen = 3f, GustSpeed = 2.6f;
 
         /// <summary>무너짐이 시작된 라운드 시작 틱 (0 = 무너지지 않음). 모드가 정하고 상태로 공유</summary>
         public int CrumbleStart;
@@ -45,8 +45,8 @@ namespace PartyWorld.Maps
             KillHeight = -12f;
             SkyColor = new Color(0.55f, 0.45f, 0.9f);
             AddCylinder(new Vector3(0, -1, 0), CoreRadius, 2f, new Color(1.0f, 0.86f, 0.92f), true, 48);
-            BuildRing(CoreRadius, 8f, 12, 75f, 4f, true);
-            BuildRing(8f, ArenaRadius, 16, 30f, 2.6f, false);
+            BuildRing(CoreRadius, 8f, 12, 52f, 3.5f, true);
+            BuildRing(8f, ArenaRadius, 16, 14f, 2.3f, false);
             AddCylinder(new Vector3(0, 1.5f, 0), 0.9f, 3f, new Color(0.95f, 0.85f, 0.3f)); // 가운데 기둥
             AddSweeper(Vector3.zero, ArenaRadius + 0.5f, 0.5f, 55f, 0f, 5f, 2, 0.45f, new Color(1.0f, 0.4f, 0.4f));
             AddSweeper(Vector3.zero, ArenaRadius + 0.5f, 2.4f, -35f, 90f, -3f, 1, 0.45f, new Color(0.4f, 0.6f, 1.0f));

@@ -12,8 +12,8 @@ namespace PartyWorld.Maps
     {
         static readonly Color Track = new Color(0.45f, 0.47f, 0.55f);
         static readonly Color Bridge = new Color(0.95f, 0.75f, 0.45f);
-        public const float Stage2Sec = 30f;
-        public const float Stage3Sec = 60f;
+        public const float Stage2Sec = 20f;
+        public const float Stage3Sec = 42f;
 
         static readonly (Vector3 c, Vector3 s)[] Pieces =
         {

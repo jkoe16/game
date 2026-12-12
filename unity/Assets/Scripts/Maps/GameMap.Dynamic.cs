@@ -483,6 +483,7 @@ namespace PartyWorld.Maps
                 }
                 float[] it = items[i];
                 n.position = new Vector3(it[0], it[1], it[2]);
+                if (it[3] < 0.5f && n.gameObject.activeSelf) Game.Fx.Burst(n.position, new Color(1f, 0.75f, 0.9f), 12);
                 n.gameObject.SetActive(it[3] > 0.5f);
                 n.GetChild(0).GetComponent<Renderer>().sharedMaterial = Mat(ItemColors[((int)it[4] % ItemColors.Length + ItemColors.Length) % ItemColors.Length]);
             }

@@ -118,7 +118,7 @@ namespace PartyWorld.Sound
         {
             if (string.IsNullOrEmpty(text) || text[0] != '!') return null;
             if (text.StartsWith("!완주")) return null; // 화면의 "완주!" 표시가 소리를 낸다
-            if (text.Contains("맞았다") || text.EndsWith("의 충격파!")) return Sfx.Hit;
+            if (text.Contains("맞았다") || text.EndsWith("밀렸다!") || text.EndsWith("의 충격파!")) return Sfx.Hit;
             if (text.StartsWith("!+")) return Sfx.Coin;
             if (text.StartsWith("!체크포인트") || text.Contains("바퀴") || text.Contains("문 열림")) return Sfx.Checkpoint;
             return Sfx.Notice;

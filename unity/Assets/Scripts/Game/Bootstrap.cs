@@ -62,6 +62,7 @@ namespace PartyWorld.Game
             // 브라우저가 Esc로 마우스를 풀면 게임도 풀린 것으로 본다 (기본값이면 다음 클릭이 버튼 대신 다시 잠그기가 된다)
             WebGLInput.stickyCursorLock = false;
 #endif
+            GraphicsTuning.Init();
             if (!Application.isBatchMode) _audio = gameObject.AddComponent<GameAudio>();
             _url = ArgValue("--connect") ?? DefaultUrl();
             _ = _wake.Ensure(_url); // 로그인하는 동안 잠든 서버를 미리 깨운다
@@ -482,6 +483,7 @@ namespace PartyWorld.Game
             if (_fpsTimer >= 0.5f)
             {
                 _fps = _fpsFrames / _fpsTimer;
+                if (_client != null && _client.LocalBody != null) GraphicsTuning.Watch(_fps, _fpsTimer);
                 _fpsFrames = 0;
                 _fpsTimer = 0f;
             }
@@ -493,24 +495,22 @@ namespace PartyWorld.Game
         void OnGUI()
         {
             if (_server != null) return;
-            float s = Mathf.Max(1f, UnityEngine.Screen.height / 720f);
+            float s = UiStyle.MenuScale;
             if (_client != null || _sandbox != null)
             {
-                DrawInGame(s);
+                DrawInGame(UiStyle.HudScale);
                 return;
             }
             PartyWorld.UI.MenuBackdrop.Draw(s);
             float w = Mathf.Min(600 * s, UnityEngine.Screen.width - 40 * s);
             float x = (UnityEngine.Screen.width - w) * 0.5f;
             float y = UnityEngine.Screen.height * 0.08f;
-            GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.65f);
-            GUI.DrawTexture(new Rect(x - 20 * s, y - 20 * s, w + 40 * s, UnityEngine.Screen.height * 0.84f + 40 * s), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            GUI.Label(new Rect(x, y, w, 56 * s), "3D PARTY WORLD", UiStyle.Label(Mathf.RoundToInt(32 * s), Color.white, TextAnchor.MiddleCenter));
+            UiStyle.Panel(new Rect(x - 24 * s, y - 20 * s, w + 48 * s, UnityEngine.Screen.height * 0.84f + 40 * s), UiStyle.PanelColor);
+            UiStyle.Text(new Rect(x, y - 4 * s, w, 56 * s), "3D PARTY WORLD", Mathf.RoundToInt(38 * s), new Color(1f, 0.86f, 0.45f), TextAnchor.MiddleCenter);
             y += 50 * s;
             GUI.Label(new Rect(x, y, w, 24 * s), "친구들과 함께하는 하늘 위 파티 게임", UiStyle.Label(Mathf.RoundToInt(17 * s), new Color(1f, 0.85f, 0.92f), TextAnchor.MiddleCenter));
             // 업데이트가 실제로 반영됐는지 확인하는 빌드 버전 (패널 오른쪽 아래)
-            GUI.Label(new Rect(x, y - 70 * s + UnityEngine.Screen.height * 0.84f + 36 * s, w + 14 * s, 20 * s), "버전 " + BuildInfo.Version,
+            GUI.Label(new Rect(x, y - 70 * s + UnityEngine.Screen.height * 0.84f + 18 * s, w + 14 * s, 20 * s), "버전 " + BuildInfo.Version,
                 UiStyle.Label(Mathf.RoundToInt(13 * s), new Color(1, 1, 1, 0.55f), TextAnchor.LowerRight));
             // 서버 상태는 패널 맨 아래 안쪽 (켜지는 동안 고장으로 보이지 않게)
             GUI.Label(new Rect(x, y - 50 * s + UnityEngine.Screen.height * 0.84f - 18 * s, w, 30 * s), _wake.Label(),
@@ -532,8 +532,7 @@ namespace PartyWorld.Game
             if (_message != "")
             {
                 Color c = _messageIsError ? new Color(1f, 0.7f, 0.6f) : new Color(0.85f, 0.95f, 1f);
-                var style = UiStyle.Label(Mathf.RoundToInt(18 * s), c, TextAnchor.UpperCenter);
-                style.wordWrap = true;
+                var style = new GUIStyle(UiStyle.Label(Mathf.RoundToInt(18 * s), c, TextAnchor.UpperCenter)) { wordWrap = true };
                 GUI.Label(new Rect(x, y + 6 * s, w, 70 * s), _message, style);
             }
         }
@@ -548,9 +547,9 @@ namespace PartyWorld.Game
             return y + 50 * s;
         }
 
-        static bool Button(Rect r, string text, float s, int size = 22)
+        static bool Button(Rect r, string text, float s, int size = 22, bool primary = false)
         {
-            bool pressed = GUI.Button(r, text, UiStyle.Button(Mathf.RoundToInt(size * s)));
+            bool pressed = GUI.Button(r, text, UiStyle.Button(Mathf.RoundToInt(size * s), primary));
             if (pressed) GameAudio.Play(Sfx.Click);
             return pressed;
         }
@@ -601,7 +600,7 @@ namespace PartyWorld.Game
                 });
             }
             y += 56 * s;
-            if (Button(new Rect(x, y, w, 52 * s), "게스트로 시작", s)) _ = Login(Auth.SignInAnonymous);
+            if (Button(new Rect(x, y, w, 52 * s), "게스트로 시작", s, 22, true)) _ = Login(Auth.SignInAnonymous);
             y += 60 * s;
             if (WebGoogleAuth.IsSupported)
             {
@@ -635,7 +634,7 @@ namespace PartyWorld.Game
                 _screen = Screen.Menu;
             }
             Rect save = Data.HasProfile ? new Rect(x + half + 10 * s, y, half, 50 * s) : new Rect(x, y, w, 50 * s);
-            if (Button(save, "저장", s)) _ = SaveProfile();
+            if (Button(save, "저장", s, 22, true)) _ = SaveProfile();
             return y + 58 * s;
         }
 
@@ -664,7 +663,7 @@ namespace PartyWorld.Game
                 GUI.Label(new Rect(x, y, w, 28 * s), $"{_nickname}  ·  {Auth.DisplayAccount}", info);
                 y += 28 * s;
                 GUI.Label(new Rect(x, y, w, 28 * s),
-                    $"Lv {Progression.LevelForXp(xp)}  (경험치 {xp} · {MiniJson.Long(Data.Stats, "matches")}판 · {MiniJson.Long(Data.Stats, "wins")}승)  ·  접속 {Data.Sessions}번  ·  광장에서 {Data.PlaySeconds / 60}분", info);
+                    $"Lv {Progression.LevelForXp(xp)}  (경험치 {xp} · {MiniJson.Long(Data.Stats, "matches")}판 · {MiniJson.Long(Data.Stats, "wins")}승)", info);
                 y += 36 * s;
             }
             else
@@ -672,7 +671,7 @@ namespace PartyWorld.Game
                 y = Field("닉네임", ref _nickname, x, y, w, s);
             }
             y = Field("서버 주소", ref _url, x, y, w, s, TextInput.Kind.Url);
-            if (Button(new Rect(x, y, w, 56 * s), "빠른 매칭 (공개 광장)", s, 24)) JoinOnline("quick");
+            if (Button(new Rect(x, y, w, 56 * s), "빠른 매칭 (공개 광장)", s, 26, true)) JoinOnline("quick");
             y += 64 * s;
             float half = (w - 10 * s) * 0.5f;
             // 친구 방: 코드를 만들어 친구에게 알려 주거나, 받은 코드로 입장 (클라우드 서버에서)
@@ -772,7 +771,7 @@ namespace PartyWorld.Game
             string info = _client != null
                 ? $"{RoomLabel()}{_client.Status}   인원 {(_client.Welcomed ? _client.Remotes.Count + 1 : 0)}   FPS {_fps:0}"
                 : $"이동 시험장   FPS {_fps:0}";
-            GUI.Label(new Rect(12 * s, 8 * s, UnityEngine.Screen.width - 240 * s, 34 * s), info, UiStyle.Label(Mathf.RoundToInt(20 * s), Color.white));
+            UiStyle.Text(new Rect(12 * s, 8 * s, UnityEngine.Screen.width - 240 * s, 34 * s), info, Mathf.RoundToInt(20 * s), Color.white);
             if (Button(new Rect(UnityEngine.Screen.width - 120 * s, 8 * s, 108 * s, 40 * s), "메뉴", s, 20))
             {
                 _soundOpen = false;
@@ -796,17 +795,15 @@ namespace PartyWorld.Game
             }
             if (_client != null && _client.Welcomed && !TouchControls.IsTouchActive)
             {
-                GUI.Label(new Rect(12 * s, UnityEngine.Screen.height - 36 * s, UnityEngine.Screen.width, 30 * s),
-                    "WASD 이동 · Space 점프 · Shift 걷기 · 마우스 클릭 후 시점 회전 · 휠 줌 · 1~4 감정표현 · Esc 마우스 풀기",
-                    UiStyle.Label(Mathf.RoundToInt(16 * s), new Color(1, 1, 1, 0.8f)));
+                UiStyle.Text(new Rect(12 * s, UnityEngine.Screen.height - 38 * s, UnityEngine.Screen.width, 30 * s),
+                    $"WASD 이동 · Space 점프{(_client.CanShove ? " · E 밀치기" : "")} · 1~4 감정표현 · 클릭: 시점 회전 · Esc: 마우스 풀기",
+                    Mathf.RoundToInt(17 * s), new Color(1, 1, 1, 0.92f));
             }
             if (_client != null) _hud.DrawOverlays(s, _client);
             if (_soundOpen)
             {
                 float w = Mathf.Min(460 * s, UnityEngine.Screen.width - 60 * s), x = (UnityEngine.Screen.width - w) * 0.5f, top = UnityEngine.Screen.height * 0.5f - 120 * s;
-                GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.85f);
-                GUI.DrawTexture(new Rect(x - 20 * s, top - 18 * s, w + 40 * s, 254 * s), Texture2D.whiteTexture);
-                GUI.color = Color.white;
+                UiStyle.Panel(new Rect(x - 20 * s, top - 18 * s, w + 40 * s, 254 * s), UiStyle.PanelColor);
                 DrawSound(x, top, w, s);
             }
             // 버튼이 쓰지 않은 클릭만 여기까지 온다 → 시점 회전용으로 마우스를 잠근다
@@ -823,7 +820,7 @@ namespace PartyWorld.Game
             float sw = UnityEngine.Screen.width, sh = UnityEngine.Screen.height;
             if (_client.Announce != "" && Time.realtimeSinceStartup < _client.AnnounceUntil)
             {
-                GUI.Label(new Rect(0, sh * 0.2f, sw, 60 * s), _client.Announce, UiStyle.Label(Mathf.RoundToInt(34 * s), new Color(1f, 0.92f, 0.45f), TextAnchor.MiddleCenter));
+                UiStyle.Text(new Rect(0, sh * 0.2f, sw, 60 * s), _client.Announce, Mathf.RoundToInt(34 * s), new Color(1f, 0.92f, 0.45f), TextAnchor.MiddleCenter);
             }
             Dictionary<string, object> st = _client.ModeState;
             if (st == null || MiniJson.Str(st, "mode") == "lobby") return;
@@ -840,34 +837,37 @@ namespace PartyWorld.Game
                 case "results": line = $"결과 발표 ({left}초 뒤 이동)"; break;
                 default: line = phase; break;
             }
-            GUI.Label(new Rect(12 * s, y, sw * 0.6f, 32 * s), MiniJson.Str(st, "title") + "  ·  " + line, UiStyle.Label(Mathf.RoundToInt(22 * s), new Color(1f, 0.9f, 0.55f)));
-            y += 32 * s;
+            UiStyle.Text(new Rect(12 * s, y, sw * 0.6f, 36 * s), MiniJson.Str(st, "title") + "  ·  " + line, Mathf.RoundToInt(26 * s), new Color(1f, 0.9f, 0.45f));
+            y += 38 * s;
             string ev = MiniJson.Str(MiniJson.Obj(st, "extra"), "event");
             if (ev != "")
             {
-                GUI.Label(new Rect(12 * s, y, sw * 0.6f, 26 * s), "이벤트: " + ev, UiStyle.Label(Mathf.RoundToInt(17 * s), new Color(0.75f, 0.9f, 1f)));
-                y += 26 * s;
+                UiStyle.Text(new Rect(12 * s, y, sw * 0.6f, 28 * s), "이벤트: " + ev, Mathf.RoundToInt(19 * s), new Color(0.8f, 0.94f, 1f));
+                y += 28 * s;
             }
-            if (phase == "waiting")
-            {
-                GUI.Label(new Rect(12 * s, y, sw * 0.6f, 52 * s), MiniJson.Str(st, "rules"), UiStyle.Label(Mathf.RoundToInt(16 * s), new Color(1, 1, 1, 0.85f)));
-            }
+            if (phase == "waiting" || phase == "countdown") DrawRules(MiniJson.Str(st, "rules"), s, sw, sh);
             if (phase == "playing" && MiniJson.Str(st, "mode") == "coop") DrawCoopProgress(MiniJson.Obj(st, "extra"), s, sw);
             if (st.TryGetValue("board", out object bo) && bo is List<object> board)
             {
-                float by = 56 * s + (y - 40 * s);
-                foreach (object b in board)
+                float by = 60 * s, bw = 300 * s, row = 28 * s;
+                int mine = MyBoardLine(board);
+                if (phase == "playing" && mine >= 0 && board.Count > 1 && MiniJson.Str(st, "mode") != "coop")
                 {
-                    GUI.Label(new Rect(sw - 300 * s, by, 290 * s, 26 * s), b as string ?? "", UiStyle.Label(Mathf.RoundToInt(17 * s), Color.white));
-                    by += 24 * s;
+                    UiStyle.Text(new Rect(sw - bw - 12 * s, by, bw - 8 * s, 56 * s), $"{mine + 1}위", Mathf.RoundToInt(46 * s), GameHud.MedalColor(mine + 1), TextAnchor.MiddleRight);
+                    by += 62 * s;
+                }
+                if (board.Count > 0) UiStyle.Panel(new Rect(sw - bw - 12 * s, by, bw, Mathf.Min(board.Count, 8) * row + 14 * s), new Color(0.16f, 0.17f, 0.36f, 0.55f));
+                by += 7 * s;
+                for (int i = 0; i < board.Count && i < 8; i++)
+                {
+                    GUI.Label(new Rect(sw - bw, by, bw - 20 * s, row), board[i] as string ?? "", UiStyle.Label(Mathf.RoundToInt(18 * s), i == mine ? new Color(1f, 0.86f, 0.45f) : Color.white, TextAnchor.MiddleLeft));
+                    by += row;
                 }
             }
             if (phase == "results" && st.TryGetValue("results", out object ro) && ro is List<object> results)
             {
                 float w = Mathf.Min(520 * s, sw - 40 * s), x = (sw - w) * 0.5f, ry = sh * 0.3f;
-                GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.75f);
-                GUI.DrawTexture(new Rect(x - 16 * s, ry - 12 * s, w + 32 * s, (results.Count + 1) * 34 * s + 24 * s), Texture2D.whiteTexture);
-                GUI.color = Color.white;
+                UiStyle.Panel(new Rect(x - 16 * s, ry - 12 * s, w + 32 * s, (results.Count + 1) * 34 * s + 24 * s), UiStyle.PanelColor);
                 GUI.Label(new Rect(x, ry, w, 34 * s), "순위", UiStyle.Label(Mathf.RoundToInt(26 * s), new Color(1f, 0.6f, 0.75f), TextAnchor.MiddleCenter));
                 foreach (object o in results)
                 {
@@ -878,11 +878,32 @@ namespace PartyWorld.Game
                     int rank = (int)MiniJson.Long(r, "rank");
                     // Godot 처럼 1~3위는 메달 색, 나는 분홍
                     string text = $"<color=#{ColorUtility.ToHtmlStringRGB(GameHud.MedalColor(rank))}>{rank}위</color>   {MiniJson.Str(r, "nickname")}{(me ? " (나)" : "")}   {MiniJson.Str(r, "score")} · +{MiniJson.Long(r, "xp")}XP{(win ? "  ★" : "")}";
-                    GUIStyle rs = UiStyle.Label(Mathf.RoundToInt(20 * s), me ? new Color(1f, 0.65f, 0.8f) : Color.white, TextAnchor.MiddleCenter);
-                    rs.richText = true;
+                    var rs = new GUIStyle(UiStyle.Label(Mathf.RoundToInt(20 * s), me ? new Color(1f, 0.65f, 0.8f) : Color.white, TextAnchor.MiddleCenter)) { richText = true };
                     GUI.Label(new Rect(x, ry, w, 32 * s), text, rs);
                 }
             }
+        }
+
+        /// <summary>시작 전에 화면 가운데 아래에 놀이 방법을 크게 보여 준다 (문장마다 한 줄)</summary>
+        static void DrawRules(string rules, float s, float sw, float sh)
+        {
+            if (rules == "") return;
+            string[] lines = System.Text.RegularExpressions.Regex.Split(rules, @"(?<=[.!?])\s+");
+            float w = Mathf.Min(760 * s, sw - 40 * s), x = (sw - w) * 0.5f, h = lines.Length * 30 * s, y = sh * 0.6f;
+            UiStyle.Panel(new Rect(x - 16 * s, y - 12 * s, w + 32 * s, h + 24 * s), new Color(0.16f, 0.17f, 0.36f, 0.72f));
+            foreach (string line in lines)
+            {
+                GUI.Label(new Rect(x, y, w, 30 * s), line, UiStyle.Label(Mathf.RoundToInt(19 * s), Color.white, TextAnchor.MiddleCenter));
+                y += 30 * s;
+            }
+        }
+
+        /// <summary>순위표에서 내 줄 (없으면 -1). 줄 모양은 "1. 닉네임  점수"</summary>
+        int MyBoardLine(List<object> board)
+        {
+            for (int i = 0; i < board.Count; i++)
+                if (board[i] is string t && t.StartsWith($"{i + 1}. {_client.Nickname}  ")) return i;
+            return -1;
         }
 
         /// <summary>협동: 빛나는 발판을 몇 개 밟았고 얼마나 버텼는지 (화면 위 가운데)</summary>
@@ -898,8 +919,9 @@ namespace PartyWorld.Game
             long need = MiniJson.Long(extra, "required");
             float w = Mathf.Min(320 * s, sw - 40 * s), x = (sw - w) * 0.5f, y = 112 * s;
             string round = steps > 1 ? $"   ({MiniJson.Long(extra, "step") + 1}/{steps})" : "";
+            UiStyle.Panel(new Rect(x - 14 * s, y - 6 * s, w + 28 * s, 64 * s), new Color(0.16f, 0.17f, 0.36f, 0.7f));
             GUI.Label(new Rect(x, y, w, 28 * s), $"빛나는 발판 {on}/{need}{round}", UiStyle.Label(Mathf.RoundToInt(20 * s), Color.white, TextAnchor.MiddleCenter));
-            GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.6f);
+            GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.8f);
             GUI.DrawTexture(new Rect(x, y + 30 * s, w, 16 * s), Texture2D.whiteTexture);
             GUI.color = on >= need ? new Color(0.45f, 0.95f, 0.5f) : new Color(1f, 0.6f, 0.3f);
             GUI.DrawTexture(new Rect(x + 2 * s, y + 32 * s, (w - 4 * s) * Mathf.Clamp01(MiniJson.Long(extra, "hold") / 100f), 12 * s), Texture2D.whiteTexture);

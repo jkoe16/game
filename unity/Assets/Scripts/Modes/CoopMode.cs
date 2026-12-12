@@ -31,6 +31,7 @@ namespace PartyWorld.Modes
 
         public override string ModeId => "coop";
         public override string Title => "협동 미션";
+        public override bool AllowShove => false;
         public override string RulesText => $"빛나는 발판 {Required}개를 동시에 밟고 버텨요! 2·3번 방은 빛나는 발판이 바뀌어요. 막대는 점프로 넘기. 빨리 깰수록 보너스";
         protected override string[] EventPool => new[] { "부스트 출발", "보호막 출발" };
 

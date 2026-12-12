@@ -11,7 +11,7 @@
 FROM node:22-bookworm-slim
 
 # 기본값은 시험판 Release. Render 환경변수 SERVER_TARBALL_URL 이 있으면 그것을 쓴다
-ARG SERVER_TARBALL_URL=https://github.com/jkoe16/game/releases/download/unity-server-c54ae3e/party-server-linux.tar.gz
+ARG SERVER_TARBALL_URL=https://github.com/jkoe16/game/releases/download/unity-server-026140e/party-server-linux.tar.gz
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
  && url="$(printf '%s' "$SERVER_TARBALL_URL" | tr -d ' "\r\n')" \
  && echo "서버 묶음 내려받기: $url" \

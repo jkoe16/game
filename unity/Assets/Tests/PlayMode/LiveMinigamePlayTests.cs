@@ -43,7 +43,7 @@ namespace PartyWorld.Tests
         }
 
         [UnityTest]
-        public IEnumerator TwoPlayersStartMinigamesOnLiveServer([Values("obstacle_race", "survival")] string mode)
+        public IEnumerator TwoPlayersStartMinigamesOnLiveServer([Values("obstacle_race", "survival", "racing", "coop", "party")] string mode)
         {
             if (!FirebaseConfig.Default.IsReady) Assert.Ignore("Firebase 설정 없음");
             var authA = new FirebaseAuth(FirebaseConfig.Default) { PersistSession = false };

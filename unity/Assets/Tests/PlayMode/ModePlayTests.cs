@@ -280,14 +280,74 @@ namespace PartyWorld.Tests
         }
 
         [Test]
-        public void ShoveIsOffInLobbyCoopAndForSpectators()
+        public void ShoveIsOffInLobbyAndForSpectators()
         {
-            Assert.IsNull(ShoveMode(new CoopMode(), new FakeHost()).Shove(1, 0f), "협동");
             Assert.IsNull(ShoveMode(new LobbyMode(), new FakeHost()).Shove(1, 0f), "광장");
             Assert.IsNull(ShoveMode(new SurvivalMode(), new FakeHost(), "countdown").Shove(1, 0f), "카운트다운");
             GameMode m = ShoveMode(new SurvivalMode(), new FakeHost());
             m.Entries[1].Status = "out";
             Assert.IsNull(m.Shove(1, 0f), "탈락한 사람");
+        }
+
+        /// <summary>1번 방에 네 명. 젤리는 시험이 직접 놓는다</summary>
+        static CoopMode Coop(FakeHost host)
+        {
+            var m = (CoopMode)ShoveMode(new CoopMode(), host, "playing", MakeMap("coop_rooms"));
+            m.PhaseEndTick = 100000;
+            m.RoundStartTick = 1000;
+            foreach (Entry e in m.Entries.Values) e.Data["jelly"] = 0;
+            for (int i = 1; i <= 4; i++) host.Pos[i] = new Vector3(-6f + i * 0.5f, 0f, 6f);
+            return m;
+        }
+
+        [Test]
+        public void ShoveInCoopFlingsJelliesButNotFriends()
+        {
+            var host = new FakeHost();
+            CoopMode m = Coop(host);
+            host.Pos[1] = new Vector3(0, 0, 4f);
+            host.Pos[2] = new Vector3(0.6f, 0, 2.6f);
+            CoopMode.Jelly near = m.AddJelly(new Vector3(0, 0, 2.2f), false, 1);
+            CoopMode.Jelly behind = m.AddJelly(new Vector3(0, 0, -1f), false, 1);
+            m.Shove(1, 180f);
+            CollectionAssert.IsEmpty(host.Knocked, "친구는 안 밀린다");
+            Assert.AreEqual(1, near.FlungBy, "앞의 젤리가 날아간다");
+            Assert.AreEqual(0, behind.FlungBy);
+            for (int t = 1001; t <= 1080 && m.Jellies.Contains(near); t++) m.ServerTick(t);
+            CollectionAssert.DoesNotContain(m.Jellies, near, "날아간 젤리는 터진다");
+            Assert.AreEqual(2, m.Entries[1].I("jelly"), "뒤의 젤리까지 함께 날린다");
+        }
+
+        [Test]
+        public void JellyPushesWhoItTouchesUnlessTheyJump()
+        {
+            var host = new FakeHost();
+            CoopMode m = Coop(host);
+            m.AddJelly(new Vector3(3f, 0, 0), false, 1);
+            host.Pos[1] = new Vector3(3.2f, 1.3f, 0);
+            host.Pos[2] = new Vector3(3.2f, 0, 0);
+            m.ServerTick(1001);
+            CollectionAssert.IsEmpty(host.Knocked, "솟아나는 동안은 괜찮다");
+            m.ServerTick(1046);
+            CollectionAssert.AreEqual(new[] { 2 }, host.Knocked, "닿은 사람만 밀려난다");
+        }
+
+        [Test]
+        public void KingJellyNeedsThreeShovesAndSplits()
+        {
+            var host = new FakeHost();
+            CoopMode m = Coop(host);
+            CoopMode.Jelly king = m.AddJelly(new Vector3(0, 0, 0), true, 3);
+            int t = 1000;
+            for (int i = 0; i < 3; i++)
+            {
+                Assert.Contains(king, m.Jellies, "아직 버틴다");
+                host.Pos[1] = king.At(t) + new Vector3(0, 0, 2f);
+                m.Shove(1, 180f);
+                for (int end = t + 75; t < end;) m.ServerTick(++t);
+            }
+            CollectionAssert.DoesNotContain(m.Jellies, king, "세 번이면 터진다");
+            Assert.GreaterOrEqual(m.Jellies.Count, 2, "작은 젤리로 나뉜다");
         }
 
         [UnityTest]
@@ -388,7 +448,7 @@ namespace PartyWorld.Tests
         public IEnumerator CoopRound() => PlayShortRound("coop", 12f, (m, a, b) =>
         {
             var coop = (CoopMode)m;
-            Assert.AreEqual(2, coop.Required, "두 명이면 발판 2개");
+            Assert.AreEqual(1, coop.Required, "두 명이면 한 명은 밟고 한 명은 막는다");
             Assert.GreaterOrEqual(coop.Stage, 1, "둘이 함께 발판을 밟아 첫 문을 엶");
         });
 

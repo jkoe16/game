@@ -140,13 +140,19 @@ namespace PartyWorld.Modes
         public const string BrawlEvent = "밀치기 대소동";
         public const int ShoveCooldownTicks = 72;
         const int ShoveSafeTicks = 120; // 밀린 사람은 2초 동안 또 밀리지 않는다 (계속 넘어져 있지 않게)
-        const float ShoveRange = 3f; // 앞으로 돌진하면서 미는 거리까지
+        protected const float ShoveRange = 3f; // 앞으로 돌진하면서 미는 거리까지
         const int ShoveGrace = 6; // 입력이 몰려 와 서버에서 조금 이르게 처리돼도 받아 준다
         readonly Dictionary<int, int> _shoveReady = new Dictionary<int, int>();
         readonly Dictionary<int, int> _shoveSafe = new Dictionary<int, int>();
 
-        /// <summary>밀치기가 되는 모드인지 (광장·협동은 안 됨)</summary>
+        /// <summary>밀치기가 되는 모드인지 (광장은 안 됨)</summary>
         public virtual bool AllowShove => true;
+
+        /// <summary>사람도 밀리는지 (협동은 몬스터만)</summary>
+        protected virtual bool ShovePlayers => true;
+
+        /// <summary>밀치기를 휘둘렀을 때: 사람 말고 다른 것도 밀리는 모드용</summary>
+        protected virtual void OnShoveSwing(Entry me, Vector3 from, Vector3 fwd) { }
 
         /// <summary>미는 힘 (수평 m/s)</summary>
         protected virtual float ShovePower => 13f;
@@ -160,6 +166,8 @@ namespace PartyWorld.Modes
 
         protected bool IsShoveSafe(int peerId) => _shoveSafe.TryGetValue(peerId, out int safe) && Tick < safe;
 
+        protected void MakeShoveSafe(int peerId, int ticks) => _shoveSafe[peerId] = Tick + ticks;
+
         /// <summary>앞에 있는 사람들을 민다. 맞은 사람 번호 목록 (빈 목록 = 헛손질, null = 지금은 못 함)</summary>
         public List<int> Shove(int peerId, float yawDeg)
         {
@@ -170,6 +178,8 @@ namespace PartyWorld.Modes
             Vector3 from = Server.GetPlayerPos(peerId);
             Vector3 fwd = Quaternion.Euler(0f, yawDeg, 0f) * Vector3.forward;
             var hit = new List<int>();
+            OnShoveSwing(me, from, fwd);
+            if (!ShovePlayers) return hit;
             foreach (Entry o in Entries.Values)
             {
                 if (o == me || o.Status != ShoveStatus || IsShoveSafe(o.PeerId)) continue;

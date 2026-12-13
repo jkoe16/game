@@ -79,7 +79,8 @@ namespace PartyWorld.Game
 
             Vector3 pos = body.transform.position;
             Vector3? goal = Goal(pos, map, mode, state, tick);
-            Shove(ref inp, pos, mode, tick);
+            if (mode is CoopMode jelly) ShoveJelly(ref inp, body, jelly, tick);
+            else Shove(ref inp, pos, mode, tick);
             if (mode.MysteryItems) UseItem(ref inp, body, mode, tick);
             if (goal == null) return inp;
 
@@ -151,7 +152,7 @@ namespace PartyWorld.Game
         Vector3? Goal(Vector3 pos, GameMap map, GameMode mode, Dictionary<string, object> state, int tick)
         {
             if (mode is PartyCoinsMode party) return ChaseGoal(pos, mode, tick) ?? CoinGoal(pos, party, tick);
-            if (mode is CoopMode coop) return PlateGoal(coop, map, state);
+            if (mode is CoopMode coop) return JellyGoal(pos, coop, map, state, tick);
             if (mode is SurvivalMode survival)
             {
                 Vector3? move = BombGoal(pos, survival, map, tick) ?? ChaseGoal(pos, mode, tick);
@@ -185,15 +186,17 @@ namespace PartyWorld.Game
 
         /// <summary>
         /// 협동: 사람이 선 발판은 비켜 주고 남은 발판을 봇끼리 번호 순으로 나눠 맡는다.
-        /// 사람이 아직 안 골랐으면 봇이 먼저 채우고 마지막 하나가 사람 몫으로 남는다.
+        /// 사람이 발판에 서지도, 젤리를 막지도 않으면 마지막 하나를 사람 몫으로 남긴다 (봇끼리 다 깨 버리지 않게).
         /// </summary>
         Vector3? PlateGoal(CoopMode mode, GameMap map, Dictionary<string, object> state)
         {
+            _guard = false;
             var rooms = (CoopRoomsMap)map;
             if (mode.Stage >= rooms.StagePlates.Count) return map.GetBotTarget(Vector3.zero, state, Id);
             Vector3[] plates = rooms.StagePlates[mode.Stage];
             var free = new List<int>(CoopMode.ActivePlates(mode.Stage, mode.Step, mode.Required));
             var bots = new List<int>();
+            bool anyHuman = false, humanHelps = false;
             foreach (Entry e in mode.Entries.Values)
             {
                 if (e.Status != "playing") continue;
@@ -205,7 +208,10 @@ namespace PartyWorld.Game
                 Vector3 p = mode.Server.GetPlayerPos(e.PeerId);
                 int on = free.FindIndex(k => Flat(plates[k] - p) < CoopRoomsMap.PlateRadius + 0.3f);
                 if (on >= 0) free.RemoveAt(on);
+                anyHuman = true;
+                humanHelps |= on >= 0 || mode.IsGuarding(e.PeerId);
             }
+            if (anyHuman && !humanHelps && free.Count > 0) free.RemoveAt(free.Count - 1);
             bots.Sort();
             foreach (int id in bots)
             {
@@ -219,7 +225,53 @@ namespace PartyWorld.Game
                 if (id == Id) return plates[free[pick]];
                 free.RemoveAt(pick);
             }
+            // 남은 봇은 안 빛나는 발판 옆에서 젤리를 기다린다
+            _guard = true;
+            int[] lit = CoopMode.ActivePlates(mode.Stage, mode.Step, mode.Required);
+            for (int k = 0; k < plates.Length; k++)
+            {
+                if (Array.IndexOf(lit, k) < 0) return plates[k];
+            }
             return plates[0];
+        }
+
+        bool _guard;
+
+        static CoopMode.Jelly NearestJelly(Vector3 pos, CoopMode mode)
+        {
+            CoopMode.Jelly best = null;
+            foreach (CoopMode.Jelly j in mode.Jellies)
+            {
+                if (j.FlungBy == 0 && (best == null || Flat(j.At(mode.Tick) - pos) < Flat(best.At(mode.Tick) - pos))) best = j;
+            }
+            return best;
+        }
+
+        /// <summary>협동: 발판을 맡은 봇은 코앞에 온 젤리만, 남는 봇은 방 안의 젤리를 찾아가 밀친다</summary>
+        Vector3? JellyGoal(Vector3 pos, CoopMode mode, GameMap map, Dictionary<string, object> state, int tick)
+        {
+            Vector3? plate = PlateGoal(mode, map, state);
+            CoopMode.Jelly j = NearestJelly(pos, mode);
+            if (j == null) return plate;
+            Vector3 at = j.At(tick), d = at - pos;
+            if (tick >= _nextShove && mode.CanShove(Id) && (_guard || Flat(d) < 2.6f)) return at;
+            if (!_guard || Flat(d) > 2.6f + j.Radius) return plate;
+            // 다시 밀칠 수 있을 때까지 물러난다
+            d.y = 0f;
+            return ((CoopRoomsMap)map).ClampToRoom(mode.Stage, pos - d.normalized * 3f, 0.6f);
+        }
+
+        void ShoveJelly(ref PlayerInputFrame inp, PlayerBody body, CoopMode mode, int tick)
+        {
+            if (tick < _nextShove) return;
+            Vector3 pos = body.transform.position;
+            CoopMode.Jelly j = NearestJelly(pos, mode);
+            if (j == null) return;
+            Vector3 d = j.At(tick) - pos;
+            d.y = 0f;
+            if (d.magnitude > 2.3f + j.Radius * 0.5f || Vector3.Dot(d.normalized, Quaternion.Euler(0f, body.FacingYaw, 0f) * Vector3.forward) < 0.7f) return;
+            inp.Interact = true;
+            _nextShove = tick + GameMode.ShoveCooldownTicks + _rng.Next(5, 20 + (int)(70 * (1f - Skill)));
         }
 
         /// <summary>폭탄: 들었으면 가장 가까운 사람을 쫓아가 넘기고, 아니면 든 사람에게서 물러난다</summary>

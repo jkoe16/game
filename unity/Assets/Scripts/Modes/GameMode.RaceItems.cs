@@ -285,7 +285,7 @@ namespace PartyWorld.Modes
             }
         }
 
-        static object Num(float v) => (double)Mathf.Round(v * 100f) / 100.0;
+        protected static object Num(float v) => (double)Mathf.Round(v * 100f) / 100.0;
 
         void AddRaceState(Dictionary<string, object> extra)
         {

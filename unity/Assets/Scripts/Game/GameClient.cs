@@ -450,6 +450,7 @@ namespace PartyWorld.Game
             }
             _map.RenderItems(items);
             ApplyRaceState(st);
+            ApplyJellies(st);
         }
 
         /// <summary>서버가 다른 서버로 옮기라고 함: 같은 계정으로 새 주소에 다시 접속 (받는 쪽이 처리)</summary>
@@ -500,13 +501,13 @@ namespace PartyWorld.Game
 
         float _nextShove;
 
-        /// <summary>지금 밀치기를 쓸 수 있는 놀이인지 (광장·협동·관전 중에는 안 됨)</summary>
+        /// <summary>지금 밀치기를 쓸 수 있는 놀이인지 (광장·관전 중에는 안 됨)</summary>
         public bool CanShove
         {
             get
             {
                 string mode = ModeState != null ? Auth.MiniJson.Str(ModeState, "mode") : "";
-                if (mode == "" || mode == "lobby" || mode == "coop") return false;
+                if (mode == "" || mode == "lobby") return false;
                 string phase = Auth.MiniJson.Str(ModeState, "phase");
                 Dictionary<string, object> me = MyState;
                 return (phase == "playing" || phase == "waiting") && Auth.MiniJson.Str(me, "status") == phase;
@@ -641,6 +642,22 @@ namespace PartyWorld.Game
             RaceProps.Apply(st);
         }
 
+        public JellyProps Jellies { get; private set; }
+
+        void ApplyJellies(Dictionary<string, object> st)
+        {
+            if (BotMode != "" || GameMap.Headless) return;
+            Dictionary<string, object> extra = Auth.MiniJson.Obj(st, "extra");
+            if (Jellies == null)
+            {
+                if (extra == null || !extra.ContainsKey("jellies")) return;
+                Jellies = new GameObject("Jellies").AddComponent<JellyProps>();
+                Jellies.transform.SetParent(_root, false);
+                Jellies.Client = this;
+            }
+            Jellies.Apply(extra);
+        }
+
         void OnUseItem() => _usedAt = Time.time;
 
         void UpdateWind()
@@ -742,6 +759,7 @@ namespace PartyWorld.Game
             Controller.Map = _map;
             LocalBody.World = _map;
             Controller.BotTarget = p => _map.GetBotTarget(p, ModeState, MyId);
+            Controller.BotShoveTarget = p => _map.GetBotShoveTarget(p, ModeState, LatestTick);
             if (!Offline) Controller.SendPacket = data => _ws.SendBinary(data);
 
             if (BotMode != "") return; // 봇은 모습·카메라가 필요 없다

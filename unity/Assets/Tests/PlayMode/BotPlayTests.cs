@@ -104,10 +104,28 @@ namespace PartyWorld.Tests
             GameServer s = StartMode("coop", new ModeConfig { WaitSec = 2f, CountdownSec = 1f, ResultsSec = 5f, FillTo = 4 });
             AddClient(s, "혼자온사람");
             yield return WaitUntil(() => s.Mode.Phase == "playing", 12f);
-            Assert.AreEqual(4, ((CoopMode)s.Mode).Required);
+            Assert.AreEqual(3, ((CoopMode)s.Mode).Required, "한 명은 젤리를 막는다");
             yield return WaitUntil(() => s.Mode.Phase == "results", 150f);
             Assert.IsTrue(((CoopMode)s.Mode).Success, "사람 1명 + 봇 3으로 세 방을 깬다");
             Debug.Log($"[BALANCE] coop with a moving human: {(s.Mode.Tick - s.Mode.RoundStartTick) / 60f:0}s");
+        }
+
+        [UnityTest]
+        public IEnumerator CoopBotsLeaveOnePlateForAnIdleHuman()
+        {
+            GameClient c = Offline("coop");
+            yield return WaitUntil(() => c.GetComponent<OfflineHost>() != null && c.GetComponent<OfflineHost>().Mode.Phase == "playing", 10f);
+            var mode = (CoopMode)c.GetComponent<OfflineHost>().Mode;
+            yield return new WaitForSeconds(8f);
+            Assert.AreEqual(0, mode.Stage, "사람이 가만히 있으면 봇끼리 문을 열지 않는다");
+            int[] lit = CoopMode.ActivePlates(0, 0, mode.Required);
+            Vector3 mine = ((Maps.CoopRoomsMap)mode.Map).StagePlates[0][lit[lit.Length - 1]];
+            for (int i = 0; i < 12 && mode.Stage == 0; i++)
+            {
+                mode.Server.TeleportPlayer(c.MyId, mine + Vector3.up * 0.1f); // 젤리에 밀려도 다시 선다
+                yield return new WaitForSeconds(1f);
+            }
+            Assert.GreaterOrEqual(mode.Stage, 1, "사람이 남은 발판을 밟으면 열린다");
         }
 
         [UnityTest]

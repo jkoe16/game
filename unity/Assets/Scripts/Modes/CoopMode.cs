@@ -7,10 +7,10 @@ namespace PartyWorld.Modes
 {
     /// <summary>
     /// 협동 미션 (Godot coop_mode.gd 이식 + 난이도 조정): "빛나는" 발판을 모두 동시에 밟고 버티면 다음으로 넘어간다.
-    /// 빛나는 발판 수 = 참가 인원(최대 4). 2·3번 방은 다 채우면 다른 발판이 빛나서 막대를 피해 옮겨 가야 한다.
+    /// 빛나는 발판 수 = 참가 인원보다 하나 적게(1~4) — 남는 한 명은 젤리 몬스터를 막는다 (CoopMode.Jelly.cs). 2·3번 방은 다 채우면 다른 발판이 빛나서 막대를 피해 옮겨 가야 한다.
     /// 3단계 클리어 = 팀 전원 승리. 순위 경쟁 없음 — 결과도 팀 단위.
     /// </summary>
-    public class CoopMode : GameMode
+    public partial class CoopMode : GameMode
     {
         /// <summary>방마다 발판을 채워야 하는 횟수와 한 번에 버티는 시간(틱)</summary>
         public static readonly int[] StepsPerRoom = { 1, 2, 3 };
@@ -31,8 +31,7 @@ namespace PartyWorld.Modes
 
         public override string ModeId => "coop";
         public override string Title => "협동 미션";
-        public override bool AllowShove => false;
-        public override string RulesText => $"빛나는 발판 {Required}개를 동시에 밟고 버텨요! 2·3번 방은 빛나는 발판이 바뀌어요. 막대는 점프로 넘기. 빨리 깰수록 보너스";
+        public override string RulesText => $"빛나는 발판 {Required}개를 동시에 밟고 버텨요! 몰려오는 젤리 몬스터는 밀치기(E)로 날려요. 2·3번 방은 빛나는 발판이 바뀌고, 막대는 점프로 넘어요. 빨리 깰수록 보너스";
         protected override string[] EventPool => new[] { "부스트 출발", "보호막 출발" };
 
         CoopRoomsMap Rooms => (CoopRoomsMap)Map;
@@ -40,6 +39,9 @@ namespace PartyWorld.Modes
         /// <summary>지금 밟아야 하는 발판 번호</summary>
         public static int[] ActivePlates(int stage, int step, int required) =>
             PlateOrders[(stage + step) % PlateOrders.Length].Take(required).ToArray();
+
+        /// <summary>둘 이상이면 한 명은 젤리를 막을 수 있게 하나 적게</summary>
+        public static int PlatesFor(int players) => Mathf.Clamp(players - 1, 1, 4);
 
         protected override void OnRoundStart()
         {
@@ -49,7 +51,8 @@ namespace PartyWorld.Modes
             Success = false;
             _clearTick = 0;
             _occupied = new List<object>();
-            Required = Mathf.Clamp(PlayingEntries().Count, 1, 4);
+            Required = PlatesFor(PlayingEntries().Count);
+            ResetJellies();
             for (int i = 0; i < Rooms.GateCount; i++) Rooms.SetGateOpen(i, false);
         }
 
@@ -59,12 +62,13 @@ namespace PartyWorld.Modes
         {
             if (Stage >= Rooms.StagePlates.Count) return;
             // 중간에 나간 사람이 있어도 막히지 않게 필요 인원을 매 틱 다시 계산
-            int need = Mathf.Clamp(Entries.Values.Count(e => e.Status == "playing"), 1, 4);
+            int need = PlatesFor(Entries.Values.Count(e => e.Status == "playing"));
             if (need != Required)
             {
                 Required = need;
                 Dirty = true;
             }
+            JellyTick();
             int[] active = ActivePlates(Stage, Step, Required);
             var occ = new List<object>();
             for (int k = 0; k < Rooms.StagePlates[Stage].Length; k++)
@@ -116,6 +120,7 @@ namespace PartyWorld.Modes
             Step = 0;
             Rooms.SetGateOpen(Stage, true);
             Stage++;
+            NextRoomJellies();
             foreach (Entry e in Entries.Values)
             {
                 if (e.Status == "playing") e.Score = Stage;
@@ -132,7 +137,7 @@ namespace PartyWorld.Modes
 
         public override Vector3? OnFell(int peerId) => Rooms.StageStart(Stage);
 
-        protected override string ScoreText(Entry e) => Success ? $"성공! {_clearTick / 60f:0}초" : $"{Stage}/3 단계";
+        protected override string ScoreText(Entry e) => (Success ? $"성공! {_clearTick / 60f:0}초" : $"{Stage}/3 단계") + (e.I("jelly") > 0 ? $" · 젤리 {e.I("jelly")}" : "");
 
         protected override bool IsWin(Entry e, int rank) => Success;
 
@@ -148,7 +153,7 @@ namespace PartyWorld.Modes
             { "stage", Stage }, { "required", Required }, { "occupied", new List<object>(_occupied) },
             { "active", Stage < StepsPerRoom.Length ? ActivePlates(Stage, Step, Required).Cast<object>().ToList() : new List<object>() },
             { "step", Step }, { "steps", Stage < StepsPerRoom.Length ? StepsPerRoom[Stage] : 0 }, { "hold", _holdShown * 10 },
-            { "opened", Enumerable.Range(0, Stage).Cast<object>().ToList() }, { "success", Success },
+            { "opened", Enumerable.Range(0, Stage).Cast<object>().ToList() }, { "success", Success }, { "jellies", JellyState() },
         };
     }
 }

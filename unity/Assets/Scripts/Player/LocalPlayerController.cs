@@ -73,6 +73,9 @@ namespace PartyWorld.Player
         public Func<Vector3> FellHandler;
         /// <summary>"objective" 봇이 향할 목표를 알려 주는 함수 (null = 목표 없음)</summary>
         public Func<Vector3, Vector3?> BotTarget;
+        /// <summary>"objective" 봇이 지금 밀쳐야 할 것의 자리 (null = 없음)</summary>
+        public Func<Vector3, Vector3?> BotShoveTarget;
+        int _botShoveAt;
         int _stuckTicks;
         public float DistanceMoved { get; private set; }
 
@@ -274,6 +277,14 @@ namespace PartyWorld.Player
                     inp.Jump = false;
                     _stuckTicks = 0;
                 }
+            }
+            Vector3? foe = Seq >= _botShoveAt && Body.StunTime <= 0f ? BotShoveTarget?.Invoke(pos) : null;
+            if (foe != null)
+            {
+                // 그쪽으로 몸을 돌리며 민다
+                inp.SetMove(new Vector2(foe.Value.x - pos.x, foe.Value.z - pos.z).normalized);
+                inp.Interact = true;
+                _botShoveAt = Seq + Modes.GameMode.ShoveCooldownTicks + 15;
             }
             return inp;
         }

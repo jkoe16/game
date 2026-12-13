@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace PartyWorld.Sound
 {
     /// <summary>효과음 종류</summary>
-    public enum Sfx { Click, Step, Jump, Spring, Land, Hit, Boost, Coin, Notice, Checkpoint, Plate, Tick, Go, Finish, Out, Win, Lose, Shove, Bam, Boom, Splash, Slip, Item }
+    public enum Sfx { Click, Step, Jump, Spring, Land, Hit, Boost, Coin, Notice, Checkpoint, Plate, Tick, Go, Finish, Out, Win, Lose, Shove, Bam, Boom, Splash, Slip, Item, Jelly }
 
     /// <summary>
     /// 소리 파일 없이 코드로 만드는 효과음·배경음악 (내려받을 용량이 늘지 않고 저작권 걱정이 없다).
@@ -43,6 +43,7 @@ namespace PartyWorld.Sound
                 case Sfx.Splash: return Mix(Noise(0.45f, 0.55f, 0.45f), Sweep(0.25f, 700f, 180f, 0.4f));
                 case Sfx.Slip: return Sweep(0.4f, 1100f, 260f, 0.45f, 14f); // 주르륵
                 case Sfx.Item: return Notes(0.06f, 0.35f, 76, 81, 88);
+                case Sfx.Jelly: return Mix(Noise(0.1f, 0.3f, 0.3f), Sweep(0.26f, 240f, 980f, 0.5f, 22f)); // 뽁
                 default: throw new ArgumentOutOfRangeException(nameof(kind));
             }
         }

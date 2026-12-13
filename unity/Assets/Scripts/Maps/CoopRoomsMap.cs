@@ -96,6 +96,24 @@ namespace PartyWorld.Maps
             AddSphere(new Vector3(0, 1.4f, gz + 5f), 0.7f, new Color(1.0f, 0.85f, 0.3f));
         }
 
+        Vector3 RoomCenter(int stage) => G(0f, 0f, stage * RoomLen - 0.5f);
+
+        public bool InRoom(int stage, Vector3 p) => Mathf.Abs(p.z - RoomCenter(stage).z) < 9.6f;
+
+        /// <summary>벽과 문 안쪽으로 (바닥 높이)</summary>
+        public Vector3 ClampToRoom(int stage, Vector3 p, float radius)
+        {
+            Vector3 c = RoomCenter(stage);
+            return new Vector3(Mathf.Clamp(p.x, radius - 7.9f, 7.9f - radius), 0f, Mathf.Clamp(p.z, c.z - 9.3f + radius, c.z + 9.3f - radius));
+        }
+
+        /// <summary>젤리가 솟아나는 자리: 양옆 벽과 문 앞 모서리</summary>
+        public Vector3[] JellyHoles(int stage)
+        {
+            float cz = stage * RoomLen;
+            return new[] { G(-6.3f, 0f, cz), G(6.3f, 0f, cz), G(-5f, 0f, cz + 7.6f), G(5f, 0f, cz + 7.6f) };
+        }
+
         public Vector3 StageStart(int stage) => G(0, 0.5f, Mathf.Clamp(stage, 0, 3) * RoomLen - 6f);
 
         public override void ApplyModeState(Dictionary<string, object> state)
@@ -147,6 +165,28 @@ namespace PartyWorld.Maps
             Vector3[] plates = StagePlates[stage];
             List<int> active = Active(extra);
             return plates[active.Count > 0 ? active[idx % active.Count] : idx % plates.Length];
+        }
+
+        /// <summary>손이 닿는 가장 가까운 젤리 (상태 모양은 CoopMode.JellyState)</summary>
+        public override Vector3? GetBotShoveTarget(Vector3 pos, Dictionary<string, object> state, int tick)
+        {
+            Dictionary<string, object> extra = MiniJson.Obj(state, "extra");
+            if (extra == null || !extra.TryGetValue("jellies", out object o) || !(o is List<object> rows)) return null;
+            Vector3? best = null;
+            float bestDist = float.PositiveInfinity;
+            foreach (object row in rows)
+            {
+                if (!(row is List<object> a) || a.Count < 10) continue;
+                float F(int i) => System.Convert.ToSingle(a[i]);
+                if (F(8) > 0.5f) continue; // 이미 날아가는 중
+                float u = F(7) > F(6) ? Mathf.Clamp01((tick - F(6)) / (F(7) - F(6))) : 1f;
+                var at = new Vector3(Mathf.Lerp(F(2), F(4), u), 0f, Mathf.Lerp(F(3), F(5), u));
+                float d = new Vector2(at.x - pos.x, at.z - pos.z).magnitude;
+                if (d > (F(1) > 0.5f ? 2.9f : 2.5f) || d >= bestDist) continue;
+                bestDist = d;
+                best = at;
+            }
+            return best;
         }
     }
 }

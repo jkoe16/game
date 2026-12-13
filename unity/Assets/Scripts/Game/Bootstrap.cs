@@ -728,7 +728,9 @@ namespace PartyWorld.Game
             float sw = UnityEngine.Screen.width, sh = UnityEngine.Screen.height;
             if (_client.Announce != "" && Time.realtimeSinceStartup < _client.AnnounceUntil)
             {
-                UiStyle.Text(new Rect(0, sh * 0.2f, sw, 60 * s), _client.Announce, Mathf.RoundToInt(34 * s), new Color(1f, 0.92f, 0.45f), TextAnchor.MiddleCenter);
+                // 협동은 위쪽 가운데에 발판 진행 막대가 있으므로 그 아래에
+                float top = _client.ModeState != null && MiniJson.Str(_client.ModeState, "mode") == "coop" ? Mathf.Max(sh * 0.2f, 176 * s) : sh * 0.2f;
+                UiStyle.Text(new Rect(0, top, sw, 60 * s), _client.Announce, Mathf.RoundToInt(34 * s), new Color(1f, 0.92f, 0.45f), TextAnchor.MiddleCenter);
             }
             Dictionary<string, object> st = _client.ModeState;
             if (st == null || MiniJson.Str(st, "mode") == "lobby") return;
@@ -757,7 +759,8 @@ namespace PartyWorld.Game
             if (phase == "playing" && MiniJson.Str(st, "mode") == "coop") DrawCoopProgress(MiniJson.Obj(st, "extra"), s, sw);
             if (st.TryGetValue("board", out object bo) && bo is List<object> board)
             {
-                float by = 60 * s, bw = 300 * s, row = 28 * s;
+                // 협동은 "성공! 45초 · 젤리 15"까지 들어가야 해서 넓게
+                float by = 60 * s, bw = MiniJson.Str(st, "mode") == "coop" ? Mathf.Min(390 * s, sw * 0.6f) : 300 * s, row = 28 * s;
                 int mine = MyBoardLine(board);
                 if (phase == "playing" && mine >= 0 && board.Count > 1 && MiniJson.Str(st, "mode") != "coop")
                 {

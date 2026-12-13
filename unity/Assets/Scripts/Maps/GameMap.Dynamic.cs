@@ -512,5 +512,8 @@ namespace PartyWorld.Maps
 
         /// <summary>봇이 향할 목표 (Unity 좌표). null = 목표 없음</summary>
         public virtual Vector3? GetBotTarget(Vector3 pos, Dictionary<string, object> state, int myId) => null;
+
+        /// <summary>테스트 봇이 지금 밀쳐야 할 것의 자리 (null = 없음)</summary>
+        public virtual Vector3? GetBotShoveTarget(Vector3 pos, Dictionary<string, object> state, int tick) => null;
     }
 }

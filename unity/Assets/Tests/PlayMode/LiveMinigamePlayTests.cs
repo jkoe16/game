@@ -94,6 +94,42 @@ namespace PartyWorld.Tests
             Assert.IsTrue(da.Result.Ok && db.Result.Ok, "테스트 계정 삭제");
         }
 
+        /// <summary>혼자 들어가도 봇 3명과 판이 시작되는지 (게스트 한 명으로 다섯 모드를 차례로)</summary>
+        [UnityTest, Timeout(600000)]
+        public IEnumerator OnePlayerGetsBotsOnLiveServer()
+        {
+            if (!FirebaseConfig.Default.IsReady) Assert.Ignore("Firebase 설정 없음");
+            var auth = new FirebaseAuth(FirebaseConfig.Default) { PersistSession = false };
+            Task<AuthResult> login = auth.SignInAnonymous();
+            yield return Await(login);
+            var problems = new List<string>();
+            foreach (string mode in new[] { "obstacle_race", "survival", "racing", "coop", "party" })
+            {
+                Task<GatewayApi.Answer> room = GatewayApi.CreateRoom(NetConfig.CloudUrl, new System.Random());
+                yield return WaitUntil(() => room.IsCompleted, 30f);
+                if (!room.IsCompleted || !string.IsNullOrEmpty(room.Result.Error))
+                {
+                    problems.Add(mode + ": 방 만들기 실패");
+                    continue;
+                }
+                GameClient c = Bot(GatewayApi.WithPath(room.Result.Url, "/r/" + GatewayApi.RoomCodeOf(room.Result.Url) + "/" + mode), "혼자검사", auth.IdToken);
+                yield return WaitUntil(() => Phase(c) == "playing", 90f);
+                yield return new WaitForSeconds(8f);
+                int players = (MiniJson.Obj(c.ModeState, "players") ?? new Dictionary<string, object>()).Count;
+                string board = string.Join(" | ", (c.ModeState != null ? c.ModeState["board"] as List<object> : null) ?? new List<object>());
+                Debug.Log($"[LIVE-SOLO] {mode} server={c.ServerVersion} phase={Phase(c)} players={players} seen={c.RemoteIdsSeen.Count} :: {board}");
+                if (Phase(c) != "playing" || players != 4 || c.RemoteIdsSeen.Count != 3) problems.Add($"{mode}: phase {Phase(c)}, players {players} {c.RejectReason}");
+                c.Leave();
+                yield return new WaitForSeconds(1f);
+                Object.Destroy(c.gameObject);
+                yield return null;
+            }
+            Task<AuthResult> del = auth.DeleteAccount();
+            yield return Await(del);
+            Assert.IsTrue(del.Result.Ok, "테스트 계정 삭제 " + auth.Uid);
+            Assert.IsEmpty(problems, string.Join("; ", problems));
+        }
+
         IEnumerator Body(string mode, Task<AuthResult> la, Task<AuthResult> lb, FirebaseAuth authA, FirebaseAuth authB)
         {
             {
@@ -136,7 +172,7 @@ namespace PartyWorld.Tests
                 Assert.AreEqual("results", Phase(a), mode + ": 시간이 끝나면 결과");
                 var results = a.ModeState["results"] as List<object>;
                 Assert.IsNotNull(results, "결과 목록");
-                Assert.AreEqual(2, results.Count, "두 명 모두 결과에 있음");
+                Assert.AreEqual(4, results.Count, "두 명과 봇 2명이 모두 결과에 있음");
                 Debug.Log($"[LIVE] {mode} results after {Time.realtimeSinceStartup - started:0}s: {MiniJson.Serialize(results)}");
 
                 // 레이싱은 1등 완주, 협동은 3단계 성공까지 봇이 해내야 한다 (시간 종료로 끝나면 실패)

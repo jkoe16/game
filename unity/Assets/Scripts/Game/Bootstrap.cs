@@ -16,9 +16,9 @@ namespace PartyWorld.Game
     ///   (--auth 기본값: Firebase 설정이 있으면 firebase. 서비스 계정은 GOOGLE_APPLICATION_CREDENTIALS 로도 지정)
     /// 클라이언트 인자 (테스트 봇용, 개발 인증 서버에만 접속됨): --connect=ws://주소:7777/ --nickname=이름 --bot=walker
     /// </summary>
-    public class Bootstrap : MonoBehaviour
+    public partial class Bootstrap : MonoBehaviour
     {
-        enum Screen { Loading, Login, Profile, Menu, LinkEmail }
+        enum Screen { Loading, Login, Profile, Menu, LinkEmail, Settings }
 
         FirebaseAuth Auth => FirebaseAuth.Instance;
         PlayerData Data => PlayerData.Instance;
@@ -40,7 +40,7 @@ namespace PartyWorld.Game
         readonly GameHud _hud = new GameHud();
         readonly ServerWake _wake = new ServerWake();
         GameAudio _audio;
-        bool _soundOpen; // 소리 설정 창
+        bool _soundOpen; // 게임 중 소리 설정 창
         readonly List<System.Diagnostics.Process> _localServers = new List<System.Diagnostics.Process>();
 
         GameClient _client;
@@ -317,6 +317,7 @@ namespace PartyWorld.Game
                 return;
             }
             _message = "";
+            CloseStage();
             _client = new GameObject("GameClient").AddComponent<GameClient>();
             _client.Url = url ?? _url.Trim();
             _client.Nickname = nick;
@@ -436,7 +437,8 @@ namespace PartyWorld.Game
             if (_client != null)
             {
                 _client.Leave();
-                string status = _client.Status;
+                // 잘 놀다가 나온 것이면 알릴 것이 없다
+                string status = _client.Welcomed || _client.Offline ? "" : _client.Status;
                 string reason = _client.RejectReason;
                 Destroy(_client.gameObject);
                 _client = null;
@@ -482,6 +484,7 @@ namespace PartyWorld.Game
         void Update()
         {
             TextInput.EndFrame();
+            UpdateStage();
             if (_audio != null) _audio.Follow(_client);
             _fpsFrames++;
             _fpsTimer += Time.unscaledDeltaTime;
@@ -507,6 +510,15 @@ namespace PartyWorld.Game
                 return;
             }
             PartyWorld.UI.MenuBackdrop.Draw(s);
+            if (_screen == Screen.Menu || _screen == Screen.Profile || _screen == Screen.Settings)
+            {
+                GUI.enabled = !_busy;
+                if (_screen == Screen.Menu) DrawMenu();
+                else if (_screen == Screen.Settings) DrawSettings(s);
+                else DrawProfile();
+                GUI.enabled = true;
+                return;
+            }
             float w = Mathf.Min(600 * s, UnityEngine.Screen.width - 40 * s);
             float x = (UnityEngine.Screen.width - w) * 0.5f;
             float y = UnityEngine.Screen.height * 0.08f;
@@ -521,16 +533,13 @@ namespace PartyWorld.Game
             GUI.Label(new Rect(x, y - 50 * s + UnityEngine.Screen.height * 0.84f - 18 * s, w, 30 * s), _wake.Label(),
                 UiStyle.Label(Mathf.RoundToInt(18 * s), _wake.Status == ServerWake.State.Ready ? new Color(0.8f, 1f, 0.8f) : new Color(1f, 0.95f, 0.7f), TextAnchor.MiddleCenter));
             y += 30 * s;
-            if (Button(new Rect(UnityEngine.Screen.width - 96 * s, 3 * s, 88 * s, 32 * s), "소리", s, 17)) _soundOpen = !_soundOpen;
             GUI.enabled = !_busy;
             // 웹의 입력 칸은 캔버스 위에 떠 있어서 창을 겹쳐 그릴 수 없다 → 화면 내용을 바꿔 그린다
-            if (_soundOpen) y = DrawSound(x, y, w, s);
-            else switch (_screen)
+            if (_screen == Screen.Login && Button(new Rect(UnityEngine.Screen.width - 96 * s, 3 * s, 88 * s, 32 * s), "소리", s, 17)) OpenSettings();
+            switch (_screen)
             {
                 case Screen.Loading: break;
                 case Screen.Login: y = DrawLogin(x, y, w, s); break;
-                case Screen.Profile: y = DrawProfile(x, y, w, s); break;
-                case Screen.Menu: y = DrawMenu(x, y, w, s); break;
                 case Screen.LinkEmail: y = DrawLinkEmail(x, y, w, s); break;
             }
             GUI.enabled = true;
@@ -552,23 +561,25 @@ namespace PartyWorld.Game
             return y + 50 * s;
         }
 
-        static bool Button(Rect r, string text, float s, int size = 22, bool primary = false)
+        static bool Button(Rect r, string text, float s, int size = 22, bool primary = false) =>
+            UiStyle.ColorButton(r, text, Mathf.RoundToInt(size * s), primary ? Pink : Blue);
+
+        float DrawSound(float x, float y, float w, float s)
         {
-            bool pressed = GUI.Button(r, text, UiStyle.Button(Mathf.RoundToInt(size * s), primary));
-            if (pressed) GameAudio.Play(Sfx.Click);
-            return pressed;
+            y = DrawVolumes(x, y, w, s);
+            if (Button(new Rect(x, y, w, 50 * s), "닫기", s)) _soundOpen = false;
+            return y + 58 * s;
         }
 
         /// <summary>소리 설정: 배경음악·효과음 크기 (0~10, 이 기기에 저장)</summary>
-        float DrawSound(float x, float y, float w, float s)
+        float DrawVolumes(float x, float y, float w, float s)
         {
             int music = VolumeRow("배경음악", GameAudio.MusicVolume, x, y, w, s);
             y += 84 * s;
             int sfx = VolumeRow("효과음", GameAudio.SfxVolume, x, y, w, s);
             y += 84 * s;
             if (music != GameAudio.MusicVolume || sfx != GameAudio.SfxVolume) GameAudio.SetVolume(music, sfx);
-            if (Button(new Rect(x, y, w, 50 * s), "닫기", s)) _soundOpen = false;
-            return y + 58 * s;
+            return y;
         }
 
         static int VolumeRow(string label, int value, float x, float y, float w, float s)
@@ -622,137 +633,6 @@ namespace PartyWorld.Game
             return y + 46 * s;
         }
 
-        float DrawProfile(float x, float y, float w, float s)
-        {
-            GUI.Label(new Rect(x, y, w, 30 * s), Data.HasProfile ? "프로필 고치기" : "처음 오셨네요! 프로필을 만들어 주세요",
-                UiStyle.Label(Mathf.RoundToInt(20 * s), new Color(1f, 0.9f, 0.6f), TextAnchor.MiddleCenter));
-            y += 40 * s;
-            y = Field("닉네임 (2~16자, 한글·영문·숫자·_)", ref _nickname, x, y, w, s);
-            y = Picker("몸 색", Appearance.ColorNames, ref _color, x, y, w, s, Appearance.BodyColors[_color], Appearance.ColorLevel(_color));
-            y = Picker("모자", Appearance.HatNames, ref _hat, x, y, w, s, null, Appearance.HatLevel(_hat));
-            float half = (w - 10 * s) * 0.5f;
-            if (Data.HasProfile && Button(new Rect(x, y, half, 50 * s), "취소", s))
-            {
-                _nickname = Data.Nickname;
-                _color = Data.Color;
-                _hat = Data.Hat;
-                _screen = Screen.Menu;
-            }
-            Rect save = Data.HasProfile ? new Rect(x + half + 10 * s, y, half, 50 * s) : new Rect(x, y, w, 50 * s);
-            int need = Mathf.Max(Appearance.ColorLevel(_color), Appearance.HatLevel(_hat));
-            if (need > Data.Level) UiStyle.Text(save, $"Lv {need}에 열려요", Mathf.RoundToInt(20 * s), new Color(1f, 0.75f, 0.6f), TextAnchor.MiddleCenter);
-            else if (Button(save, "저장", s, 22, true)) _ = SaveProfile();
-            return y + 58 * s;
-        }
-
-        float Picker(string label, string[] names, ref int index, float x, float y, float w, float s, Color? swatch, int needLevel)
-        {
-            GUI.Label(new Rect(x, y, w, 28 * s), label, UiStyle.Label(Mathf.RoundToInt(18 * s), Color.white));
-            y += 30 * s;
-            if (Button(new Rect(x, y, 56 * s, 44 * s), "◀", s)) index = (index + names.Length - 1) % names.Length;
-            if (Button(new Rect(x + w - 56 * s, y, 56 * s, 44 * s), "▶", s)) index = (index + 1) % names.Length;
-            if (swatch.HasValue)
-            {
-                GUI.color = swatch.Value;
-                GUI.DrawTexture(new Rect(x + 70 * s, y + 6 * s, 32 * s, 32 * s), Texture2D.whiteTexture);
-                GUI.color = Color.white;
-            }
-            bool locked = needLevel > Data.Level;
-            GUI.Label(new Rect(x + 60 * s, y, w - 120 * s, 44 * s), names[index] + (locked ? $"  (Lv {needLevel})" : ""),
-                UiStyle.Label(Mathf.RoundToInt(22 * s), locked ? new Color(1f, 0.75f, 0.6f) : Color.white, TextAnchor.MiddleCenter));
-            return y + 54 * s;
-        }
-
-        float DrawMenu(float x, float y, float w, float s)
-        {
-            GUIStyle info = UiStyle.Label(Mathf.RoundToInt(18 * s), new Color(0.9f, 0.95f, 1f), TextAnchor.MiddleCenter);
-            if (!_offline && Auth.IsSignedIn)
-            {
-                long xp = Data.Xp;
-                GUI.Label(new Rect(x, y, w, 28 * s), $"{_nickname}  ·  {Auth.DisplayAccount}", info);
-                y += 28 * s;
-                GUI.Label(new Rect(x, y, w, 28 * s),
-                    $"Lv {Data.Level}  (경험치 {xp} · {MiniJson.Long(Data.Stats, "matches")}판 · {MiniJson.Long(Data.Stats, "wins")}승)", info);
-                y += 32 * s;
-                DrawXpBar(xp, x, y, w, s);
-                y += 48 * s;
-            }
-            else
-            {
-                y = Field("닉네임", ref _nickname, x, y, w, s);
-            }
-            y = Field("서버 주소", ref _url, x, y, w, s, TextInput.Kind.Url);
-            if (Button(new Rect(x, y, w, 56 * s), "빠른 매칭 (공개 광장)", s, 26, true)) JoinOnline("quick");
-            y += 64 * s;
-            float half = (w - 10 * s) * 0.5f;
-            // 친구 방: 코드를 만들어 친구에게 알려 주거나, 받은 코드로 입장 (클라우드 서버에서)
-            _roomCode = TextInput.Field("room", new Rect(x, y, half, 48 * s), _roomCode, 8, Mathf.RoundToInt(22 * s), TextInput.Kind.RoomCode, "방 코드");
-            float q = (half - 10 * s) * 0.5f;
-            if (Button(new Rect(x + half + 10 * s, y, q, 48 * s), "방 입장", s, 20)) JoinOnline("room");
-            if (Button(new Rect(x + half + 20 * s + q, y, q, 48 * s), "방 만들기", s, 20)) JoinOnline("create");
-            y += 56 * s;
-            if (_inviteNote != "")
-            {
-                GUI.Label(new Rect(x, y - 4 * s, w, 24 * s), _inviteNote, UiStyle.Label(Mathf.RoundToInt(16 * s), new Color(1f, 0.92f, 0.6f), TextAnchor.MiddleCenter));
-                y += 24 * s;
-            }
-            float third = (w - 20 * s) / 3f;
-            // 혼자 연습: 광장(미니게임 문으로 각 게임 연습) · 레이스 바로 연습 · 이동 시험장
-            if (Button(new Rect(x, y, third, 48 * s), "혼자 광장", s, 20)) Join(true, "");
-            if (Button(new Rect(x + third + 10 * s, y, third, 48 * s), "레이스 연습", s, 20)) Join(true, "", "", null, "obstacle_race");
-            if (Button(new Rect(x + 2 * (third + 10 * s), y, third, 48 * s), "이동 시험장", s, 20))
-            {
-                _sandbox = new GameObject("MovementSandbox").AddComponent<MovementSandbox>();
-                _sandbox.ShowHud = false;
-                _message = "";
-            }
-            y += 56 * s;
-            if (Application.platform != RuntimePlatform.WebGLPlayer && Application.platform != RuntimePlatform.Android
-                && Button(new Rect(x, y, w, 44 * s), "내 PC로 서버 열기 (같은 와이파이 친구와)", s, 18))
-            {
-                HostLocal();
-            }
-            if (Application.platform != RuntimePlatform.WebGLPlayer && Application.platform != RuntimePlatform.Android) y += 52 * s;
-            if (!Auth.IsConfigured) return y;
-            if (_offline)
-            {
-                if (Button(new Rect(x, y, w, 44 * s), "로그인하기", s, 20))
-                {
-                    _screen = Screen.Login;
-                    _message = "";
-                }
-                return y + 52 * s;
-            }
-            if (Button(new Rect(x, y, third, 44 * s), "프로필", s, 18))
-            {
-                _screen = Screen.Profile;
-                _message = "";
-            }
-            if (Auth.IsAnonymous && Button(new Rect(x + third + 10 * s, y, third, 44 * s), "계정 저장", s, 18))
-            {
-                _screen = Screen.LinkEmail;
-                SetMessage("게스트 기록을 이메일 계정에 옮겨 둬요 (다른 기기에서도 이어서)", false);
-            }
-            if (Button(new Rect(x + 2 * (third + 10 * s), y, third, 44 * s), "로그아웃", s, 18)) SignOut();
-            return y + 52 * s;
-        }
-
-        /// <summary>다음 레벨까지의 막대와 다음 보상 안내</summary>
-        void DrawXpBar(long xp, float x, float y, float w, float s)
-        {
-            var bar = new Rect(x, y, w, 12 * s);
-            GUI.color = new Color(0.1f, 0.12f, 0.25f, 0.8f);
-            GUI.DrawTexture(bar, Texture2D.whiteTexture);
-            GUI.color = new Color(1f, 0.8f, 0.35f);
-            GUI.DrawTexture(new Rect(bar.x, bar.y, bar.width * Progression.Progress(xp), bar.height), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            int next = Appearance.NextRewardLevel(Data.Level);
-            string text = next > 0
-                ? $"Lv {next} 보상: {Appearance.RewardAt(next)}  (경험치 {Progression.XpForLevel(next) - xp} 더)"
-                : "보상을 모두 열었어요!";
-            GUI.Label(new Rect(x, y + 16 * s, w, 24 * s), text, UiStyle.Label(Mathf.RoundToInt(16 * s), new Color(1f, 0.88f, 0.6f), TextAnchor.MiddleCenter));
-        }
-
         float DrawLinkEmail(float x, float y, float w, float s)
         {
             y = Field("이메일", ref _email, x, y, w, s, TextInput.Kind.Email);
@@ -799,12 +679,6 @@ namespace PartyWorld.Game
                 ? $"{RoomLabel()}{_client.Status}   인원 {(_client.Welcomed ? _client.Remotes.Count + 1 : 0)}   FPS {_fps:0}"
                 : $"이동 시험장   FPS {_fps:0}";
             UiStyle.Text(new Rect(12 * s, 8 * s, UnityEngine.Screen.width - 240 * s, 34 * s), info, Mathf.RoundToInt(20 * s), Color.white);
-            if (Button(new Rect(UnityEngine.Screen.width - 120 * s, 8 * s, 108 * s, 40 * s), "메뉴", s, 20))
-            {
-                _soundOpen = false;
-                BackToMenu();
-                return;
-            }
             if (Button(new Rect(UnityEngine.Screen.width - 208 * s, 8 * s, 80 * s, 40 * s), "소리", s, 18)) _soundOpen = !_soundOpen;
             float y = 40 * s;
             if (_client != null)
@@ -827,6 +701,13 @@ namespace PartyWorld.Game
                     Mathf.RoundToInt(17 * s), new Color(1, 1, 1, 0.92f));
             }
             if (_client != null) _hud.DrawOverlays(s, _client);
+            // 접속 화면 덮개보다 위에: 서버에 연결하지 못했을 때도 메뉴로 돌아갈 수 있게
+            if (Button(new Rect(UnityEngine.Screen.width - 120 * s, 8 * s, 108 * s, 40 * s), "메뉴", s, 20))
+            {
+                _soundOpen = false;
+                BackToMenu();
+                return;
+            }
             if (_soundOpen)
             {
                 float w = Mathf.Min(460 * s, UnityEngine.Screen.width - 60 * s), x = (UnityEngine.Screen.width - w) * 0.5f, top = UnityEngine.Screen.height * 0.5f - 120 * s;

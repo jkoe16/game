@@ -14,10 +14,9 @@ namespace PartyWorld.UI
         public static readonly Color PanelColor = new Color(0.16f, 0.17f, 0.36f, 0.8f);
 
         static Font _font;
-        static Texture2D _panel, _normal, _hover, _active, _primary, _primaryHover;
-        static GUIStyle _panelStyle;
+        static Texture2D _panel;
+        static GUIStyle _panelStyle, _tintStyle, _tintSmallStyle;
         static readonly Dictionary<(int, Color, TextAnchor), GUIStyle> _labels = new Dictionary<(int, Color, TextAnchor), GUIStyle>();
-        static readonly Dictionary<(int, bool), GUIStyle> _buttons = new Dictionary<(int, bool), GUIStyle>();
 
         public static Font Font
         {
@@ -60,21 +59,24 @@ namespace PartyWorld.UI
             GUI.Label(r, text, Label(size, color, anchor));
         }
 
-        public static GUIStyle Button(int size, bool primary = false)
+        /// <summary>색을 고를 수 있는 도톰한 버튼 (마우스를 올리면 밝아지고 누르면 내려간다). 글자에는 그림자를 깐다.</summary>
+        public static bool ColorButton(Rect r, string text, int size, Color color)
         {
-            if (_buttons.TryGetValue((size, primary), out GUIStyle s) && _normal != null) return s;
             Init();
-            s = new GUIStyle
-            {
-                font = Font, fontSize = Mathf.RoundToInt(size * 1.05f), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
-                border = new RectOffset(Corner, Corner, Corner, Corner), clipping = TextClipping.Overflow,
-            };
-            s.normal.background = primary ? _primary : _normal;
-            s.hover.background = primary ? _primaryHover : _hover;
-            s.active.background = _active;
-            s.normal.textColor = s.hover.textColor = s.active.textColor = Color.white;
-            _buttons[(size, primary)] = s;
-            return s;
+            bool pressed = GUI.Button(r, GUIContent.none, GUIStyle.none);
+            if (pressed) Sound.GameAudio.Play(Sound.Sfx.Click);
+            if (Event.current.type != EventType.Repaint) return pressed;
+            bool hover = GUI.enabled && r.Contains(Event.current.mousePosition);
+            Color old = GUI.color;
+            // 선형 색 공간에서는 GUI.color 가 그대로 곱해져 옅게 나오므로 선형 값으로 바꿔 넣는다
+            Color c = (hover ? Color.Lerp(color, Color.white, 0.18f) : color).linear;
+            c.a = GUI.enabled ? 1f : 0.55f;
+            GUI.color = c;
+            // 휴대폰의 낮은 버튼은 모서리가 작은 그림으로 (큰 모서리는 찌그러진다)
+            (r.height < Corner * 2 + 8 ? _tintSmallStyle : _tintStyle).Draw(r, GUIContent.none, false, false, false, false);
+            GUI.color = old;
+            if (text != "") Text(new Rect(r.x, r.y - size * 0.08f, r.width, r.height), text, size, GUI.enabled ? Color.white : new Color(1f, 1f, 1f, 0.6f), TextAnchor.MiddleCenter);
+            return pressed;
         }
 
         /// <summary>모서리가 둥근 판</summary>
@@ -94,18 +96,21 @@ namespace PartyWorld.UI
         {
             if (_panel != null) return;
             _panel = Rounded(Color.white, Color.white);
-            _normal = Rounded(new Color(0.45f, 0.5f, 0.9f), new Color(0.33f, 0.36f, 0.74f));
-            _hover = Rounded(new Color(0.55f, 0.6f, 0.98f), new Color(0.4f, 0.44f, 0.84f));
-            _active = Rounded(new Color(0.32f, 0.35f, 0.72f), new Color(0.32f, 0.35f, 0.72f));
-            _primary = Rounded(new Color(1f, 0.5f, 0.62f), new Color(0.86f, 0.34f, 0.5f));
-            _primaryHover = Rounded(new Color(1f, 0.6f, 0.7f), new Color(0.93f, 0.42f, 0.57f));
             _panelStyle = new GUIStyle { border = new RectOffset(Corner, Corner, Corner, Corner) };
             _panelStyle.normal.background = _panel;
-            _buttons.Clear();
+            _tintStyle = Tint(Corner, 5f);
+            _tintSmallStyle = Tint(Corner / 2, 3f);
         }
 
-        /// <summary>둥근 사각형 그림. 아래 5픽셀은 어두운 색이라 도톰한 버튼처럼 보인다.</summary>
-        static Texture2D Rounded(Color face, Color edge)
+        static GUIStyle Tint(int corner, float edge)
+        {
+            var style = new GUIStyle { border = new RectOffset(corner, corner, corner, corner) };
+            style.normal.background = Rounded(Color.white, new Color(0.74f, 0.74f, 0.8f), corner, edge);
+            return style;
+        }
+
+        /// <summary>둥근 사각형 그림. 아래 edgeHeight 픽셀은 어두운 색이라 도톰한 버튼처럼 보인다.</summary>
+        static Texture2D Rounded(Color face, Color edge, int corner = Corner, float edgeHeight = 5f)
         {
             const int n = 48;
             var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
@@ -113,7 +118,7 @@ namespace PartyWorld.UI
             for (int x = 0; x < n; x++)
             {
                 float a = Inside(x, y, 0f);
-                Color c = Color.Lerp(edge, face, Inside(x, y, 5f)); // 텍스처는 아래가 0
+                Color c = Color.Lerp(edge, face, Inside(x, y, edgeHeight)); // 텍스처는 아래가 0
                 c.a = a;
                 t.SetPixel(x, y, c);
             }
@@ -123,8 +128,8 @@ namespace PartyWorld.UI
             float Inside(int x, int y, float bottom)
             {
                 float px = x + 0.5f, py = y + 0.5f;
-                float cx = Mathf.Clamp(px, Corner, n - Corner), cy = Mathf.Clamp(py, Corner + bottom, n - Corner);
-                return Mathf.Clamp01(Corner - 0.5f - new Vector2(px - cx, py - cy).magnitude + 0.5f);
+                float cx = Mathf.Clamp(px, corner, n - corner), cy = Mathf.Clamp(py, corner + bottom, n - corner);
+                return Mathf.Clamp01(corner - 0.5f - new Vector2(px - cx, py - cy).magnitude + 0.5f);
             }
         }
     }

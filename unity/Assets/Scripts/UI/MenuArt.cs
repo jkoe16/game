@@ -1,0 +1,123 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PartyWorld.UI
+{
+    /// <summary>게임 카드 그림. 이미지 파일 없이 동그라미·둥근 네모를 겹쳐 그린다 (좌표 0~1, 위가 +y).</summary>
+    public static class MenuArt
+    {
+        const int Size = 160;
+        static readonly Dictionary<string, Texture2D> Cache = new Dictionary<string, Texture2D>();
+        static Color[] _px;
+
+        public static Texture2D Icon(string mode)
+        {
+            if (Cache.TryGetValue(mode, out Texture2D t) && t != null) return t;
+            _px = new Color[Size * Size];
+            for (int i = 0; i < _px.Length; i++) _px[i] = new Color(1f, 1f, 1f, 0f);
+            Paint(mode);
+            t = new Texture2D(Size, Size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+            t.SetPixels(_px);
+            t.Apply(true);
+            _px = null;
+            Cache[mode] = t;
+            return t;
+        }
+
+        static readonly Color White = Color.white;
+        static readonly Color Ink = new Color(0.2f, 0.2f, 0.38f);
+        static readonly Color Gold = new Color(1f, 0.82f, 0.25f);
+        static readonly Color DeepGold = new Color(0.93f, 0.62f, 0.12f);
+
+        static void Paint(string mode)
+        {
+            switch (mode)
+            {
+                case "obstacle_race": // 계단 발판을 뛰어넘는 공과 깃발
+                    Box(0.2f, 0.2f, 0.15f, 0.1f, 0.04f, 0f, White);
+                    Box(0.5f, 0.28f, 0.11f, 0.18f, 0.04f, 0f, White);
+                    Box(0.8f, 0.36f, 0.13f, 0.26f, 0.04f, 0f, White);
+                    Disc(0.34f, 0.66f, 0.13f, Gold);
+                    Box(0.34f, 0.66f, 0.125f, 0.03f, 0.02f, 25f, new Color(1f, 0.45f, 0.55f));
+                    Box(0.74f, 0.77f, 0.018f, 0.17f, 0.015f, 0f, Ink);
+                    Box(0.85f, 0.86f, 0.1f, 0.07f, 0.02f, 0f, new Color(0.35f, 0.85f, 0.5f));
+                    break;
+                case "survival": // 하트
+                    Disc(0.348f, 0.602f, 0.215f, White);
+                    Disc(0.652f, 0.602f, 0.215f, White);
+                    Box(0.5f, 0.45f, 0.215f, 0.215f, 0.03f, 45f, White);
+                    Disc(0.366f, 0.596f, 0.16f, new Color(1f, 0.36f, 0.45f));
+                    Disc(0.634f, 0.596f, 0.16f, new Color(1f, 0.36f, 0.45f));
+                    Box(0.5f, 0.462f, 0.163f, 0.163f, 0.02f, 45f, new Color(1f, 0.36f, 0.45f));
+                    Disc(0.32f, 0.65f, 0.045f, White);
+                    break;
+                case "racing": // 체크무늬 깃발
+                    Box(0.2f, 0.48f, 0.028f, 0.4f, 0.025f, 0f, Ink);
+                    Box(0.56f, 0.64f, 0.34f, 0.24f, 0.03f, 0f, White);
+                    for (int r = 0; r < 3; r++)
+                    for (int c = 0; c < 4; c++)
+                        if ((r + c) % 2 == 0) Box(0.305f + c * 0.17f, 0.48f + r * 0.16f, 0.085f, 0.08f, 0.005f, 0f, Ink);
+                    break;
+                case "coop": // 손잡은 두 친구
+                    Buddy(0.29f, new Color(1f, 0.66f, 0.74f));
+                    Buddy(0.71f, new Color(0.55f, 0.8f, 1f));
+                    Disc(0.5f, 0.36f, 0.075f, White);
+                    break;
+                case "party": // 금화 더미와 보석
+                    Coin(0.3f, 0.3f);
+                    Coin(0.68f, 0.32f);
+                    Coin(0.48f, 0.5f);
+                    Box(0.72f, 0.76f, 0.1f, 0.1f, 0.02f, 45f, White);
+                    Box(0.72f, 0.76f, 0.07f, 0.07f, 0.01f, 45f, new Color(0.3f, 0.85f, 0.95f));
+                    break;
+            }
+        }
+
+        static void Buddy(float x, Color c)
+        {
+            Disc(x, 0.64f, 0.215f, White);
+            Box(x, 0.32f, 0.18f, 0.2f, 0.15f, 0f, White);
+            Disc(x, 0.64f, 0.18f, c);
+            Box(x, 0.32f, 0.145f, 0.165f, 0.13f, 0f, c);
+            Disc(x - 0.07f, 0.64f, 0.03f, Ink);
+            Disc(x + 0.07f, 0.64f, 0.03f, Ink);
+        }
+
+        static void Coin(float x, float y)
+        {
+            Disc(x, y, 0.21f, White);
+            Disc(x, y, 0.18f, DeepGold);
+            Disc(x, y + 0.012f, 0.15f, Gold);
+            Box(x, y + 0.012f, 0.025f, 0.075f, 0.02f, 0f, DeepGold);
+        }
+
+        static void Disc(float cx, float cy, float r, Color c) => Fill((x, y) => Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) - r, c);
+
+        /// <summary>둥근 네모 (hw·hh = 절반 크기, angle = 도)</summary>
+        static void Box(float cx, float cy, float hw, float hh, float round, float angle, Color c)
+        {
+            float cos = Mathf.Cos(angle * Mathf.Deg2Rad), sin = Mathf.Sin(angle * Mathf.Deg2Rad);
+            Fill((x, y) =>
+            {
+                float dx = x - cx, dy = y - cy;
+                float qx = Mathf.Abs(dx * cos + dy * sin) - hw + round, qy = Mathf.Abs(-dx * sin + dy * cos) - hh + round;
+                return new Vector2(Mathf.Max(qx, 0f), Mathf.Max(qy, 0f)).magnitude + Mathf.Min(Mathf.Max(qx, qy), 0f) - round;
+            }, c);
+        }
+
+        static void Fill(System.Func<float, float, float> distance, Color c)
+        {
+            for (int y = 0; y < Size; y++)
+            for (int x = 0; x < Size; x++)
+            {
+                float a = Mathf.Clamp01(0.5f - distance((x + 0.5f) / Size, (y + 0.5f) / Size) * Size);
+                if (a <= 0f) continue;
+                Color old = _px[y * Size + x];
+                float outA = a + old.a * (1f - a);
+                Color mix = (c * a + old * (old.a * (1f - a))) / outA;
+                mix.a = outA;
+                _px[y * Size + x] = mix;
+            }
+        }
+    }
+}

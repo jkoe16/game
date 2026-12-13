@@ -14,6 +14,15 @@ namespace PartyWorld.Game
 
         static UniversalRenderPipelineAsset Urp => GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
 
+        /// <summary>그늘진 곳의 밝기 (맵과 메뉴 캐릭터가 같은 값을 쓴다)</summary>
+        public static void ApplyAmbient()
+        {
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.62f, 0.7f, 0.9f);
+            RenderSettings.ambientEquatorColor = new Color(0.62f, 0.6f, 0.7f);
+            RenderSettings.ambientGroundColor = new Color(0.45f, 0.4f, 0.45f);
+        }
+
         public static void ApplyWorld(GameMap map, Camera cam, Light sun)
         {
             Color horizon = Color.Lerp(map.SkyColor, Color.white, 0.62f);
@@ -22,10 +31,7 @@ namespace PartyWorld.Game
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogStartDistance = 45f;
             RenderSettings.fogEndDistance = 170f;
-            RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.7f, 0.9f);
-            RenderSettings.ambientEquatorColor = new Color(0.62f, 0.6f, 0.7f);
-            RenderSettings.ambientGroundColor = new Color(0.45f, 0.4f, 0.45f);
+            ApplyAmbient();
             if (sun != null)
             {
                 sun.color = new Color(1f, 0.95f, 0.86f);

@@ -233,6 +233,17 @@ namespace PartyWorld.Modes
 
         public virtual Vector3 SpectatorPoint() => Map.GetSpawnPoint(0);
 
+        /// <summary>봇이 지금 가장 앞선 사람보다 앞에 있는지 (레이스에서 봇 속도 조절용)</summary>
+        public bool IsAheadOfHumans(int botId)
+        {
+            foreach (Entry e in Ranked())
+            {
+                if (e.PeerId == botId) return true;
+                if (!Game.BotBrain.IsBot(e.PeerId)) return false;
+            }
+            return false;
+        }
+
         public List<Entry> PlayingEntries() =>
             Entries.Values.Where(e => e.Status == "playing" || e.Status == "finished" || e.Status == "out").ToList();
 
@@ -504,6 +515,8 @@ namespace PartyWorld.Modes
         public int MinPlayers = -1;
         public float WaitSec = -1, CountdownSec = -1, RoundSec = -1, ResultsSec = -1;
         public string Lobby = "";
+        /// <summary>미니게임에서 봇을 넣어 맞출 전체 인원 (0 = 봇 없음)</summary>
+        public int FillTo;
         /// <summary>로비용: 모드 → 서버 주소 (예: ":7781")</summary>
         public Dictionary<string, string> Routes = new Dictionary<string, string>();
     }

@@ -115,8 +115,12 @@ namespace PartyWorld.Game
             if (!_server.StartServer()) Application.Quit(1);
         }
 
+        /// <summary>미니게임에 사람이 모자라면 봇으로 이만큼 채운다</summary>
+        const int DefaultFill = 4;
+
         /// <summary>
         /// 모드 인자: --min-players --wait --countdown --round --results (초, 테스트용 단축)
+        /// --bots=4 (사람이 모자라면 봇으로 채울 전체 인원, 0 = 봇 없음)
         /// --lobby=:7777 (결과 후 돌아갈 로비, 미니게임 기본값 :7777) --routes=all 또는 obstacle_race=:7781,survival=:7782 (로비 포털)
         /// </summary>
         static Modes.ModeConfig ModeArgs(string modeId)
@@ -127,6 +131,7 @@ namespace PartyWorld.Game
             if (float.TryParse(ArgValue("--countdown"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float cd)) c.CountdownSec = cd;
             if (float.TryParse(ArgValue("--round"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float r)) c.RoundSec = r;
             if (float.TryParse(ArgValue("--results"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float rs)) c.ResultsSec = rs;
+            c.FillTo = int.TryParse(ArgValue("--bots"), out int fill) ? Mathf.Clamp(fill, 0, 8) : modeId == "lobby" ? 0 : DefaultFill;
             c.Lobby = ArgValue("--lobby") ?? (modeId == "lobby" ? "" : ":" + Net.NetConfig.DefaultPort);
             if (c.Lobby == "none") c.Lobby = "";
             string routes = ArgValue("--routes") ?? "";

@@ -1,0 +1,285 @@
+using System;
+using System.Collections.Generic;
+using PartyWorld.Auth;
+using PartyWorld.Maps;
+using PartyWorld.Modes;
+using PartyWorld.Net;
+using PartyWorld.Player;
+using UnityEngine;
+
+namespace PartyWorld.Game
+{
+    /// <summary>
+    /// 미니게임 빈자리를 채우는 컴퓨터 상대. 사람과 똑같이 "입력"만 만들고 이동·판정은 같은 규칙을 탄다 (특혜 없음).
+    /// 서버(GameServer)와 오프라인 연습(OfflineHost)이 함께 쓴다.
+    /// 봇마다 실력이 달라 출발 반응, 달리는 속도, 장애물을 못 보고 맞는 비율이 다르다.
+    /// </summary>
+    public class BotBrain
+    {
+        public const int FirstId = 900001;
+        static readonly string[] Names = { "토리봇", "몽실봇", "콩이봇", "보리봇", "두부봇", "감자봇", "라떼봇", "쿠키봇" };
+
+        public readonly int Id;
+        public readonly string Nickname;
+        public readonly int Color, Hat;
+        /// <summary>0 = 서툼, 1 = 잘함</summary>
+        public readonly float Skill;
+
+        readonly System.Random _rng;
+        int _startDelay;
+        int _hintSeen = -1000;
+        bool _missHint;
+        int _stuckTicks;
+        Vector3 _progressPos;
+        int _progressTick;
+        int _wanderUntil;
+        Vector2 _wanderDir;
+        float[] _coin;
+        int _coinUntil;
+        int _chaseId, _chaseUntil, _nextChase;
+        int _nextShove;
+        float _pace = 1f;
+        int _nextPace;
+        string _phase = "";
+        int _emoteAt;
+
+        public BotBrain(int index, System.Random rng)
+        {
+            _rng = new System.Random(rng.Next());
+            Id = FirstId + index;
+            Nickname = Names[index % Names.Length];
+            Color = index % 8;
+            Hat = index % 5;
+            // 한 방의 봇 실력이 고르게 섞이게: 잘함, 서툼, 보통 순
+            Skill = Mathf.Clamp01(new[] { 0.85f, 0.25f, 0.55f }[index % 3] + (float)(_rng.NextDouble() - 0.5) * 0.2f);
+        }
+
+        float Roll() => (float)_rng.NextDouble();
+
+        /// <summary>이번 틱의 입력. state = 모드 공개 상태(조금 늦어도 된다)</summary>
+        public PlayerInputFrame Think(PlayerBody body, GameMap map, GameMode mode, Dictionary<string, object> state, int tick)
+        {
+            var inp = new PlayerInputFrame();
+            if (_phase != mode.Phase)
+            {
+                _phase = mode.Phase;
+                _startDelay = tick + _rng.Next(6, 40);
+                _emoteAt = _phase == "results" ? tick + _rng.Next(20, 120) : 0;
+                _progressTick = tick;
+                _progressPos = body.transform.position;
+                _nextChase = tick + _rng.Next(240, 600);
+                _chaseUntil = _wanderUntil = 0;
+                _coin = null;
+            }
+            if (body.Frozen || body.StunTime > 0f || tick < _startDelay) return inp;
+            if (mode.Phase != "playing" || !mode.Entries.TryGetValue(Id, out Entry me) || me.Status != "playing") return inp;
+
+            Vector3 pos = body.transform.position;
+            Vector3? goal = Goal(pos, map, mode, state, tick);
+            Shove(ref inp, pos, mode, tick);
+            if (goal == null) return inp;
+
+            var to = new Vector2(goal.Value.x - pos.x, goal.Value.z - pos.z);
+            bool far = to.magnitude > 0.6f;
+            Vector2 dir = far ? to.normalized : Vector2.zero;
+            if (to.magnitude > 1.5f) CheckProgress(pos, tick);
+            else Progressed(pos, tick);
+            bool wander = tick < _wanderUntil;
+            if (wander) dir = _wanderDir;
+            inp.SetMove(dir * Pace(mode, tick));
+
+            float speed = new Vector2(body.Velocity.x, body.Velocity.z).magnitude;
+            _stuckTicks = far && speed < 1.5f ? _stuckTicks + 1 : 0;
+            inp.Jump = _stuckTicks > 8 || wander || goal.Value.y - pos.y > 0.8f || (Race(mode) && to.magnitude > 1.5f && tick % 40 == Id % 40);
+
+            int hint = map.BotHint(pos, new Vector3(dir.x, 0f, dir.y), tick + 1);
+            if (hint != 0)
+            {
+                // 장애물을 새로 만날 때마다 한 번만 정한다: 못 보고 맞거나, 제때 피하거나
+                if (tick - _hintSeen > 20) _missHint = Roll() < MissChance(mode);
+                _hintSeen = tick;
+                if (hint == 1 && !_missHint) inp.Jump = true;
+                else if (hint == 2 && !_missHint)
+                {
+                    inp.SetMove(Vector2.zero);
+                    inp.Jump = false;
+                    _stuckTicks = 0;
+                    Progressed(pos, tick);
+                }
+            }
+            return inp;
+        }
+
+        /// <summary>지금 할 감정표현 번호 (-1 = 없음). 결과 화면에서 한 번: 이기면 만세, 지면 아쉬워하기나 손 흔들기</summary>
+        public int TakeEmote(GameMode mode, int tick)
+        {
+            if (_emoteAt == 0 || tick < _emoteAt) return -1;
+            _emoteAt = 0;
+            foreach (Dictionary<string, object> r in mode.LastResults)
+            {
+                if ((int)MiniJson.Long(r, "peer_id") == Id) return r["win"] is bool w && w ? _rng.Next(1, 3) : _rng.Next(2) * 3;
+            }
+            return -1;
+        }
+
+        static bool Race(GameMode mode) => mode is ObstacleRaceMode || mode is RacingMode;
+
+        float MissChance(GameMode mode)
+        {
+            if (mode is CoopMode) return 0.03f;
+            return mode is SurvivalMode ? Mathf.Lerp(0.12f, 0.03f, Skill) : Mathf.Lerp(0.3f, 0.08f, Skill);
+        }
+
+        /// <summary>달리는 세기. 레이스에서 사람보다 앞서 있으면 조금 늦춰 끝까지 접전이 되게 한다</summary>
+        float Pace(GameMode mode, int tick)
+        {
+            if (tick < _nextPace) return _pace;
+            _nextPace = tick + 30;
+            _pace = Mathf.Lerp(0.86f, 1f, Skill);
+            if (mode is CoopMode || mode is SurvivalMode) _pace = 1f;
+            else if (Race(mode) && mode.IsAheadOfHumans(Id)) _pace *= 0.9f;
+            return _pace;
+        }
+
+        // ------------------------------------------------------------------ 어디로 갈까
+
+        Vector3? Goal(Vector3 pos, GameMap map, GameMode mode, Dictionary<string, object> state, int tick)
+        {
+            if (mode is PartyCoinsMode party) return CoinGoal(pos, party, tick);
+            if (mode is CoopMode coop) return PlateGoal(coop, map, state);
+            if (mode is SurvivalMode)
+            {
+                Vector3? prey = ChaseGoal(pos, mode, tick);
+                if (prey != null) return prey;
+            }
+            return map.GetBotTarget(pos, state, Id);
+        }
+
+        /// <summary>가치가 크고 가까운 보물. 봇마다 조금씩 다르게 골라 한곳에 몰리지 않는다</summary>
+        Vector3? CoinGoal(Vector3 pos, PartyCoinsMode mode, int tick)
+        {
+            if (_coin == null || _coin[3] < 0.5f || tick >= _coinUntil)
+            {
+                float[] skip = _coin != null && _coin[3] > 0.5f ? _coin : null; // 4초 넘게 못 주운 것은 포기
+                _coin = null;
+                float best = 0f;
+                foreach (float[] c in mode.Coins)
+                {
+                    // 높은 발판의 보석과 숨은 상자는 사람이 찾는 재미로 남겨 둔다
+                    if (c == skip || c[3] < 0.5f || c[1] > 3f || c[4] >= 10f) continue;
+                    float d = Vector3.Distance(pos, new Vector3(c[0], c[1], c[2]));
+                    float want = c[4] / (d + 2f) * Mathf.Lerp(0.6f, 1.4f, Roll());
+                    if (want <= best) continue;
+                    best = want;
+                    _coin = c;
+                }
+                _coinUntil = tick + 240;
+            }
+            return _coin == null ? (Vector3?)null : new Vector3(_coin[0], _coin[1] - 1f, _coin[2]);
+        }
+
+        /// <summary>
+        /// 협동: 사람이 선 발판은 비켜 주고 남은 발판을 봇끼리 번호 순으로 나눠 맡는다.
+        /// 사람이 아직 안 골랐으면 봇이 먼저 채우고 마지막 하나가 사람 몫으로 남는다.
+        /// </summary>
+        Vector3? PlateGoal(CoopMode mode, GameMap map, Dictionary<string, object> state)
+        {
+            var rooms = (CoopRoomsMap)map;
+            if (mode.Stage >= rooms.StagePlates.Count) return map.GetBotTarget(Vector3.zero, state, Id);
+            Vector3[] plates = rooms.StagePlates[mode.Stage];
+            var free = new List<int>(CoopMode.ActivePlates(mode.Stage, mode.Step, mode.Required));
+            var bots = new List<int>();
+            foreach (Entry e in mode.Entries.Values)
+            {
+                if (e.Status != "playing") continue;
+                if (IsBot(e.PeerId))
+                {
+                    bots.Add(e.PeerId);
+                    continue;
+                }
+                Vector3 p = mode.Server.GetPlayerPos(e.PeerId);
+                int on = free.FindIndex(k => Flat(plates[k] - p) < CoopRoomsMap.PlateRadius + 0.3f);
+                if (on >= 0) free.RemoveAt(on);
+            }
+            bots.Sort();
+            foreach (int id in bots)
+            {
+                if (free.Count == 0) break;
+                Vector3 p = mode.Server.GetPlayerPos(id);
+                int pick = 0;
+                for (int i = 1; i < free.Count; i++)
+                {
+                    if (Flat(plates[free[i]] - p) < Flat(plates[free[pick]] - p)) pick = i;
+                }
+                if (id == Id) return plates[free[pick]];
+                free.RemoveAt(pick);
+            }
+            return plates[0];
+        }
+
+        /// <summary>생존: 가끔 가까운 사람에게 다가가 밀친다. 너무 바깥이면 쫓지 않는다</summary>
+        Vector3? ChaseGoal(Vector3 pos, GameMode mode, int tick)
+        {
+            if (tick >= _nextChase)
+            {
+                _nextChase = tick + _rng.Next(300, 780);
+                float best = 8f;
+                _chaseUntil = 0;
+                foreach (Entry e in mode.Entries.Values)
+                {
+                    if (e.PeerId == Id || e.Status != "playing") continue;
+                    float d = Flat(mode.Server.GetPlayerPos(e.PeerId) - pos);
+                    if (d >= best) continue;
+                    best = d;
+                    _chaseId = e.PeerId;
+                    _chaseUntil = tick + 150;
+                }
+            }
+            if (tick >= _chaseUntil || !mode.Entries.TryGetValue(_chaseId, out Entry t) || t.Status != "playing") return null;
+            Vector3 p = mode.Server.GetPlayerPos(_chaseId);
+            return Flat(p) < 8f ? p : (Vector3?)null;
+        }
+
+        /// <summary>앞에 상대가 있으면 가끔 밀친다 (규칙·쿨다운은 모드가 정한다)</summary>
+        void Shove(ref PlayerInputFrame inp, Vector3 pos, GameMode mode, int tick)
+        {
+            if (!mode.AllowShove || tick < _nextShove) return;
+            foreach (Entry e in mode.Entries.Values)
+            {
+                if (e.PeerId == Id || e.Status != "playing") continue;
+                Vector3 d = mode.Server.GetPlayerPos(e.PeerId) - pos;
+                if (Flat(d) > 2f || Mathf.Abs(d.y) > 1.5f) continue;
+                inp.Interact = true;
+                _nextShove = tick + _rng.Next(150, 420);
+                return;
+            }
+        }
+
+        // ------------------------------------------------------------------ 막힘 풀기
+
+        void Progressed(Vector3 pos, int tick)
+        {
+            _progressPos = pos;
+            _progressTick = tick;
+        }
+
+        /// <summary>2.5초 동안 1.5m도 못 갔으면 잠깐 아무 방향으로나 뛰어 빠져나온다</summary>
+        void CheckProgress(Vector3 pos, int tick)
+        {
+            if (Flat(pos - _progressPos) > 1.5f)
+            {
+                Progressed(pos, tick);
+                return;
+            }
+            if (tick - _progressTick < 150) return;
+            Progressed(pos, tick);
+            float a = Roll() * Mathf.PI * 2f;
+            _wanderDir = new Vector2(Mathf.Sin(a), Mathf.Cos(a));
+            _wanderUntil = tick + 30;
+        }
+
+        static float Flat(Vector3 v) => new Vector2(v.x, v.z).magnitude;
+
+        public static bool IsBot(int peerId) => peerId >= FirstId;
+    }
+}

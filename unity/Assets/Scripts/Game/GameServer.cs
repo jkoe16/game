@@ -53,6 +53,8 @@ namespace PartyWorld.Game
             public int LastInputMs;
             public int LostInputs;
             public int ExtrapolatedRun;
+            /// <summary>컴퓨터 상대면 그 두뇌 (연결·계정 없음)</summary>
+            public BotBrain Bot;
             /// <summary>지금 연결 번호 (재접속하면 바뀜). PeerId는 처음 연결 번호로 고정된 게임 속 번호</summary>
             public int Conn;
             public string SessionToken = "";
@@ -78,6 +80,11 @@ namespace PartyWorld.Game
         public string ServiceAccountPath = "";
         public int Tick { get; private set; }
         public int PlayerCount => _players.Count;
+        public int BotCount { get; private set; }
+        /// <summary>정원 계산은 사람만 센다 (봇은 자리를 비켜 준다)</summary>
+        int HumanCount => _players.Count - BotCount;
+        readonly System.Random _botRng = new System.Random();
+        Dictionary<string, object> _botState;
         public int ListeningPort => _net != null ? _net.Port : 0;
         public GameMap Map { get; private set; }
 
@@ -155,16 +162,23 @@ namespace PartyWorld.Game
             if (_net == null) return;
             PumpNetwork();
             Tick++;
-            if (Tick % 30 == 0) CheckTimeouts();
+            if (Tick % 30 == 0)
+            {
+                CheckTimeouts();
+                FillWithBots();
+            }
+            if (BotCount > 0 && (_botState == null || Tick % 6 == 0)) _botState = Mode.PublicState();
             float dt = Time.fixedDeltaTime;
             Map.RoundStartTick = Mode.RoundStartTick;
             Map.UpdateWorld(Tick);
             foreach (ServerPlayer sp in _players.Values)
             {
                 sp.Body.Frozen = sp.AwaySinceMs > 0 || Mode.IsFrozen(sp.PeerId);
-                StepPlayer(sp, dt);
+                if (sp.Bot != null) SimulateOne(sp, sp.Bot.Think(sp.Body, Map, Mode, _botState, Tick), dt);
+                else StepPlayer(sp, dt);
             }
             Mode.ServerTick(Tick);
+            if (BotCount > 0 && Mode.Phase == "results") BotEmotes();
             if (Tick % NetConfig.SnapshotEveryNTicks == 0) SendSnapshot();
             if (Mode.Dirty || Tick % 30 == 0) BroadcastModeState();
         }
@@ -252,6 +266,7 @@ namespace PartyWorld.Game
         void RemovePlayer(ServerPlayer sp)
         {
             if (!_players.Remove(sp.PeerId)) return;
+            if (sp.Bot != null) BotCount--;
             _connToPlayer.Remove(sp.Conn);
             _ = RecordSession(sp);
             Mode.OnPlayerLeft(sp.PeerId);
@@ -274,6 +289,7 @@ namespace PartyWorld.Game
 
             foreach (ServerPlayer sp in new List<ServerPlayer>(_players.Values))
             {
+                if (sp.Bot != null) continue;
                 if (sp.AwaySinceMs > 0)
                 {
                     if (now - sp.AwaySinceMs > ReconnectGraceMs)
@@ -315,7 +331,7 @@ namespace PartyWorld.Game
                 return;
             }
             ServerPlayer resumeSp = FindResumable(d.resume);
-            if (_players.Count >= MaxPlayers && resumeSp == null)
+            if (HumanCount >= MaxPlayers && resumeSp == null)
             {
                 Reject(peerId, "room_full");
                 return;
@@ -390,7 +406,7 @@ namespace PartyWorld.Game
                 color = Appearance.AllowedColor(color, Mathf.Max(level, 1));
                 hat = Appearance.AllowedHat(hat, Mathf.Max(level, 1));
             }
-            if (_players.Count >= MaxPlayers)
+            if (HumanCount >= MaxPlayers)
             {
                 Reject(peerId, "room_full");
                 return;
@@ -418,12 +434,7 @@ namespace PartyWorld.Game
                 RateWindowMs = NowMs,
                 LastInputMs = NowMs,
             };
-            var bodyGo = new GameObject("P" + peerId);
-            bodyGo.transform.SetParent(_playersRoot, false);
-            bodyGo.AddComponent<CharacterController>();
-            sp.Body = bodyGo.AddComponent<PlayerBody>();
-            sp.Body.PeerId = peerId;
-            sp.Body.World = Map;
+            sp.Body = NewBody(peerId);
             _players[peerId] = sp;
             _connToPlayer[peerId] = peerId;
             sp.Body.Teleport(Mode.OnPlayerJoined(peerId, nickname));
@@ -448,6 +459,76 @@ namespace PartyWorld.Game
                 if (id != peerId) _net.SendText(id, joined);
             }
             Debug.Log($"[SERVER] player {peerId} joined as '{nickname}' ({sp.Platform}) [{_players.Count}/{MaxPlayers}]");
+        }
+
+        // ------------------------------------------------------------------ 봇 (빈자리 채우기)
+
+        /// <summary>
+        /// 기다리는 동안 사람이 모자라면 봇을 0.5초에 하나씩 넣어 ModeCfg.FillTo 명을 맞춘다.
+        /// 사람이 더 들어오면 봇이 빠지고, 사람이 모두 나가면 봇도 모두 나간다.
+        /// </summary>
+        void FillWithBots()
+        {
+            if (Mode.IsLobby || ModeCfg.FillTo <= 0) return;
+            if (HumanCount == 0)
+            {
+                foreach (ServerPlayer sp in new List<ServerPlayer>(_players.Values)) RemovePlayer(sp);
+                _botState = null;
+                return;
+            }
+            if (Mode.Phase != "waiting") return;
+            int want = Mathf.Max(0, Mathf.Min(ModeCfg.FillTo, MaxPlayers) - HumanCount);
+            if (BotCount < want) AddBot();
+            while (BotCount > want)
+            {
+                ServerPlayer last = null;
+                foreach (ServerPlayer sp in _players.Values)
+                {
+                    if (sp.Bot != null && (last == null || sp.PeerId > last.PeerId)) last = sp;
+                }
+                RemovePlayer(last);
+            }
+        }
+
+        void AddBot()
+        {
+            int i = 0;
+            while (_players.ContainsKey(BotBrain.FirstId + i)) i++;
+            var brain = new BotBrain(i, _botRng);
+            var sp = new ServerPlayer
+            {
+                PeerId = brain.Id, Bot = brain, Nickname = brain.Nickname, Color = brain.Color, Hat = brain.Hat,
+                Platform = "bot", JoinedMs = NowMs, SpawnIndex = FreeSpawnIndex(),
+            };
+            sp.Body = NewBody(brain.Id);
+            _players[brain.Id] = sp;
+            BotCount++;
+            sp.Body.Teleport(Mode.OnPlayerJoined(brain.Id, brain.Nickname));
+            Count("bots");
+            string joined = new ControlMessage { t = "joined", player = Info(sp) }.ToJson();
+            foreach (int id in ActiveIds()) _net.SendText(id, joined);
+        }
+
+        void BotEmotes()
+        {
+            foreach (ServerPlayer sp in _players.Values)
+            {
+                int emote = sp.Bot != null ? sp.Bot.TakeEmote(Mode, Tick) : -1;
+                if (emote < 0) continue;
+                string msg = new ControlMessage { t = "emote", peer_id = sp.PeerId, emote = emote }.ToJson();
+                foreach (int id in ActiveIds()) _net.SendText(id, msg);
+            }
+        }
+
+        PlayerBody NewBody(int peerId)
+        {
+            var go = new GameObject("P" + peerId);
+            go.transform.SetParent(_playersRoot, false);
+            go.AddComponent<CharacterController>();
+            var body = go.AddComponent<PlayerBody>();
+            body.PeerId = peerId;
+            body.World = Map;
+            return body;
         }
 
         static string NewSessionToken()
@@ -764,7 +845,7 @@ namespace PartyWorld.Game
 
         public void NotifyPlayer(int peerId, string text)
         {
-            if (_players.TryGetValue(peerId, out ServerPlayer sp) && !sp.Kicked && sp.AwaySinceMs == 0)
+            if (_players.TryGetValue(peerId, out ServerPlayer sp) && sp.Bot == null && !sp.Kicked && sp.AwaySinceMs == 0)
             {
                 _net.SendText(sp.Conn, new ControlMessage { t = "notice", text = text }.ToJson());
             }
@@ -773,7 +854,7 @@ namespace PartyWorld.Game
         /// <summary>다른 서버(로비/미니게임)로 보낸다. 클라이언트가 스스로 끊고 새 주소로 접속.</summary>
         public void TransferPlayer(int peerId, string route, string target)
         {
-            if (!_players.TryGetValue(peerId, out ServerPlayer sp) || sp.Kicked || sp.AwaySinceMs > 0) return;
+            if (!_players.TryGetValue(peerId, out ServerPlayer sp) || sp.Bot != null || sp.Kicked || sp.AwaySinceMs > 0) return;
             Count("transfers");
             Debug.Log($"[SERVER] transfer {peerId} ({sp.Nickname}) -> {route} [{target}]");
             _net.SendText(sp.Conn, new ControlMessage { t = "transfer", route = route, target = target }.ToJson());

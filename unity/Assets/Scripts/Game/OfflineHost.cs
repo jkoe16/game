@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using PartyWorld.Maps;
 using PartyWorld.Modes;
+using PartyWorld.Net;
 using PartyWorld.Player;
 using UnityEngine;
 
@@ -8,7 +9,7 @@ namespace PartyWorld.Game
 {
     /// <summary>
     /// 오프라인(서버 없음) 연습에서 게임 모드 규칙을 로컬로 실행한다 (Godot OfflineHost 이식).
-    /// 모드가 서버에 부탁하는 일(IModeHost)을 내 캐릭터 한 명에 대해 흉내 낸다.
+    /// 모드가 서버에 부탁하는 일(IModeHost)을 내 캐릭터와 컴퓨터 상대(봇)에 대해 흉내 낸다.
     /// 혼자 광장의 미니게임 문, "레이스 연습" 버튼이 이것으로 돌아간다. 틱 기준 = 로컬 컨트롤러의 seq.
     /// </summary>
     public class OfflineHost : MonoBehaviour, IModeHost
@@ -21,6 +22,18 @@ namespace PartyWorld.Game
         GameMode _mode;
         int _peerId;
         string _pendingTransfer = "";
+
+        /// <summary>미니게임 연습에서 함께 하는 봇 수</summary>
+        const int BotOpponents = 3;
+
+        class Bot
+        {
+            public BotBrain Brain;
+            public PlayerBody Body;
+        }
+
+        readonly Dictionary<int, Bot> _bots = new Dictionary<int, Bot>();
+        Dictionary<string, object> _state;
 
         public GameMode Mode => _mode;
 
@@ -39,7 +52,15 @@ namespace PartyWorld.Game
             Vector3 pos = _mode.OnPlayerJoined(_peerId, client.Nickname);
             if (client.LocalBody != null) client.LocalBody.Teleport(pos);
             if (client.Controller != null)
+            {
                 client.Controller.FellHandler = () => _mode.OnFell(_peerId) ?? _mode.SpectatorPoint();
+                client.Controller.Interacted += OnInteract;
+            }
+            if (!_mode.IsLobby)
+            {
+                var rng = new System.Random();
+                for (int i = 0; i < BotOpponents; i++) AddBot(new BotBrain(i, rng));
+            }
             Push();
         }
 
@@ -51,8 +72,65 @@ namespace PartyWorld.Game
             _client.SetOfflineTick(tick);
             _mode.ServerTick(tick);
             _client.LocalBody.Frozen = _mode.IsFrozen(_peerId);
+            StepBots(tick);
             if (_mode.Dirty || tick % 30 == 0) Push();
         }
+
+        // ------------------------------------------------------------------ 봇
+
+        void AddBot(BotBrain brain)
+        {
+            var go = new GameObject("Bot " + brain.Nickname);
+            go.transform.SetParent(_map.transform, false);
+            go.AddComponent<CharacterController>();
+            var body = go.AddComponent<PlayerBody>();
+            body.PeerId = brain.Id;
+            body.World = _map;
+            _bots[brain.Id] = new Bot { Brain = brain, Body = body };
+            Vector3 pos = _mode.OnPlayerJoined(brain.Id, brain.Nickname);
+            body.Teleport(pos);
+            _client.AddOfflineRemote(new PlayerInfo
+            {
+                peer_id = brain.Id, nickname = brain.Nickname, platform = "bot", color = brain.Color, hat = brain.Hat, pos = pos,
+            });
+        }
+
+        void StepBots(int tick)
+        {
+            if (_bots.Count == 0) return;
+            if (_state == null || tick % 6 == 0) _state = _mode.PublicState();
+            foreach (Bot b in _bots.Values)
+            {
+                int id = b.Brain.Id;
+                b.Body.Frozen = _mode.IsFrozen(id);
+                PlayerInputFrame input = b.Brain.Think(b.Body, _map, _mode, _state, tick);
+                b.Body.Simulate(input, Time.fixedDeltaTime, tick);
+                if (b.Body.transform.position.y < _map.KillHeight) b.Body.Teleport(_mode.OnFell(id) ?? _mode.SpectatorPoint());
+                else if (input.Interact && b.Body.StunTime <= 0f) Shove(id, b.Body);
+                int emote = b.Brain.TakeEmote(_mode, tick);
+                if (emote >= 0) _client.ShowOfflineEmote(id, emote);
+                _client.PushOfflineRemote(new SnapshotEntry
+                {
+                    Id = id, Tick = tick, Pos = b.Body.transform.position, Vel = b.Body.Velocity, Yaw = b.Body.FacingYaw,
+                    Flags = b.Body.OnFloor ? SnapshotEntry.FlagGrounded : (byte)0,
+                });
+            }
+        }
+
+        void OnInteract()
+        {
+            PlayerBody me = _client.LocalBody;
+            if (me != null && me.StunTime <= 0f && !me.Frozen) Shove(_peerId, me);
+        }
+
+        void Shove(int peerId, PlayerBody body)
+        {
+            List<int> hit = _mode.Shove(peerId, body.FacingYaw);
+            if (hit != null) _client.OnShove(peerId, string.Join(",", hit));
+        }
+
+        PlayerBody BodyOf(int peerId) =>
+            peerId == _peerId ? _client.LocalBody : _bots.TryGetValue(peerId, out Bot b) ? b.Body : null;
 
         void Update()
         {
@@ -71,18 +149,24 @@ namespace PartyWorld.Game
 
         // ------------------------------------------------------------------ 게임 모드가 쓰는 "서버" 일
 
-        public Vector3 GetPlayerPos(int peerId) =>
-            peerId == _peerId && _client.LocalBody != null ? _client.LocalBody.transform.position : Vector3.zero;
+        public Vector3 GetPlayerPos(int peerId)
+        {
+            PlayerBody b = BodyOf(peerId);
+            return b != null ? b.transform.position : Vector3.zero;
+        }
 
         public void TeleportPlayer(int peerId, Vector3 pos)
         {
-            if (peerId == _peerId && _client.LocalBody != null) _client.LocalBody.Teleport(pos);
+            PlayerBody b = BodyOf(peerId);
+            if (b == null) return;
+            b.Teleport(pos);
+            if (peerId != _peerId && _map.StartYaw != null) b.FacingYaw = _map.StartYaw.Value;
         }
 
         public void GiveItem(int peerId, string kind, float secs)
         {
-            if (peerId != _peerId || _client.LocalBody == null) return;
-            PlayerBody b = _client.LocalBody;
+            PlayerBody b = BodyOf(peerId);
+            if (b == null) return;
             switch (kind)
             {
                 case "speed": b.BoostTime = Mathf.Max(b.BoostTime, secs); break;
@@ -92,7 +176,7 @@ namespace PartyWorld.Game
         }
 
         public bool KnockPlayer(int peerId, Vector3 impulse, float stun) =>
-            peerId == _peerId && _client.LocalBody != null && _client.LocalBody.Knock(impulse, stun);
+            BodyOf(peerId) is PlayerBody b && b != null && b.Knock(impulse, stun);
 
         public void NotifyPlayer(int peerId, string text)
         {

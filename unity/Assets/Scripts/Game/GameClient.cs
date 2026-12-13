@@ -521,7 +521,20 @@ namespace PartyWorld.Game
             Sound.GameAudio.Play(Sound.Sfx.Shove);
         }
 
-        void OnShove(int from, string targets)
+        /// <summary>오프라인 연습의 봇 상대: 온라인의 다른 사람과 같은 방식으로 보여 준다</summary>
+        public void AddOfflineRemote(PlayerInfo info) => SpawnRemote(info);
+
+        public void PushOfflineRemote(SnapshotEntry e)
+        {
+            if (_remotes.TryGetValue(e.Id, out RemotePlayer r)) r.Push(e);
+        }
+
+        public void ShowOfflineEmote(int peerId, int emote)
+        {
+            if (_remotes.TryGetValue(peerId, out RemotePlayer r) && r.Visual != null) r.Visual.PlayEmote(emote);
+        }
+
+        public void OnShove(int from, string targets)
         {
             if (from != MyId && _remotes.TryGetValue(from, out RemotePlayer r) && r.Visual != null) r.Visual.PlayShove();
             foreach (string part in (targets ?? "").Split(','))

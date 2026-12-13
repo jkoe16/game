@@ -191,6 +191,7 @@ namespace PartyWorld.Game
         void Update()
         {
             UpdateHeadProps();
+            UpdateWind();
             if (_connectAt >= 0f && Time.realtimeSinceStartup >= _connectAt)
             {
                 _connectAt = -1f;
@@ -448,6 +449,7 @@ namespace PartyWorld.Game
                 }
             }
             _map.RenderItems(items);
+            ApplyRaceState(st);
         }
 
         /// <summary>서버가 다른 서버로 옮기라고 함: 같은 계정으로 새 주소에 다시 접속 (받는 쪽이 처리)</summary>
@@ -506,7 +508,7 @@ namespace PartyWorld.Game
                 string mode = ModeState != null ? Auth.MiniJson.Str(ModeState, "mode") : "";
                 if (mode == "" || mode == "lobby" || mode == "coop") return false;
                 string phase = Auth.MiniJson.Str(ModeState, "phase");
-                Dictionary<string, object> me = Auth.MiniJson.Obj(Auth.MiniJson.Obj(ModeState, "players"), MyId.ToString());
+                Dictionary<string, object> me = MyState;
                 return (phase == "playing" || phase == "waiting") && Auth.MiniJson.Str(me, "status") == phase;
             }
         }
@@ -581,6 +583,12 @@ namespace PartyWorld.Game
                 Sound.GameAudio.Play(Sound.Sfx.Boom, near);
                 return;
             }
+            if (kind == "slip")
+            {
+                Fx.Burst(at + Vector3.up * 0.4f, new Color(1f, 0.85f, 0.2f), 12, 6f, 0.22f);
+                Sound.GameAudio.Play(Sound.Sfx.Slip, near);
+                return;
+            }
             if (kind == "shock") Fx.Burst(at + Vector3.up * 0.5f, new Color(0.5f, 0.8f, 1f), 24, 10f, 0.24f);
             foreach (string part in (targets ?? "").Split(','))
             {
@@ -588,6 +596,59 @@ namespace PartyWorld.Game
             }
             if (_camera != null) _camera.Shake(0.22f * near);
             Sound.GameAudio.Play(Sound.Sfx.Bam, near);
+        }
+
+        // ------------------------------------------------------------------ 레이스 아이템·슬립스트림
+
+        Dictionary<string, object> MyState => ModeState == null ? null : Auth.MiniJson.Obj(Auth.MiniJson.Obj(ModeState, "players"), MyId.ToString());
+
+        /// <summary>들고 쓰는 아이템이 있는 놀이인지 (레이스 경기 중)</summary>
+        public bool HasItemSlot { get; private set; }
+        /// <summary>들고 있는 아이템 ("" = 없음)</summary>
+        public string HeldItem { get; private set; } = "";
+        /// <summary>앞사람 바람을 타는 중 (조금 더 버티면 빨라진다)</summary>
+        public bool Drafting { get; private set; }
+        public bool LastLap { get; private set; }
+        public RaceProps RaceProps { get; private set; }
+        float _usedAt = -10f;
+        float _windAt;
+
+        /// <summary>방금 쓴 아이템은 서버 답을 기다리지 않고 빈칸으로 보인다</summary>
+        public bool CanUseItem => HeldItem != "" && Time.time - _usedAt > 0.8f && LocalBody != null && LocalBody.StunTime <= 0f;
+
+        void ApplyRaceState(Dictionary<string, object> st)
+        {
+            Dictionary<string, object> me = MyState;
+            bool playing = Auth.MiniJson.Str(st, "phase") == "playing" && Auth.MiniJson.Str(me, "status") == "playing";
+            HasItemSlot = playing && me.ContainsKey("item");
+            string held = HasItemSlot ? Auth.MiniJson.Str(me, "item") : "";
+            if (held != HeldItem)
+            {
+                _usedAt = -10f;
+                if (held != "" && BotMode == "") Sound.GameAudio.Play(Sound.Sfx.Item);
+            }
+            HeldItem = held;
+            Drafting = playing && Auth.MiniJson.Long(me, "draft") == 1;
+            LastLap = playing && Auth.MiniJson.Str(st, "mode") == "racing" && Auth.MiniJson.Long(me, "lap") >= RacingMode.Laps - 1;
+            if (BotMode != "" || GameMap.Headless) return;
+            if (RaceProps == null)
+            {
+                if (!HasItemSlot) return;
+                RaceProps = new GameObject("RaceProps").AddComponent<RaceProps>();
+                RaceProps.transform.SetParent(_root, false);
+                RaceProps.Client = this;
+            }
+            RaceProps.Apply(st);
+        }
+
+        void OnUseItem() => _usedAt = Time.time;
+
+        void UpdateWind()
+        {
+            if (!Drafting || LocalBody == null || Time.time < _windAt) return;
+            _windAt = Time.time + 0.04f;
+            var v = new Vector3(LocalBody.Velocity.x, 0f, LocalBody.Velocity.z);
+            if (v.magnitude > 2f) Fx.Wind(LocalBody.transform.position, v.normalized);
         }
 
         // ------------------------------------------------------------------ 폭탄·왕관 표시
@@ -707,6 +768,8 @@ namespace PartyWorld.Game
             GraphicsTuning.ApplyWorld(_map, cam3, FindAnyObjectByType<Light>());
             Controller.Camera = _camera;
             Controller.Interacted += OnInteract;
+            Controller.ItemUsed += OnUseItem;
+            Controller.CanUse = () => CanUseItem;
             Controller.CanInteract = () => CanShove && Time.time >= _nextShove && LocalBody.StunTime <= 0f;
 
             _touch = new GameObject("TouchControls").AddComponent<TouchControls>();

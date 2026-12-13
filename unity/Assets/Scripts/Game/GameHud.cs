@@ -116,6 +116,7 @@ namespace PartyWorld.Game
             UpdateScore(c, now);
             DrawPops(s, sw, sh, now);
             DrawBomb(s, sw, sh, c);
+            DrawItem(s, sw, sh, c, now);
             DrawLevelUp(s, sw, sh, now);
 
             // 가운데 큰 글자: 1.7배에서 0.35초 동안 톡 튀며 줄어든다
@@ -237,6 +238,29 @@ namespace PartyWorld.Game
             float left = 2.5f - (now - _comboAt);
             if (_combo < 2 || left <= 0f) return;
             DrawShadowed(new Rect(0, sh * 0.7f, sw, 50 * s), $"{_combo}콤보", Mathf.RoundToInt(34 * s * (1f + 0.25f * Mathf.Clamp01(1f - (now - _comboAt) * 6f))), new Color(1f, 0.72f, 0.3f, Mathf.Clamp01(left)));
+        }
+
+        string _itemShown = "";
+        float _itemAt;
+
+        /// <summary>레이스: 들고 있는 아이템 칸(터치 화면은 버튼이 대신한다)과 슬립스트림 안내</summary>
+        void DrawItem(float s, float sw, float sh, GameClient c, float now)
+        {
+            if (c.Drafting) DrawShadowed(new Rect(0, sh * 0.68f, sw, 40 * s), "바람 타는 중...", Mathf.RoundToInt(26 * s), new Color(0.75f, 0.95f, 1f));
+            if (!c.HasItemSlot || UI.TouchControls.IsTouchActive) return;
+            string item = c.CanUseItem || c.LocalBody != null && c.LocalBody.StunTime > 0f ? c.HeldItem : "";
+            if (item != _itemShown)
+            {
+                _itemShown = item;
+                _itemAt = now;
+            }
+            float size = 92 * s, pop = item == "" ? 1f : Mathf.Lerp(1.45f, 1f, BackOut(Mathf.Clamp01((now - _itemAt) / 0.3f)));
+            var box = new Rect((sw - size) * 0.5f, sh - size - 46 * s, size, size);
+            UiStyle.Panel(box, new Color(0.16f, 0.17f, 0.36f, item == "" ? 0.35f : 0.75f));
+            if (item == "") return;
+            float icon = size * 0.8f * pop;
+            GUI.DrawTexture(new Rect(box.center.x - icon * 0.5f, box.center.y - icon * 0.5f, icon, icon), UI.MenuArt.Icon(item));
+            DrawShadowed(new Rect(box.x - 150 * s, box.y - 34 * s, size + 300 * s, 32 * s), $"Q  {Modes.GameMode.ItemName(item)} 쓰기", Mathf.RoundToInt(21 * s), new Color(1f, 0.92f, 0.5f));
         }
 
         /// <summary>폭탄 돌리기: 내가 들었으면 크게, 아니면 누가 들었는지</summary>

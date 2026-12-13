@@ -159,6 +159,9 @@ namespace PartyWorld.Sound
             bool playing = _client != null && !string.IsNullOrEmpty(_client.ModeId) && _client.ModeId != "lobby";
             Fade(_plaza, !playing);
             Fade(_race, playing);
+            // 레이싱 마지막 바퀴에는 음악이 빨라진다
+            float pitch = playing && _client.LastLap ? 1.18f : 1f;
+            _race.pitch = Mathf.MoveTowards(_race.pitch, pitch, Time.unscaledDeltaTime * 0.3f);
         }
 
         static void Fade(AudioSource src, bool on)

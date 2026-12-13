@@ -67,7 +67,8 @@ namespace PartyWorld.Tests
             public int Shielded = -1;
             public Vector3 GetPlayerPos(int id) => Pos[id];
             public void TeleportPlayer(int id, Vector3 pos) => Pos[id] = pos;
-            public void GiveItem(int id, string kind, float secs) { }
+            public readonly List<(int, string)> Given = new List<(int, string)>();
+            public void GiveItem(int id, string kind, float secs) => Given.Add((id, kind));
             public bool KnockPlayer(int id, Vector3 impulse, float stun)
             {
                 if (id == Shielded) return false;
@@ -169,6 +170,92 @@ namespace PartyWorld.Tests
             }
             CollectionAssert.AreEqual(new[] { 2, 3 }, host.Knocked, "날아간 2번이 3번을 넘어뜨림");
             CollectionAssert.Contains(host.Hits, "bowl");
+        }
+
+        static GameMode Race(FakeHost host)
+        {
+            GameMode m = ShoveMode(new RacingMode(), host, "playing", MakeMap("race_track"));
+            m.PhaseEndTick = 100000;
+            m.RoundStartTick = 1000;
+            foreach (Entry e in m.Entries.Values)
+            {
+                e.Data["next_cp"] = 1;
+                m.Hold(e, "");
+            }
+            for (int i = 1; i <= 4; i++) host.Pos[i] = ((Maps.RaceTrackMap)m.Map).CheckpointPoint(0) + new Vector3(0, -0.5f, -6f * i);
+            Physics.SyncTransforms();
+            return m;
+        }
+
+        [Test]
+        public void RaceBoxGivesAHeldItemThatIsUsedLater()
+        {
+            var host = new FakeHost();
+            GameMode m = Race(host);
+            Vector3 p = host.Pos[1];
+            m.Items.Add(new[] { p.x, p.y + 0.8f, p.z, 1f, (float)(GameMode.ItemKinds.Length - 1) });
+            m.ServerTick(1001);
+            string got = m.HeldItem(1);
+            CollectionAssert.Contains(GameMode.RaceKinds, got, "상자에서 하나를 들게 됨");
+            m.Items[0][3] = 1f;
+            m.ServerTick(1002);
+            Assert.AreEqual(got, m.HeldItem(1), "들고 있으면 그대로");
+            Assert.AreEqual(1f, m.Items[0][3], "상자도 그대로 남음");
+            Assert.IsTrue(m.UseItem(1, 0f), "쓰기");
+            Assert.AreEqual("", m.HeldItem(1), "쓰면 빈손");
+            Assert.IsFalse(m.UseItem(1, 0f), "빈손이면 못 씀");
+        }
+
+        [Test]
+        public void BananaTripsTheNextRunnerButNotWhoJumps()
+        {
+            var host = new FakeHost();
+            GameMode m = Race(host);
+            m.Hold(m.Entries[1], "banana");
+            Assert.IsTrue(m.UseItem(1, 0f));
+            Assert.AreEqual(1, m.Traps.Count);
+            Vector3 at = m.Traps[0].Pos;
+            host.Pos[1] = at;
+            host.Pos[2] = at + Vector3.up * 1.2f;
+            m.ServerTick(1001);
+            Assert.AreEqual(1, m.Traps.Count, "놓은 사람은 잠깐 안전하고, 점프하면 넘는다");
+            host.Pos[2] = at;
+            m.ServerTick(1002);
+            CollectionAssert.AreEqual(new[] { 2 }, host.Knocked, "밟으면 넘어진다");
+            Assert.AreEqual(0, m.Traps.Count, "밟힌 바나나는 사라진다");
+        }
+
+        [Test]
+        public void WaterBalloonFliesToTheRunnerAhead()
+        {
+            var host = new FakeHost();
+            GameMode m = Race(host);
+            m.Hold(m.Entries[1], "water");
+            Assert.IsTrue(m.UseItem(1, 180f), "코스 앞쪽(-z)으로 던짐");
+            Assert.AreEqual(1, m.Shots.Count);
+            GameMode.Shot s = m.Shots[0];
+            Assert.Less(Vector3.Distance(s.To, host.Pos[2]), 1f, "바로 앞사람을 노림");
+            m.ServerTick(s.End - 1);
+            CollectionAssert.IsEmpty(host.Knocked, "날아가는 동안에는 안 맞음");
+            m.ServerTick(s.End);
+            CollectionAssert.AreEqual(new[] { 2 }, host.Knocked, "떨어진 자리의 사람만 맞음");
+        }
+
+        [Test]
+        public void RunningRightBehindGivesASlipstreamBoost()
+        {
+            var host = new FakeHost();
+            GameMode m = Race(host);
+            host.Pos[2] = host.Pos[1] + new Vector3(0, 0, -3f);
+            for (int t = 1; t <= 120; t++)
+            {
+                for (int i = 1; i <= 2; i++) host.Pos[i] += new Vector3(0, 0, -6.5f / 60f);
+                host.Pos[3] = new Vector3(50, 0, 0);
+                host.Pos[4] = new Vector3(60, 0, 0);
+                m.ServerTick(1000 + t);
+            }
+            Assert.AreEqual(1, host.Given.Count, "한 번만 (쉬는 시간이 있다)");
+            Assert.AreEqual((1, "speed"), host.Given[0], "뒤에서 따라간 사람이 빨라진다");
         }
 
         [Test]

@@ -15,7 +15,7 @@ namespace PartyWorld.Modes
         /// <summary>넘어뜨렸으면 true (보호막이 막으면 false)</summary>
         bool KnockPlayer(int peerId, Vector3 impulse, float stun);
         void NotifyPlayer(int peerId, string text);
-        /// <summary>부딪힘·폭발을 모두의 화면에 보여 준다. kind: "bowl" 볼링, "shock" 충격파, "boom" 폭탄</summary>
+        /// <summary>부딪힘·폭발을 모두의 화면에 보여 준다. kind: "bowl" 볼링, "shock" 충격파, "boom" 폭탄, "slip" 바나나</summary>
         void ShowHit(string kind, int from, List<int> targets);
         void TransferPlayer(int peerId, string route, string target);
         void TransferAll(string route, string target);
@@ -40,7 +40,7 @@ namespace PartyWorld.Modes
     /// 라운드 흐름: waiting(인원 모으기) → countdown(출발선 정렬, 이동 금지) → playing → results → (로비 복귀 | 다시 waiting)
     /// 새 모드 = 이 클래스를 상속해 "모드별 재정의"만 구현 + 맵 + ModeRegistry 등록.
     /// </summary>
-    public abstract class GameMode
+    public abstract partial class GameMode
     {
         public IModeHost Server;
         public GameMap Map;
@@ -67,10 +67,8 @@ namespace PartyWorld.Modes
         static readonly Dictionary<string, string> ItemNames = new Dictionary<string, string>
         {
             { "speed", "속도 UP" }, { "jump", "점프 강화" }, { "shield", "보호막" }, { "bolt", "번개" }, { "shock", "충격파" },
+            { "banana", "바나나" }, { "water", "물풍선" },
         };
-        /// <summary>물음표 상자의 순위별 가중치 [속도, 점프, 보호막, 번개, 충격파]: 1등 → 꼴찌</summary>
-        static readonly float[] MysteryLead = { 2f, 2f, 3f, 0f, 2f };
-        static readonly float[] MysteryLast = { 3f, 1f, 1f, 4f, 1f };
         const float BoltStun = 1.3f;
         const float ShockRadius = 6f;
         const float ItemPickRadius = 1.4f;
@@ -78,7 +76,7 @@ namespace PartyWorld.Modes
         public readonly List<float[]> Items = new List<float[]>();
         readonly Dictionary<int, int> _itemBack = new Dictionary<int, int>();
         public int ItemRespawnTicks = 8 * 60;
-        /// <summary>레이스 모드: 상자는 물음표, 줍는 순간 순위로 아이템이 정해진다</summary>
+        /// <summary>레이스 모드: 상자는 물음표, 줍는 순간 순위로 아이템이 정해지고, 들고 있다가 쓴다 (GameMode.RaceItems.cs)</summary>
         public bool MysteryItems;
         public string Event = "";
         protected System.Random Rng = new System.Random();
@@ -283,6 +281,7 @@ namespace PartyWorld.Modes
             _shoveReady.Remove(peerId);
             _shoveSafe.Remove(peerId);
             _flying.Remove(peerId);
+            _runners.Remove(peerId);
             Dirty = true;
         }
 
@@ -304,6 +303,17 @@ namespace PartyWorld.Modes
             {
                 if (e.PeerId == botId) return true;
                 if (!Game.BotBrain.IsBot(e.PeerId)) return false;
+            }
+            return false;
+        }
+
+        /// <summary>앞에서 달리고 있는 사람이 있는지 (번개를 쓸 때인지)</summary>
+        public bool IsBehindSomeone(int peerId)
+        {
+            foreach (Entry e in Ranked())
+            {
+                if (e.PeerId == peerId) return false;
+                if (e.Status == "playing") return true;
             }
             return false;
         }
@@ -346,6 +356,7 @@ namespace PartyWorld.Modes
                 case "playing":
                     ItemsTick();
                     BowlingTick();
+                    RaceTick();
                     ModeTick();
                     if (IsOver() || t >= PhaseEndTick) EndRound();
                     break;
@@ -362,6 +373,7 @@ namespace PartyWorld.Modes
             ItemRespawnTicks = 8 * 60;
             Items.Clear();
             _itemBack.Clear();
+            ClearRaceProps();
             foreach (Vector3 p in Map.ItemSpawns) Items.Add(new[] { p.x, p.y, p.z, 1f, BoxKind() });
             string[] pool = EventPool;
             Event = pool.Length > 0 ? pool[Rng.Next(pool.Length)] : "";
@@ -393,13 +405,16 @@ namespace PartyWorld.Modes
                     if (e.Status != "playing") continue;
                     Vector3 pos = Server.GetPlayerPos(e.PeerId) + new Vector3(0, 0.8f, 0);
                     if (Vector3.Distance(pos, ip) > ItemPickRadius) continue;
+                    if (HeldItem(e.PeerId) != "") continue; // 손에 든 것을 먼저 써야 새로 줍는다
                     it[3] = 0f;
                     _itemBack[i] = Tick + ItemRespawnTicks;
                     List<Entry> ranked = Ranked();
                     string kind = ItemKinds[(int)it[4]];
-                    if (kind == "mystery") kind = MysteryKind(ranked, e);
-                    if (kind == "bolt") UseBolt(ranked, e);
-                    else if (kind == "shock") UseShock(e);
+                    if (kind == "mystery")
+                    {
+                        kind = MysteryKind(ranked, e);
+                        Hold(e, kind);
+                    }
                     else
                     {
                         // 역전 기회: 뒤처진 절반은 효과가 1.5배 길다
@@ -415,28 +430,6 @@ namespace PartyWorld.Modes
         }
 
         float BoxKind() => MysteryItems ? ItemKinds.Length - 1 : Rng.Next(3);
-
-        /// <summary>순위에 따라 아이템: 1등은 번개가 안 나오고 꼴찌일수록 번개가 잘 나온다</summary>
-        string MysteryKind(List<Entry> ranked, Entry e)
-        {
-            int n = ranked.Count;
-            float r = n >= 2 ? (float)ranked.IndexOf(e) / (n - 1) : 0f;
-            var w = new float[5];
-            float total = 0f;
-            for (int k = 0; k < 5; k++)
-            {
-                w[k] = Mathf.Lerp(MysteryLead[k], MysteryLast[k], r);
-                if (n < 2 && k == 3) w[k] = 0f; // 혼자면 번개 의미 없음
-                total += w[k];
-            }
-            double roll = Rng.NextDouble() * total;
-            for (int k = 0; k < 5; k++)
-            {
-                roll -= w[k];
-                if (roll < 0) return ItemKinds[k];
-            }
-            return ItemKinds[0];
-        }
 
         /// <summary>번개: 나보다 앞선 사람 모두 잠깐 넘어진다 (보호막이면 막힘)</summary>
         void UseBolt(List<Entry> ranked, Entry e)
@@ -526,6 +519,7 @@ namespace PartyWorld.Modes
             Phase = "waiting";
             PhaseEndTick = 0;
             Items.Clear();
+            ClearRaceProps();
             Event = "";
             foreach (Entry e in Entries.Values)
             {
@@ -551,6 +545,7 @@ namespace PartyWorld.Modes
             Dictionary<string, object> extra = ExtraState();
             extra["items"] = Items.Select(it => (object)it.Select(v => (object)(double)v).ToList()).ToList();
             extra["event"] = Event;
+            AddRaceState(extra);
             return new Dictionary<string, object>
             {
                 { "mode", ModeId }, { "title", Title }, { "rules", RulesText }, { "phase", Phase },

@@ -43,6 +43,13 @@ namespace PartyWorld.Game
             }
         }
 
+        /// <summary>슬립스트림: 옆으로 스쳐 가는 바람 조각</summary>
+        public static void Wind(Vector3 pos, Vector3 dir)
+        {
+            Vector3 side = Vector3.Cross(Vector3.up, dir) * (Random.value < 0.5f ? -1f : 1f);
+            Spawn(pos + dir * 2.2f + side * Random.Range(0.6f, 1.1f) + Vector3.up * Random.Range(0.3f, 1.6f), dir * -9f, Color.white, Random.Range(0.08f, 0.15f), 0.4f, 0f);
+        }
+
         static void Spawn(Vector3 pos, Vector3 vel, Color color, float size, float life, float gravity)
         {
             if (GameMap.Headless) return;

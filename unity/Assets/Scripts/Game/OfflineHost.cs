@@ -55,6 +55,7 @@ namespace PartyWorld.Game
             {
                 client.Controller.FellHandler = () => _mode.OnFell(_peerId) ?? _mode.SpectatorPoint();
                 client.Controller.Interacted += OnInteract;
+                client.Controller.ItemUsed += OnUse;
             }
             if (!_mode.IsLobby)
             {
@@ -107,7 +108,11 @@ namespace PartyWorld.Game
                 if (input.Interact && !_mode.CanShove(id)) input.Interact = false;
                 b.Body.Simulate(input, Time.fixedDeltaTime, tick);
                 if (b.Body.transform.position.y < _map.KillHeight) b.Body.Teleport(_mode.OnFell(id) ?? _mode.SpectatorPoint());
-                else if (input.Interact && b.Body.StunTime <= 0f) Shove(id, b.Body);
+                else if (b.Body.StunTime <= 0f)
+                {
+                    if (input.Interact) Shove(id, b.Body);
+                    if (input.Use) _mode.UseItem(id, b.Body.FacingYaw);
+                }
                 int emote = b.Brain.TakeEmote(_mode, tick);
                 if (emote >= 0) _client.ShowOfflineEmote(id, emote);
                 _client.PushOfflineRemote(new SnapshotEntry
@@ -122,6 +127,12 @@ namespace PartyWorld.Game
         {
             PlayerBody me = _client.LocalBody;
             if (me != null && me.StunTime <= 0f && !me.Frozen) Shove(_peerId, me);
+        }
+
+        void OnUse()
+        {
+            PlayerBody me = _client.LocalBody;
+            if (me != null && me.StunTime <= 0f && !me.Frozen) _mode.UseItem(_peerId, me.FacingYaw);
         }
 
         void Shove(int peerId, PlayerBody body)

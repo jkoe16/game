@@ -21,7 +21,7 @@ namespace PartyWorld.Modes
 
         public override string ModeId => "obstacle_race";
         public override string Title => "장애물 레이스";
-        public override string RulesText => "공은 점프로 넘고, 주먹 벽과 사라지는 발판을 조심! ? 상자: 뒤처질수록 번개(앞사람 감전)가 잘 나와요. 떨어지면 체크포인트부터";
+        public override string RulesText => "공은 점프로 넘고, 주먹 벽과 사라지는 발판을 조심! ? 상자의 아이템은 들고 있다가 Q로 써요. 앞사람 바로 뒤를 달리면 빨라져요. 떨어지면 체크포인트부터";
 
         RaceCourseMap Course => (RaceCourseMap)Map;
 

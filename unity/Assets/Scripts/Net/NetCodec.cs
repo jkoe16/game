@@ -52,6 +52,7 @@ namespace PartyWorld.Net
                     MoveZ = Mathf.Clamp((sbyte)bytes[o + 5], -PlayerInputFrame.Quant, PlayerInputFrame.Quant),
                     Jump = (flags & PlayerInputFrame.FlagJump) != 0,
                     Interact = (flags & PlayerInputFrame.FlagInteract) != 0,
+                    Use = (flags & PlayerInputFrame.FlagUse) != 0,
                 });
                 o += BytesPerInput;
             }

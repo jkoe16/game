@@ -16,6 +16,7 @@ namespace PartyWorld.UI
             _px = new Color[Size * Size];
             for (int i = 0; i < _px.Length; i++) _px[i] = new Color(1f, 1f, 1f, 0f);
             Paint(mode);
+            PaintItem(mode);
             t = new Texture2D(Size, Size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
             t.SetPixels(_px);
             t.Apply(true);
@@ -69,6 +70,49 @@ namespace PartyWorld.UI
                     Coin(0.48f, 0.5f);
                     Box(0.72f, 0.76f, 0.1f, 0.1f, 0.02f, 45f, White);
                     Box(0.72f, 0.76f, 0.07f, 0.07f, 0.01f, 45f, new Color(0.3f, 0.85f, 0.95f));
+                    break;
+            }
+        }
+
+        /// <summary>레이스 아이템 그림 (GameMode.RaceKinds)</summary>
+        static void PaintItem(string kind)
+        {
+            switch (kind)
+            {
+                case "speed": // 겹화살표
+                    foreach (float x in new[] { 0.36f, 0.64f })
+                    {
+                        Box(x, 0.61f, 0.19f, 0.065f, 0.05f, -45f, new Color(1f, 0.55f, 0.2f));
+                        Box(x, 0.39f, 0.19f, 0.065f, 0.05f, 45f, new Color(1f, 0.55f, 0.2f));
+                    }
+                    break;
+                case "shield":
+                    Disc(0.5f, 0.5f, 0.38f, new Color(0.35f, 0.75f, 1f));
+                    Disc(0.5f, 0.5f, 0.3f, new Color(0.75f, 0.92f, 1f));
+                    Disc(0.37f, 0.64f, 0.07f, White);
+                    break;
+                case "bolt":
+                    Box(0.56f, 0.68f, 0.075f, 0.22f, 0.02f, -25f, Gold);
+                    Box(0.5f, 0.5f, 0.19f, 0.065f, 0.02f, 12f, Gold);
+                    Box(0.44f, 0.31f, 0.075f, 0.22f, 0.02f, -25f, Gold);
+                    break;
+                case "shock":
+                    Disc(0.5f, 0.5f, 0.4f, new Color(0.7f, 0.5f, 1f));
+                    Disc(0.5f, 0.5f, 0.31f, White);
+                    Disc(0.5f, 0.5f, 0.23f, new Color(0.7f, 0.5f, 1f));
+                    Disc(0.5f, 0.5f, 0.12f, White);
+                    break;
+                case "banana":
+                    Fill((x, y) => Mathf.Max(
+                        new Vector2(x - 0.5f, y - 0.62f).magnitude - 0.4f,
+                        0.36f - new Vector2(x - 0.5f, y - 0.84f).magnitude), new Color(1f, 0.83f, 0.15f));
+                    Box(0.15f, 0.7f, 0.035f, 0.055f, 0.015f, 20f, new Color(0.5f, 0.35f, 0.15f));
+                    Box(0.85f, 0.7f, 0.035f, 0.055f, 0.015f, -20f, new Color(0.5f, 0.35f, 0.15f));
+                    break;
+                case "water":
+                    Disc(0.5f, 0.46f, 0.34f, new Color(0.25f, 0.62f, 1f));
+                    Box(0.5f, 0.84f, 0.07f, 0.05f, 0.03f, 0f, new Color(0.15f, 0.42f, 0.85f));
+                    Disc(0.38f, 0.58f, 0.07f, White);
                     break;
             }
         }

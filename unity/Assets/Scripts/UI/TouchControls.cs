@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PartyWorld.CameraRig;
+using PartyWorld.Modes;
 using PartyWorld.Player;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -63,7 +64,9 @@ namespace PartyWorld.UI
         Vector2 JumpCenter => new Vector2(Screen.width - 130f * Scale, Screen.height - 150f * Scale);
         Vector2 ShoveCenter => new Vector2(Screen.width - 120f * Scale, Screen.height - 310f * Scale);
         Vector2 EmoteCenter => new Vector2(Screen.width - 290f * Scale, Screen.height - 90f * Scale);
-        Vector2 EmoteItemCenter(int i) => EmoteCenter + new Vector2(-20f - i * 100f, -150f) * Scale;
+        Vector2 ItemCenter => new Vector2(Screen.width - 268f * Scale, Screen.height - 232f * Scale);
+        bool ItemSlot => Client != null && Client.HasItemSlot;
+        Vector2 EmoteItemCenter(int i) => EmoteCenter + new Vector2(-20f - i * 100f, ItemSlot ? -275f : -150f) * Scale;
 
         void Update()
         {
@@ -107,6 +110,11 @@ namespace PartyWorld.UI
                 if (Client.CanShove && Vector2.Distance(pos, ShoveCenter) <= ButtonRadius * 0.85f * Scale)
                 {
                     if (Controller != null) Controller.ExternalInteract = true;
+                    return;
+                }
+                if (ItemSlot && Vector2.Distance(pos, ItemCenter) <= ButtonRadius * 0.9f * Scale)
+                {
+                    if (Controller != null) Controller.ExternalUse = true;
                     return;
                 }
                 if (Vector2.Distance(pos, EmoteCenter) <= ButtonRadius * 0.7f * Scale)
@@ -226,6 +234,19 @@ namespace PartyWorld.UI
                 float pr = ButtonRadius * 0.8f * s;
                 DrawCircle(_circle, ShoveCenter, pr, new Color(1f, 0.42f, 0.55f, Client.ShoveWait > 0f ? 0.35f : 0.88f));
                 GUI.Label(new Rect(ShoveCenter.x - pr, ShoveCenter.y - pr, pr * 2f, pr * 2f), "밀치기", UiStyle.Label(Mathf.RoundToInt(24f * s), Color.white, TextAnchor.MiddleCenter));
+            }
+            if (ItemSlot)
+            {
+                float ir = ButtonRadius * 0.85f * s;
+                bool ready = Client.CanUseItem;
+                DrawCircle(_circle, ItemCenter, ir, ready ? new Color(1f, 0.95f, 0.75f, 0.95f) : new Color(0.2f, 0.2f, 0.4f, 0.35f));
+                DrawCircle(_ring, ItemCenter, ir, white);
+                if (ready)
+                {
+                    float w = ir * 1.35f;
+                    GUI.DrawTexture(new Rect(ItemCenter.x - w * 0.5f, ItemCenter.y - w * 0.5f, w, w), MenuArt.Icon(Client.HeldItem));
+                    GUI.Label(new Rect(ItemCenter.x - ir, ItemCenter.y + ir * 0.55f, ir * 2f, 30f * s), GameMode.ItemName(Client.HeldItem), UiStyle.Label(Mathf.RoundToInt(20f * s), new Color(0.3f, 0.25f, 0.5f), TextAnchor.MiddleCenter));
+                }
             }
             float er = ButtonRadius * 0.7f * s;
             DrawCircle(_circle, EmoteCenter, er, new Color(0.6f, 0.5f, 1f, 0.85f));

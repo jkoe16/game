@@ -724,6 +724,7 @@ namespace PartyWorld.Game
                 PlayerInputFrame ex = sp.ExtrapolatedRun < NetConfig.MaxExtrapolateTicks ? sp.LastMove : new PlayerInputFrame();
                 ex.Jump = false;
                 ex.Interact = false;
+                ex.Use = false;
                 sp.Credit -= 1f;
                 sp.StarvedTicks++;
                 sp.ExtrapolatedRun++;
@@ -750,7 +751,11 @@ namespace PartyWorld.Game
                 sp.Body.Teleport(p ?? Mode.SpectatorPoint());
                 sp.Respawns++;
             }
-            else if (input.Interact && b.StunTime <= 0f && !b.Frozen) Shove(sp);
+            else if (b.StunTime <= 0f && !b.Frozen)
+            {
+                if (input.Interact) Shove(sp);
+                if (input.Use) Mode.UseItem(sp.PeerId, b.FacingYaw);
+            }
         }
 
         /// <summary>밀치기: 규칙(사거리·쿨다운·결과)은 모드가 정하고, 여기서는 모두에게 모습만 알린다</summary>

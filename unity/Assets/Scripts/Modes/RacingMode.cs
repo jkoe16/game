@@ -22,7 +22,7 @@ namespace PartyWorld.Modes
 
         public override string ModeId => "racing";
         public override string Title => "레이싱";
-        public override string RulesText => $"트랙 {Laps}바퀴! 부스터·점프대·지름길 다리를 노려요. ? 상자: 뒤처질수록 번개(앞사람 감전)가 잘 나와요. 시간이 지나면 장애물이 늘어나요";
+        public override string RulesText => $"트랙 {Laps}바퀴! ? 상자의 아이템은 들고 있다가 Q로 써요. 앞사람 바로 뒤를 달리면 슬립스트림으로 빨라져요. 지름길 다리도 노려 보세요. 마지막 바퀴엔 상자가 빨리 다시 생겨요!";
 
         RaceTrackMap Track => (RaceTrackMap)Map;
 
@@ -55,12 +55,20 @@ namespace PartyWorld.Modes
                         if (n == 1) StartFinishTimer(FinishWindow);
                         else Server.NotifyPlayer(e.PeerId, $"!완주! {n}등");
                     }
-                    else if (lap == Laps - 1) Server.NotifyPlayer(e.PeerId, "!마지막 바퀴!");
+                    else if (lap == Laps - 1) LastLap(e);
                     else Server.NotifyPlayer(e.PeerId, $"!{lap + 1}바퀴째");
                 }
                 e.Data["next_cp"] = (next + 1) % Track.CheckpointCount;
                 Dirty = true;
             }
+        }
+
+        /// <summary>마지막 바퀴: 들어선 사람은 잠깐 빨라지고, 첫 사람부터는 상자가 3초마다 다시 생긴다</summary>
+        void LastLap(Entry e)
+        {
+            ItemRespawnTicks = 3 * 60;
+            Server.GiveItem(e.PeerId, "speed", 3f);
+            Server.NotifyPlayer(e.PeerId, "!마지막 바퀴! 전력 질주");
         }
 
         public override Vector3? OnFell(int peerId)

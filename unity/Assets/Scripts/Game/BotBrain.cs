@@ -39,6 +39,8 @@ namespace PartyWorld.Game
         int _chaseId, _chaseUntil, _nextChase;
         int _nextShove;
         int _bombSeen;
+        string _held = "";
+        int _heldAt, _useDelay;
         float _pace = 1f;
         int _nextPace;
         string _phase = "";
@@ -78,6 +80,7 @@ namespace PartyWorld.Game
             Vector3 pos = body.transform.position;
             Vector3? goal = Goal(pos, map, mode, state, tick);
             Shove(ref inp, pos, mode, tick);
+            if (mode.MysteryItems) UseItem(ref inp, body, mode, tick);
             if (goal == null) return inp;
 
             var to = new Vector2(goal.Value.x - pos.x, goal.Value.z - pos.z);
@@ -94,6 +97,7 @@ namespace PartyWorld.Game
             inp.Jump = _stuckTicks > 8 || wander || goal.Value.y - pos.y > 0.8f || (Race(mode) && to.magnitude > 1.5f && tick % 40 == Id % 40);
 
             int hint = map.BotHint(pos, new Vector3(dir.x, 0f, dir.y), tick + 1);
+            if (hint == 0 && TrapAhead(pos, dir, mode)) hint = 1;
             if (hint != 0)
             {
                 // 장애물을 새로 만날 때마다 한 번만 정한다: 못 보고 맞거나, 제때 피하거나
@@ -293,6 +297,55 @@ namespace PartyWorld.Game
                 _nextShove = tick + (bomb ? GameMode.ShoveCooldownTicks + _rng.Next(5, 30) : _rng.Next(150, 420));
                 return;
             }
+        }
+
+        /// <summary>들고 있는 아이템을 쓸 때를 고른다: 잠깐 들고 있다가 알맞은 때, 오래 기회가 없으면 그냥 쓴다</summary>
+        void UseItem(ref PlayerInputFrame inp, PlayerBody body, GameMode mode, int tick)
+        {
+            string held = mode.HeldItem(Id);
+            if (held != _held)
+            {
+                _held = held;
+                _heldAt = tick;
+                _useDelay = _rng.Next(40, 160);
+            }
+            if (held == "" || tick - _heldAt < _useDelay) return;
+            Vector3 pos = body.transform.position;
+            Vector3 fwd = Quaternion.Euler(0f, body.FacingYaw, 0f) * Vector3.forward;
+            bool good = tick - _heldAt > 480;
+            switch (held)
+            {
+                case "speed": case "shield": good = true; break;
+                case "bolt": good |= mode.IsBehindSomeone(Id); break;
+                case "shock": good |= Someone(mode, pos, fwd, -1f, 5f); break;
+                case "banana": good |= Someone(mode, pos, -fwd, 0.7f, 9f); break;
+                case "water": good |= Someone(mode, pos, fwd, 0.9f, 14f); break;
+            }
+            if (!good) return;
+            inp.Use = true;
+            _useDelay = 30 + (tick - _heldAt); // 못 썼으면(낭떠러지 등) 잠시 뒤 다시
+        }
+
+        bool Someone(GameMode mode, Vector3 pos, Vector3 dir, float minDot, float range)
+        {
+            foreach (Entry e in mode.Entries.Values)
+            {
+                if (e.PeerId == Id || e.Status != "playing") continue;
+                Vector3 d = mode.Server.GetPlayerPos(e.PeerId) - pos;
+                d.y = 0f;
+                if (d.magnitude < range && d.magnitude > 0.5f && Vector3.Dot(d.normalized, dir) >= minDot) return true;
+            }
+            return false;
+        }
+
+        static bool TrapAhead(Vector3 pos, Vector2 dir, GameMode mode)
+        {
+            foreach (GameMode.Trap t in mode.Traps)
+            {
+                var d = new Vector2(t.Pos.x - pos.x, t.Pos.z - pos.z);
+                if (Mathf.Abs(t.Pos.y - pos.y) < 1.5f && d.magnitude < 2.4f && Vector2.Dot(d, dir) > 0f && Mathf.Abs(d.x * dir.y - d.y * dir.x) < 1.1f) return true;
+            }
+            return false;
         }
 
         // ------------------------------------------------------------------ 막힘 풀기

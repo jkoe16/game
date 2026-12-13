@@ -11,7 +11,8 @@ namespace PartyWorld.Player
     {
         public const int FlagJump = 1;
         public const int FlagInteract = 2;
-        public const int ValidFlags = FlagJump | FlagInteract;
+        public const int FlagUse = 4;
+        public const int ValidFlags = FlagJump | FlagInteract | FlagUse;
         public const int Quant = 127;
 
         public int Seq;
@@ -19,6 +20,8 @@ namespace PartyWorld.Player
         public int MoveZ;
         public bool Jump;
         public bool Interact;
+        /// <summary>들고 있는 아이템 쓰기</summary>
+        public bool Use;
 
         public void SetMove(Vector2 v)
         {
@@ -38,6 +41,7 @@ namespace PartyWorld.Player
             int f = 0;
             if (Jump) f |= FlagJump;
             if (Interact) f |= FlagInteract;
+            if (Use) f |= FlagUse;
             return f;
         }
     }

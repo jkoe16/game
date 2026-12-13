@@ -15,7 +15,7 @@ ARG SERVER_TARBALL_URL=https://github.com/jkoe16/game/releases/download/unity-se
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
  && url="$(printf '%s' "$SERVER_TARBALL_URL" | tr -d ' "\r\n')" \
  && echo "서버 묶음 내려받기: $url" \
- && curl -fSL --retry 3 -o /tmp/server.tgz "$url" \
+ && curl -fSL --retry 20 --retry-delay 15 --retry-all-errors -o /tmp/server.tgz "$url" \
  && mkdir -p /server && tar -xzf /tmp/server.tgz -C /server --no-same-owner \
  && test -f /server/PartyWorldServer.x86_64 && chmod +x /server/PartyWorldServer.x86_64 \
  && rm /tmp/server.tgz \

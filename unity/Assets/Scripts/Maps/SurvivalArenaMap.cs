@@ -245,7 +245,7 @@ namespace PartyWorld.Maps
             for (int i = 0; i < 10; i++)
             {
                 float a = Mathf.PI * 2f * i / 10f;
-                var p = new Vector3(Mathf.Sin(a) * 15f, 3f + (i % 2) * 1.5f, Mathf.Cos(a) * 15f);
+                var p = new Vector3(Mathf.Sin(a) * 22f, 3f + (i % 2) * 1.5f, Mathf.Cos(a) * 22f); // 가장자리에 서도 카메라를 가리지 않게 멀리
                 AddSphere(p, 0.42f, i % 2 == 0 ? new Color(1.0f, 0.8f, 0.55f) : new Color(0.85f, 0.7f, 1.0f));
                 AddCone(p + new Vector3(0, -0.45f, 0), 0.18f, 0.28f, 0.16f, new Color(0.6f, 0.45f, 0.7f), 10);
             }

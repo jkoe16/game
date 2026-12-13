@@ -53,6 +53,8 @@ namespace PartyWorld.Player
         public bool ExternalInteract;
         /// <summary>밀치기를 누른 틱 (모습·소리를 바로 보여 주기용. 결과는 서버가 정한다)</summary>
         public event Action Interacted;
+        /// <summary>지금 밀칠 수 있는지 (쿨다운 등). 아니면 누른 것을 무시해 서버와 예측이 어긋나지 않게 한다</summary>
+        public Func<bool> CanInteract;
         /// <summary>테스트·부하 확인용 봇: "walker"면 원을 그리며 걷고 가끔 점프</summary>
         public string BotMode = "";
 
@@ -226,7 +228,7 @@ namespace PartyWorld.Player
             inp.Jump = _jumpHold > 0;
             _jumpHold = Mathf.Max(_jumpHold - 1, 0);
             if (inp.Jump && Body.Velocity.y > 2f) _jumpHold = 0; // 이미 뛰어올랐으면 남은 유지 입력은 버린다
-            inp.Interact = _interactPressed || ExternalInteract;
+            inp.Interact = (_interactPressed || ExternalInteract) && (CanInteract == null || CanInteract());
             if (inp.Interact) Interacted?.Invoke();
             _jumpPressed = false;
             _interactPressed = false;

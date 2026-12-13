@@ -49,6 +49,7 @@ namespace PartyWorld.Game
             Visual.TargetPosition = LastPosition;
             Visual.TargetYaw = Mathf.LerpAngle(a.Yaw, b.Yaw, t);
             Visual.TargetVelocity = Vector3.Lerp(a.Vel, b.Vel, t);
+            Visual.TargetStun = t < 0.5f ? a.Stun : b.Stun;
             Visual.TargetGrounded = ((t < 0.5f ? a.Flags : b.Flags) & SnapshotEntry.FlagGrounded) != 0;
         }
 

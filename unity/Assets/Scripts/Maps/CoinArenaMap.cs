@@ -112,42 +112,55 @@ namespace PartyWorld.Maps
                     float d = 3f + (i / 4) * 2.6f;
                     p = new Vector3(new[] { d, -d, 0f, 0f }[arm], 1f, new[] { 0f, 0f, d, -d }[arm]);
                 }
-                foreach (var pl in Platforms)
-                {
-                    if (Mathf.Abs(p.x - pl.c.x) <= 3f && Mathf.Abs(p.z - pl.c.z) <= 3f)
-                    {
-                        p.y = pl.top + 1f;
-                        // 발판 가운데는 보석 자리 → 금화는 가장자리 쪽으로
-                        var off = new Vector2(p.x - pl.c.x, p.z - pl.c.z);
-                        if (off.magnitude < 1.8f)
-                        {
-                            off = (off.magnitude > 0.01f ? off.normalized : new Vector2(1, 1).normalized) * 2.2f;
-                            p.x = pl.c.x + off.x;
-                            p.z = pl.c.z + off.y;
-                        }
-                    }
-                }
-                if (new Vector2(p.x, p.z).magnitude < 1.8f)
-                {
-                    p.x = 2.2f;
-                    p.z = 0f;
-                }
-                // 바위·야자수 안에 생기지 않게 바깥으로 밀어낸다
-                foreach (Vector3 r in Concat(Rocks, Palms))
-                {
-                    var flat = new Vector2(p.x - r.x, p.z - r.z);
-                    float keep = (r.y > 0f ? r.y * 0.5f : 0.4f) + 1.2f;
-                    if (flat.magnitude < keep)
-                    {
-                        Vector2 dir = flat.magnitude > 0.01f ? flat.normalized : new Vector2(1, 1).normalized;
-                        Vector2 q = new Vector2(r.x, r.z) + dir * keep;
-                        p.x = Mathf.Clamp(q.x, -Half + 2, Half - 2);
-                        p.z = Mathf.Clamp(q.y, -Half + 2, Half - 2);
-                    }
-                }
-                o.Add(G(new Vector3(Mathf.Round(p.x * 100f) / 100f, Mathf.Round(p.y * 100f) / 100f, Mathf.Round(p.z * 100f) / 100f)));
+                o.Add(Settle(p));
             }
             return o;
+        }
+
+        /// <summary>쏟아진 보물이 놓일 자리 (Unity 좌표): 섬 안쪽, 발판 위나 바닥, 바위를 피해서</summary>
+        public Vector3 DropPoint(Vector3 p)
+        {
+            Vector3 g = G(p);
+            return Settle(new Vector3(Mathf.Clamp(g.x, -Half + 2, Half - 2), 1f, Mathf.Clamp(g.z, -Half + 2, Half - 2)));
+        }
+
+        /// <summary>Godot 좌표의 자리를 발판 높이에 맞추고 막힌 곳에서 밀어내 Unity 좌표로</summary>
+        static Vector3 Settle(Vector3 p)
+        {
+            foreach (var pl in Platforms)
+            {
+                if (Mathf.Abs(p.x - pl.c.x) <= 3f && Mathf.Abs(p.z - pl.c.z) <= 3f)
+                {
+                    p.y = pl.top + 1f;
+                    // 발판 가운데는 보석 자리 → 금화는 가장자리 쪽으로
+                    var off = new Vector2(p.x - pl.c.x, p.z - pl.c.z);
+                    if (off.magnitude < 1.8f)
+                    {
+                        off = (off.magnitude > 0.01f ? off.normalized : new Vector2(1, 1).normalized) * 2.2f;
+                        p.x = pl.c.x + off.x;
+                        p.z = pl.c.z + off.y;
+                    }
+                }
+            }
+            if (new Vector2(p.x, p.z).magnitude < 1.8f)
+            {
+                p.x = 2.2f;
+                p.z = 0f;
+            }
+            // 바위·야자수 안에 생기지 않게 바깥으로 밀어낸다
+            foreach (Vector3 r in Concat(Rocks, Palms))
+            {
+                var flat = new Vector2(p.x - r.x, p.z - r.z);
+                float keep = (r.y > 0f ? r.y * 0.5f : 0.4f) + 1.2f;
+                if (flat.magnitude < keep)
+                {
+                    Vector2 dir = flat.magnitude > 0.01f ? flat.normalized : new Vector2(1, 1).normalized;
+                    Vector2 q = new Vector2(r.x, r.z) + dir * keep;
+                    p.x = Mathf.Clamp(q.x, -Half + 2, Half - 2);
+                    p.z = Mathf.Clamp(q.y, -Half + 2, Half - 2);
+                }
+            }
+            return G(new Vector3(Mathf.Round(p.x * 100f) / 100f, Mathf.Round(p.y * 100f) / 100f, Mathf.Round(p.z * 100f) / 100f));
         }
 
         static IEnumerable<Vector3> Concat(Vector3[] a, Vector3[] b)

@@ -104,6 +104,7 @@ namespace PartyWorld.Game
                 int id = b.Brain.Id;
                 b.Body.Frozen = _mode.IsFrozen(id);
                 PlayerInputFrame input = b.Brain.Think(b.Body, _map, _mode, _state, tick);
+                if (input.Interact && !_mode.CanShove(id)) input.Interact = false;
                 b.Body.Simulate(input, Time.fixedDeltaTime, tick);
                 if (b.Body.transform.position.y < _map.KillHeight) b.Body.Teleport(_mode.OnFell(id) ?? _mode.SpectatorPoint());
                 else if (input.Interact && b.Body.StunTime <= 0f) Shove(id, b.Body);
@@ -111,7 +112,7 @@ namespace PartyWorld.Game
                 if (emote >= 0) _client.ShowOfflineEmote(id, emote);
                 _client.PushOfflineRemote(new SnapshotEntry
                 {
-                    Id = id, Tick = tick, Pos = b.Body.transform.position, Vel = b.Body.Velocity, Yaw = b.Body.FacingYaw,
+                    Id = id, Tick = tick, Pos = b.Body.transform.position, Vel = b.Body.Velocity, Yaw = b.Body.FacingYaw, Stun = b.Body.StunTime,
                     Flags = b.Body.OnFloor ? SnapshotEntry.FlagGrounded : (byte)0,
                 });
             }
@@ -177,6 +178,8 @@ namespace PartyWorld.Game
 
         public bool KnockPlayer(int peerId, Vector3 impulse, float stun) =>
             BodyOf(peerId) is PlayerBody b && b != null && b.Knock(impulse, stun);
+
+        public void ShowHit(string kind, int from, List<int> targets) => _client.OnHit(kind, from, string.Join(",", targets));
 
         public void NotifyPlayer(int peerId, string text)
         {

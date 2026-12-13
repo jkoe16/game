@@ -72,6 +72,15 @@ namespace PartyWorld.Player
                 move = Vector2.zero;
                 wantJump = false;
             }
+            else if (input.Interact && OnFloor)
+            {
+                // 밀치기 돌진. 쿨다운 중인 입력은 부르는 쪽(서버·내 조작)이 미리 지운다
+                FacingYaw = MovementMath.FacingYaw(move, FacingYaw);
+                Velocity = Quaternion.Euler(0f, FacingYaw, 0f) * Vector3.forward * MovementMath.LungeSpeed + Vector3.up * MovementMath.LungeHop;
+                AirTime = MovementMath.CoyoteTime + 0.001f;
+                OnFloor = false;
+                wantJump = false;
+            }
             StunTime = Mathf.Max(StunTime - delta, 0f);
             BoostTime = Mathf.Max(BoostTime - delta, 0f);
             JumpBoostTime = Mathf.Max(JumpBoostTime - delta, 0f);

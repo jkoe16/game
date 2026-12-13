@@ -125,7 +125,7 @@ namespace PartyWorld.Tests
             yield return new WaitForFixedUpdate();
             yield return new WaitForFixedUpdate();
             yield return new WaitForFixedUpdate();
-            Assert.GreaterOrEqual(mode.Entries[c.MyId].Score, 2, "밀치면 점수를 빼앗는다");
+            Assert.Less(bot.Score, 10, "밀치면 보물을 쏟는다");
         }
 
         /// <summary>균형 확인용: 가만히 있는 사람 1명 + 봇 3으로 한 판을 빠르게 돌려 결과를 적는다</summary>

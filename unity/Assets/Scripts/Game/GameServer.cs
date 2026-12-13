@@ -735,6 +735,7 @@ namespace PartyWorld.Game
         {
             Vector3 before = sp.Body.transform.position;
             bool wasOnFloor = sp.Body.OnFloor;
+            if (input.Interact && !Mode.CanShove(sp.PeerId)) input.Interact = false; // 쿨다운 중에는 돌진도 없다
             sp.Body.Simulate(input, dt, Tick);
             Vector3 after = sp.Body.transform.position;
             PlayerBody b = sp.Body;
@@ -842,6 +843,12 @@ namespace PartyWorld.Game
         /// <summary>모드가 넘어뜨림 (번개·충격파). 보호막이면 막힌다. 클라이언트는 스냅샷 보정으로 따라온다.</summary>
         public bool KnockPlayer(int peerId, Vector3 impulse, float stun) =>
             _players.TryGetValue(peerId, out ServerPlayer sp) && sp.Body.Knock(impulse, stun);
+
+        public void ShowHit(string kind, int from, List<int> targets)
+        {
+            string msg = new ControlMessage { t = "hit", text = kind, peer_id = from, target = string.Join(",", targets) }.ToJson();
+            foreach (int id in ActiveIds()) _net.SendText(id, msg);
+        }
 
         public void NotifyPlayer(int peerId, string text)
         {

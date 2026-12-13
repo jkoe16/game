@@ -15,6 +15,8 @@ namespace PartyWorld.Modes
         /// <summary>넘어뜨렸으면 true (보호막이 막으면 false)</summary>
         bool KnockPlayer(int peerId, Vector3 impulse, float stun);
         void NotifyPlayer(int peerId, string text);
+        /// <summary>부딪힘·폭발을 모두의 화면에 보여 준다. kind: "bowl" 볼링, "shock" 충격파, "boom" 폭탄</summary>
+        void ShowHit(string kind, int from, List<int> targets);
         void TransferPlayer(int peerId, string route, string target);
         void TransferAll(string route, string target);
     }
@@ -140,20 +142,31 @@ namespace PartyWorld.Modes
         public const string BrawlEvent = "밀치기 대소동";
         public const int ShoveCooldownTicks = 72;
         const int ShoveSafeTicks = 120; // 밀린 사람은 2초 동안 또 밀리지 않는다 (계속 넘어져 있지 않게)
-        const float ShoveRange = 2.4f;
+        const float ShoveRange = 3f; // 앞으로 돌진하면서 미는 거리까지
+        const int ShoveGrace = 6; // 입력이 몰려 와 서버에서 조금 이르게 처리돼도 받아 준다
         readonly Dictionary<int, int> _shoveReady = new Dictionary<int, int>();
         readonly Dictionary<int, int> _shoveSafe = new Dictionary<int, int>();
 
         /// <summary>밀치기가 되는 모드인지 (광장·협동은 안 됨)</summary>
         public virtual bool AllowShove => true;
 
+        /// <summary>미는 힘 (수평 m/s)</summary>
+        protected virtual float ShovePower => 13f;
+
+        string ShoveStatus => Phase == "playing" ? "playing" : "waiting"; // 기다리는 동안에도 장난칠 수 있다
+
+        public bool CanShove(int peerId) =>
+            AllowShove && (Phase == "playing" || Phase == "waiting")
+            && Entries.TryGetValue(peerId, out Entry me) && me.Status == ShoveStatus
+            && (!_shoveReady.TryGetValue(peerId, out int ready) || Tick >= ready - ShoveGrace);
+
+        protected bool IsShoveSafe(int peerId) => _shoveSafe.TryGetValue(peerId, out int safe) && Tick < safe;
+
         /// <summary>앞에 있는 사람들을 민다. 맞은 사람 번호 목록 (빈 목록 = 헛손질, null = 지금은 못 함)</summary>
         public List<int> Shove(int peerId, float yawDeg)
         {
-            if (!AllowShove || (Phase != "playing" && Phase != "waiting")) return null;
-            string active = Phase == "playing" ? "playing" : "waiting"; // 기다리는 동안에도 장난칠 수 있다
-            if (!Entries.TryGetValue(peerId, out Entry me) || me.Status != active) return null;
-            if (_shoveReady.TryGetValue(peerId, out int ready) && Tick < ready) return null;
+            if (!CanShove(peerId)) return null;
+            Entry me = Entries[peerId];
             bool brawl = Event == BrawlEvent;
             _shoveReady[peerId] = Tick + (brawl ? ShoveCooldownTicks / 2 : ShoveCooldownTicks);
             Vector3 from = Server.GetPlayerPos(peerId);
@@ -161,8 +174,7 @@ namespace PartyWorld.Modes
             var hit = new List<int>();
             foreach (Entry o in Entries.Values)
             {
-                if (o == me || o.Status != active) continue;
-                if (_shoveSafe.TryGetValue(o.PeerId, out int safe) && Tick < safe) continue;
+                if (o == me || o.Status != ShoveStatus || IsShoveSafe(o.PeerId)) continue;
                 Vector3 d = Server.GetPlayerPos(o.PeerId) - from;
                 if (Mathf.Abs(d.y) > 1.6f) continue;
                 d.y = 0f;
@@ -170,15 +182,66 @@ namespace PartyWorld.Modes
                 if (dist > ShoveRange) continue;
                 Vector3 dir = dist > 0.05f ? d / dist : fwd;
                 if (dist > 0.8f && Vector3.Dot(dir, fwd) < 0.45f) continue;
-                Vector3 push = (dir + fwd).normalized * (brawl ? 12f : 8.5f);
-                if (!Server.KnockPlayer(o.PeerId, push + Vector3.up * 4.5f, 0.55f)) continue;
+                Vector3 push = (dir + fwd).normalized * (ShovePower * (brawl ? 1.3f : 1f));
+                if (!Server.KnockPlayer(o.PeerId, push + Vector3.up * 6f, 0.8f)) continue;
                 _shoveSafe[o.PeerId] = Tick + ShoveSafeTicks;
+                _flying[o.PeerId] = new Flight { By = peerId, Until = Tick + FlyTicks, Last = Server.GetPlayerPos(o.PeerId) };
                 hit.Add(o.PeerId);
                 Server.NotifyPlayer(o.PeerId, $"!{me.Nickname}에게 밀렸다!");
                 if (Phase == "playing") OnShoved(me, o);
             }
             return hit;
         }
+
+        // ---- 볼링: 밀려 날아가는 사람이 다른 사람에게 부딪히면 그 사람도 넘어진다 (연쇄 가능)
+
+        const int FlyTicks = 45;
+        const float BowlRadius = 1.2f;
+
+        struct Flight
+        {
+            public int By, Until;
+            public Vector3 Last;
+        }
+
+        readonly Dictionary<int, Flight> _flying = new Dictionary<int, Flight>();
+
+        void BowlingTick()
+        {
+            if (_flying.Count == 0) return;
+            foreach (int id in _flying.Keys.ToList())
+            {
+                Flight f = _flying[id];
+                if (Tick >= f.Until || !Entries.TryGetValue(id, out Entry ball) || ball.Status != "playing")
+                {
+                    _flying.Remove(id);
+                    continue;
+                }
+                Vector3 pos = Server.GetPlayerPos(id);
+                Vector3 v = (pos - f.Last) * 60f;
+                f.Last = pos;
+                _flying[id] = f;
+                v.y = 0f;
+                if (v.magnitude < 4f || v.magnitude > 40f) continue; // 거의 멈췄거나 순간이동
+                foreach (Entry o in Entries.Values.ToList())
+                {
+                    if (o == ball || o.PeerId == f.By || o.Status != "playing" || IsShoveSafe(o.PeerId)) continue;
+                    Vector3 d = Server.GetPlayerPos(o.PeerId) - pos;
+                    if (Mathf.Abs(d.y) > 1.6f || new Vector2(d.x, d.z).magnitude > BowlRadius) continue;
+                    if (!Server.KnockPlayer(o.PeerId, v.normalized * (ShovePower * 0.75f) + Vector3.up * 5f, 0.7f)) continue;
+                    _shoveSafe[o.PeerId] = Tick + ShoveSafeTicks;
+                    _flying[o.PeerId] = new Flight { By = f.By, Until = Tick + FlyTicks, Last = Server.GetPlayerPos(o.PeerId) };
+                    Server.ShowHit("bowl", id, new List<int> { o.PeerId });
+                    Server.NotifyPlayer(o.PeerId, $"!{ball.Nickname}에게 부딪혔다!");
+                    if (!Entries.TryGetValue(f.By, out Entry by)) continue;
+                    Server.NotifyPlayer(f.By, "!스트라이크! 한 명 더 넘어졌다");
+                    OnBowled(by, o);
+                }
+            }
+        }
+
+        /// <summary>from이 밀친 사람에게 to가 부딪혀 넘어졌을 때</summary>
+        protected virtual void OnBowled(Entry from, Entry to) { }
 
         /// <summary>라운드 중 from이 to를 밀쳤을 때 (모드별 덤)</summary>
         protected virtual void OnShoved(Entry from, Entry to) { }
@@ -219,6 +282,7 @@ namespace PartyWorld.Modes
             Entries.Remove(peerId);
             _shoveReady.Remove(peerId);
             _shoveSafe.Remove(peerId);
+            _flying.Remove(peerId);
             Dirty = true;
         }
 
@@ -281,6 +345,7 @@ namespace PartyWorld.Modes
                     break;
                 case "playing":
                     ItemsTick();
+                    BowlingTick();
                     ModeTick();
                     if (IsOver() || t >= PhaseEndTick) EndRound();
                     break;
@@ -393,7 +458,7 @@ namespace PartyWorld.Modes
         void UseShock(Entry e)
         {
             Vector3 me = Server.GetPlayerPos(e.PeerId);
-            int hit = 0;
+            var hit = new List<int>();
             foreach (Entry o in Entries.Values)
             {
                 if (o == e || o.Status != "playing") continue;
@@ -401,11 +466,12 @@ namespace PartyWorld.Modes
                 var d = new Vector2(op.x - me.x, op.z - me.z);
                 if (d.magnitude > ShockRadius || Mathf.Abs(op.y - me.y) > 3f) continue;
                 Vector2 away = d.magnitude > 0.05f ? d.normalized : new Vector2(1, 0);
-                Server.KnockPlayer(o.PeerId, new Vector3(away.x * 12f, 7f, away.y * 12f), 0.9f);
+                if (!Server.KnockPlayer(o.PeerId, new Vector3(away.x * 12f, 7f, away.y * 12f), 0.9f)) continue;
                 Server.NotifyPlayer(o.PeerId, $"!{e.Nickname}의 충격파!");
-                hit++;
+                hit.Add(o.PeerId);
             }
-            Server.NotifyPlayer(e.PeerId, hit > 0 ? $"!충격파! {hit}명 날려버림" : "!충격파! (주변에 아무도 없어요)");
+            Server.ShowHit("shock", e.PeerId, hit);
+            Server.NotifyPlayer(e.PeerId, hit.Count > 0 ? $"!충격파! {hit.Count}명 날려버림" : "!충격파! (주변에 아무도 없어요)");
         }
 
         void BeginCountdown()

@@ -38,6 +38,7 @@ namespace PartyWorld.Game
         int _coinUntil;
         int _chaseId, _chaseUntil, _nextChase;
         int _nextShove;
+        int _bombSeen;
         float _pace = 1f;
         int _nextPace;
         string _phase = "";
@@ -145,12 +146,12 @@ namespace PartyWorld.Game
 
         Vector3? Goal(Vector3 pos, GameMap map, GameMode mode, Dictionary<string, object> state, int tick)
         {
-            if (mode is PartyCoinsMode party) return CoinGoal(pos, party, tick);
+            if (mode is PartyCoinsMode party) return ChaseGoal(pos, mode, tick) ?? CoinGoal(pos, party, tick);
             if (mode is CoopMode coop) return PlateGoal(coop, map, state);
-            if (mode is SurvivalMode)
+            if (mode is SurvivalMode survival)
             {
-                Vector3? prey = ChaseGoal(pos, mode, tick);
-                if (prey != null) return prey;
+                Vector3? move = BombGoal(pos, survival, map, tick) ?? ChaseGoal(pos, mode, tick);
+                if (move != null) return move;
             }
             return map.GetBotTarget(pos, state, Id);
         }
@@ -217,6 +218,39 @@ namespace PartyWorld.Game
             return plates[0];
         }
 
+        /// <summary>폭탄: 들었으면 가장 가까운 사람을 쫓아가 넘기고, 아니면 든 사람에게서 물러난다</summary>
+        Vector3? BombGoal(Vector3 pos, SurvivalMode mode, GameMap map, int tick)
+        {
+            if (mode.BombHolder != _bombSeen)
+            {
+                _bombSeen = mode.BombHolder;
+                // 받고 나서 알아차리는 데 걸리는 시간
+                if (_bombSeen == Id) _nextShove = tick + _rng.Next(10, 30 + (int)(40 * (1f - Skill)));
+            }
+            if (mode.BombHolder == 0) return null;
+            if (mode.BombHolder != Id)
+            {
+                Vector3 away = pos - mode.Server.GetPlayerPos(mode.BombHolder);
+                away.y = 0f;
+                if (away.magnitude > 4.5f || away.magnitude < 0.05f) return null;
+                // 바깥으로 몰리면 옆으로 돌아 피한다
+                Vector3 to = pos + away.normalized * 3f;
+                if (Flat(to) > 6.5f) to = Quaternion.Euler(0f, Id % 2 == 0 ? 50f : -50f, 0f) * pos.normalized * 5f;
+                return ((SurvivalArenaMap)map).IsSolidAt(to) ? to : (Vector3?)null;
+            }
+            Vector3? best = null;
+            float bestD = float.PositiveInfinity;
+            foreach (Entry e in mode.Entries.Values)
+            {
+                if (e.PeerId == Id || e.Status != "playing") continue;
+                Vector3 p = mode.Server.GetPlayerPos(e.PeerId);
+                if (Flat(p - pos) >= bestD) continue;
+                bestD = Flat(p - pos);
+                best = p;
+            }
+            return best;
+        }
+
         /// <summary>생존: 가끔 가까운 사람에게 다가가 밀친다. 너무 바깥이면 쫓지 않는다</summary>
         Vector3? ChaseGoal(Vector3 pos, GameMode mode, int tick)
         {
@@ -229,6 +263,11 @@ namespace PartyWorld.Game
                 {
                     if (e.PeerId == Id || e.Status != "playing") continue;
                     float d = Flat(mode.Server.GetPlayerPos(e.PeerId) - pos);
+                    if (mode is PartyCoinsMode party)
+                    {
+                        if (e.Score < 3) continue; // 쏟을 것이 없으면 안 쫓는다
+                        if (e.PeerId == party.Leader) d *= 0.5f; // 왕관을 먼저 노린다
+                    }
                     if (d >= best) continue;
                     best = d;
                     _chaseId = e.PeerId;
@@ -237,7 +276,7 @@ namespace PartyWorld.Game
             }
             if (tick >= _chaseUntil || !mode.Entries.TryGetValue(_chaseId, out Entry t) || t.Status != "playing") return null;
             Vector3 p = mode.Server.GetPlayerPos(_chaseId);
-            return Flat(p) < 8f ? p : (Vector3?)null;
+            return mode is PartyCoinsMode || Flat(p) < 8f ? p : (Vector3?)null;
         }
 
         /// <summary>앞에 상대가 있으면 가끔 밀친다 (규칙·쿨다운은 모드가 정한다)</summary>
@@ -248,9 +287,10 @@ namespace PartyWorld.Game
             {
                 if (e.PeerId == Id || e.Status != "playing") continue;
                 Vector3 d = mode.Server.GetPlayerPos(e.PeerId) - pos;
-                if (Flat(d) > 2f || Mathf.Abs(d.y) > 1.5f) continue;
+                if (Flat(d) > 2.4f || Mathf.Abs(d.y) > 1.5f) continue;
                 inp.Interact = true;
-                _nextShove = tick + _rng.Next(150, 420);
+                bool bomb = mode is SurvivalMode sm && sm.BombHolder == Id;
+                _nextShove = tick + (bomb ? GameMode.ShoveCooldownTicks + _rng.Next(5, 30) : _rng.Next(150, 420));
                 return;
             }
         }

@@ -25,6 +25,8 @@ namespace PartyWorld.Player
         public const float StepHeight = 0.35f;
         public const float BoostMult = 1.6f;
         public const float JumpBoostMult = 1.3f;
+        /// <summary>밀치기 돌진: 앞으로 낮게 폴짝 (약 0.2초, 1.6m)</summary>
+        public const float LungeSpeed = 9f, LungeHop = 2.8f;
         public const float FloorSnapLength = 0.3f;
         public const float FloorMaxAngle = 46f;
 

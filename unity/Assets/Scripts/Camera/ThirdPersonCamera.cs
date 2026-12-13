@@ -84,7 +84,7 @@ namespace PartyWorld.CameraRig
         /// <summary>맞으면 흔들리고, 속도 UP 동안은 시야가 넓어져 빠르게 느껴진다</summary>
         void UpdateFeel(float delta)
         {
-            if (Target.StunTime > 0.3f && _lastStun <= 0f) Shake(0.35f);
+            if (Target.StunTime > 0.3f && _lastStun <= 0f) Shake(0.5f);
             _lastStun = Target.StunTime;
             _camera.fieldOfView = Mathf.Lerp(_camera.fieldOfView, Target.BoostTime > 0f ? BaseFov + 10f : BaseFov, 1f - Mathf.Exp(-6f * delta));
             if (_shake < 0.005f) return;

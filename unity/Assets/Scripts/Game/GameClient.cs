@@ -190,6 +190,7 @@ namespace PartyWorld.Game
 
         void Update()
         {
+            UpdateHeadProps();
             if (_connectAt >= 0f && Time.realtimeSinceStartup >= _connectAt)
             {
                 _connectAt = -1f;
@@ -316,6 +317,9 @@ namespace PartyWorld.Game
                     break;
                 case "shove":
                     OnShove(m.peer_id, m.target);
+                    break;
+                case "hit":
+                    OnHit(m.text, m.peer_id, m.target);
                     break;
                 case "transfer":
                     OnTransfer(m.route, m.target);
@@ -540,13 +544,72 @@ namespace PartyWorld.Game
             foreach (string part in (targets ?? "").Split(','))
             {
                 if (!int.TryParse(part, out int id)) continue;
-                PlayerVisual v = id == MyId ? _localVisual : _remotes.TryGetValue(id, out RemotePlayer o) ? o.Visual : null;
+                PlayerVisual v = VisualOf(id);
                 if (v == null) continue;
-                Fx.Burst(v.transform.position + Vector3.up, new Color(1f, 0.85f, 0.3f), 14, 6f, 0.2f);
-                if (from != MyId) continue;
-                if (_camera != null) _camera.Shake(0.14f);
-                Sound.GameAudio.Play(Sound.Sfx.Hit, 0.8f);
+                HitBurst(v.transform.position);
+                if (from != MyId && id != MyId) continue;
+                if (_camera != null) _camera.Shake(0.28f);
+                Sound.GameAudio.Play(Sound.Sfx.Bam);
             }
+        }
+
+        PlayerVisual VisualOf(int id) =>
+            id == MyId ? _localVisual : _remotes.TryGetValue(id, out RemotePlayer o) ? o.Visual : null;
+
+        static void HitBurst(Vector3 at)
+        {
+            Fx.Burst(at + Vector3.up, new Color(1f, 0.85f, 0.3f), 16, 8f, 0.26f);
+            Fx.Burst(at + Vector3.up, Color.white, 6, 5f, 0.34f);
+        }
+
+        /// <summary>가까울수록 1 (멀리서 난 소리·흔들림은 작게)</summary>
+        float Nearness(Vector3 at) => LocalBody == null ? 0f : Mathf.Clamp01(1.2f - Vector3.Distance(at, LocalBody.transform.position) / 25f);
+
+        /// <summary>볼링("bowl") · 충격파("shock") · 폭탄("boom")</summary>
+        public void OnHit(string kind, int from, string targets)
+        {
+            PlayerVisual source = VisualOf(from);
+            if (source == null) return; // 모습이 없는 봇 클라이언트
+            Vector3 at = source.transform.position;
+            float near = Nearness(at);
+            if (kind == "boom")
+            {
+                Fx.Burst(at + Vector3.up, new Color(1f, 0.55f, 0.15f), 30, 11f, 0.5f);
+                Fx.Burst(at + Vector3.up, new Color(0.35f, 0.32f, 0.4f), 18, 6f, 0.6f);
+                Fx.Burst(at + Vector3.up, new Color(1f, 0.9f, 0.4f), 14, 8f, 0.3f);
+                if (_camera != null) _camera.Shake(0.6f * near);
+                Sound.GameAudio.Play(Sound.Sfx.Boom, near);
+                return;
+            }
+            if (kind == "shock") Fx.Burst(at + Vector3.up * 0.5f, new Color(0.5f, 0.8f, 1f), 24, 10f, 0.24f);
+            foreach (string part in (targets ?? "").Split(','))
+            {
+                if (int.TryParse(part, out int id) && VisualOf(id) is PlayerVisual v && v != null) HitBurst(v.transform.position);
+            }
+            if (_camera != null) _camera.Shake(0.22f * near);
+            Sound.GameAudio.Play(Sound.Sfx.Bam, near);
+        }
+
+        // ------------------------------------------------------------------ 폭탄·왕관 표시
+
+        /// <summary>폭탄을 든 사람 (0 = 없음)과 터질 때까지 남은 초</summary>
+        public int BombHolder { get; private set; }
+        public float BombLeft { get; private set; } = -1f;
+        int _bombTick;
+
+        void UpdateHeadProps()
+        {
+            Dictionary<string, object> extra = ModeState != null && Auth.MiniJson.Str(ModeState, "phase") == "playing" ? Auth.MiniJson.Obj(ModeState, "extra") : null;
+            BombHolder = extra != null ? (int)Auth.MiniJson.Long(extra, "bomb") : 0;
+            int leader = extra != null ? (int)Auth.MiniJson.Long(extra, "leader") : 0;
+            BombLeft = BombHolder != 0 ? Mathf.Max(0f, (Auth.MiniJson.Long(extra, "bomb_end") - LatestTick) / 60f) : -1f;
+            if (_localVisual != null) _localVisual.SetHeadProp(BombHolder == MyId ? BombLeft : -1f, leader == MyId);
+            foreach (RemotePlayer r in _remotes.Values)
+                if (r.Visual != null) r.Visual.SetHeadProp(BombHolder == r.PeerId ? BombLeft : -1f, leader == r.PeerId);
+            // 내가 들고 있으면 1초마다, 3초 남으면 누구 것이든 빠르게 째깍
+            int beat = BombHolder == 0 ? 0 : Mathf.CeilToInt(BombLeft * (BombLeft <= 3f ? 3f : 1f));
+            if (beat != _bombTick && beat > 0 && (BombHolder == MyId || BombLeft <= 3f)) Sound.GameAudio.Play(Sound.Sfx.Tick, BombHolder == MyId ? 0.9f : 0.35f);
+            _bombTick = beat;
         }
 
         public void RequestEmote(int i)
@@ -644,6 +707,7 @@ namespace PartyWorld.Game
             GraphicsTuning.ApplyWorld(_map, cam3, FindAnyObjectByType<Light>());
             Controller.Camera = _camera;
             Controller.Interacted += OnInteract;
+            Controller.CanInteract = () => CanShove && Time.time >= _nextShove && LocalBody.StunTime <= 0f;
 
             _touch = new GameObject("TouchControls").AddComponent<TouchControls>();
             _touch.transform.SetParent(_root, false);

@@ -19,6 +19,7 @@ namespace PartyWorld.Player
         public float TargetYaw;
         public Vector3 TargetVelocity;
         public bool TargetGrounded = true;
+        public float TargetStun;
         /// <summary>서버 보정 직후 모습에만 남겨 두는 오프셋 (빠르게 0으로 줄어든다)</summary>
         public Vector3 SmoothOffset;
 
@@ -27,6 +28,8 @@ namespace PartyWorld.Player
         float _yaw;
         float _emoteTime = -1f;
         TextMesh _emoteLabel;
+        Transform _nameTag;
+        HeadProp _prop;
 
         public static PlayerVisual Create(PlayerBody body, Color color, string nickname = null, int hat = 0)
         {
@@ -53,6 +56,7 @@ namespace PartyWorld.Player
                 tag.transform.localPosition = new Vector3(0f, 2.2f, 0f);
                 GameMap.MakeText(tag, nickname, 0.32f, Color.white);
                 tag.AddComponent<Billboard>();
+                v._nameTag = tag.transform;
             }
             var emote = new GameObject("EmoteLabel");
             emote.transform.SetParent(root.transform, false);
@@ -69,6 +73,20 @@ namespace PartyWorld.Player
             foreach (char ch in key ?? "") h = h * 31 + ch;
             float hue = ((h & 0x7fffffff) % 360) / 360f;
             return Color.HSVToRGB(hue, 0.55f, 0.95f);
+        }
+
+        /// <summary>머리 위 표시: 폭탄(터질 때까지 남은 초, 없으면 음수)과 1등 왕관</summary>
+        public void SetHeadProp(float bombSeconds, bool crown)
+        {
+            if (_model == null || (_prop == null && bombSeconds < 0f && !crown)) return;
+            if (_prop == null)
+            {
+                _prop = new GameObject("HeadProp").AddComponent<HeadProp>();
+                _prop.transform.SetParent(transform, false);
+                _prop.transform.localPosition = new Vector3(0f, 1.95f, 0f);
+            }
+            _prop.Show(bombSeconds, crown);
+            if (_nameTag != null) _nameTag.localPosition = new Vector3(0f, bombSeconds >= 0f ? 3.3f : crown ? 2.6f : 2.2f, 0f);
         }
 
         public void PlayShove()
@@ -112,13 +130,21 @@ namespace PartyWorld.Player
                 if (SmoothOffset.sqrMagnitude < 0.000025f) SmoothOffset = Vector3.zero;
                 pos = Body.InterpolatedPosition() + SmoothOffset;
                 targetYaw = Body.FacingYaw;
-                if (_rig != null) _rig.UpdateMotion(Body.Velocity, Body.OnFloor, dt);
+                if (_rig != null)
+                {
+                    _rig.UpdateMotion(Body.Velocity, Body.OnFloor, dt);
+                    _rig.SetStunned(Body.StunTime > 0f);
+                }
             }
             else
             {
                 pos = TargetPosition;
                 targetYaw = TargetYaw;
-                if (_rig != null) _rig.UpdateMotion(TargetVelocity, TargetGrounded, dt);
+                if (_rig != null)
+                {
+                    _rig.UpdateMotion(TargetVelocity, TargetGrounded, dt);
+                    _rig.SetStunned(TargetStun > 0f);
+                }
             }
             transform.position = pos;
             UpdateDust(pos, Body != null ? Body.Velocity : TargetVelocity, Body != null ? Body.OnFloor : TargetGrounded, dt);

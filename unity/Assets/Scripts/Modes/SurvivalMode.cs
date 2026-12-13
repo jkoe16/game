@@ -20,13 +20,24 @@ namespace PartyWorld.Modes
         int _stage;
         int _gustWarned = -1;
 
+        // ---- 폭탄 돌리기: 한 명이 폭탄을 들고, 밀치면 맞은 사람에게 넘어간다. 시간이 다 되면 든 사람이 멀리 날아간다
+        const int BombFirst = 6 * 60, BombGap = 4 * 60, BombMinLeft = 3 * 60;
+        const float BlastRadius = 3.5f;
+        /// <summary>폭탄을 든 사람 (0 = 없음)</summary>
+        public int BombHolder;
+        public int BombEnd;
+        int _nextBomb, _bombCount, _bombPasses;
+
         public SurvivalMode() { RoundTicks = 100 * 60; }
 
         public override string ModeId => "survival";
         public override string Title => "최후의 생존자";
-        public override string RulesText => "섬이 무너져요! 흔들리는 타일을 피하고, 돌풍엔 반대로 걸어 버텨요. 빨간 막대는 점프·파란 막대는 점프 금지! 가장자리에서 상대를 밀쳐요(E). 목숨 2개";
+        public override string RulesText => "폭탄을 들면 밀쳐서(E) 남에게 넘겨요! 터지면 멀리 날아가요. 흔들리는 타일은 피하고, 돌풍엔 반대로 걸어요. 빨간 막대는 점프·파란 막대는 점프 금지! 목숨 2개";
 
         SurvivalArenaMap Arena => (SurvivalArenaMap)Map;
+
+        /// <summary>섬이 좁아서 조금 약하게 (그래도 가장자리 쪽이면 떨어진다)</summary>
+        protected override float ShovePower => 10.5f;
 
         protected override void InitEntry(Entry e)
         {
@@ -39,13 +50,20 @@ namespace PartyWorld.Modes
             _startedWith = PlayingEntries().Count;
             _stage = 0;
             Arena.CrumbleStart = RoundStartTick;
+            BombHolder = _bombCount = 0;
+            _nextBomb = Tick + BombFirst;
             Dirty = true;
         }
 
-        protected override void OnReset() => Arena.CrumbleStart = 0;
+        protected override void OnReset()
+        {
+            Arena.CrumbleStart = 0;
+            BombHolder = 0;
+        }
 
         protected override void ModeTick()
         {
+            BombTick();
             int g = Arena.NextGustTick(Tick);
             if (g > 0 && g - Tick <= 120 && g != _gustWarned)
             {
@@ -59,8 +77,76 @@ namespace PartyWorld.Modes
             }
         }
 
+        /// <summary>폭탄이 터질 때까지 걸리는 시간: 점점 짧아진다 (11 → 7초)</summary>
+        int Fuse => Mathf.Max(7, 11 - _bombCount) * 60;
+
+        void BombTick()
+        {
+            if (BombHolder != 0)
+            {
+                // 든 사람이 나갔거나 탈락했으면 없던 일로
+                if (!Entries.TryGetValue(BombHolder, out Entry h) || h.Status != "playing") DropBomb();
+                else if (Tick >= BombEnd) Explode(h);
+                return;
+            }
+            if (Tick < _nextBomb) return;
+            // 목숨이 많은 사람 중에서 고른다
+            List<Entry> alive = Entries.Values.Where(e => e.Status == "playing").ToList();
+            if (alive.Count < 2) return;
+            int most = alive.Max(e => e.I("lives"));
+            alive = alive.Where(e => e.I("lives") == most).ToList();
+            Entry pick = alive[Rng.Next(alive.Count)];
+            BombHolder = pick.PeerId;
+            BombEnd = Tick + Fuse;
+            _bombPasses = 0;
+            Dirty = true;
+            Announce($"{pick.Nickname}에게 폭탄! {Fuse / 60}초 뒤 터져요");
+            _bombCount++; // 다음 폭탄은 더 빨리
+        }
+
+        void DropBomb()
+        {
+            BombHolder = 0;
+            _nextBomb = Tick + BombGap;
+            Dirty = true;
+        }
+
+        void Explode(Entry h)
+        {
+            Vector3 at = Server.GetPlayerPos(h.PeerId);
+            var hit = new List<int>();
+            Vector3 Away(Vector3 d)
+            {
+                d.y = 0f;
+                return d.magnitude > 0.3f ? d.normalized : Quaternion.Euler(0f, Rng.Next(360), 0f) * Vector3.forward;
+            }
+            if (Server.KnockPlayer(h.PeerId, Away(at) * 15f + Vector3.up * 9f, 1.1f)) hit.Add(h.PeerId);
+            else Server.NotifyPlayer(h.PeerId, "!보호막이 폭발을 막았다!");
+            foreach (Entry o in Entries.Values)
+            {
+                if (o == h || o.Status != "playing") continue;
+                Vector3 d = Server.GetPlayerPos(o.PeerId) - at;
+                if (d.magnitude > BlastRadius) continue;
+                if (Server.KnockPlayer(o.PeerId, Away(d) * 9f + Vector3.up * 6f, 0.7f)) hit.Add(o.PeerId);
+            }
+            Server.ShowHit("boom", h.PeerId, hit);
+            Announce($"펑! {h.Nickname}의 폭탄이 터졌다!");
+            DropBomb();
+        }
+
+        protected override void OnShoved(Entry from, Entry to)
+        {
+            if (from.PeerId != BombHolder) return;
+            BombHolder = to.PeerId;
+            BombEnd = Mathf.Max(BombEnd, Tick + Mathf.Max(60, BombMinLeft - 20 * _bombPasses++)); // 받자마자 터지지는 않게 (주고받을수록 짧아져 끝없이 늘어나지 않는다)
+            Dirty = true;
+            Server.NotifyPlayer(from.PeerId, $"!{to.Nickname}에게 폭탄을 넘겼다!");
+            Server.NotifyPlayer(to.PeerId, $"!{from.Nickname}이(가) 폭탄을 넘겼다! 빨리 밀쳐요");
+        }
+
         public override Vector3? OnFell(int peerId)
         {
+            if (peerId == BombHolder) DropBomb();
             if (Phase == "playing" && Entries.TryGetValue(peerId, out Entry e) && e.Status == "playing")
             {
                 int lives = e.I("lives") - 1;
@@ -132,6 +218,7 @@ namespace PartyWorld.Modes
         protected override Dictionary<string, object> ExtraState() => new Dictionary<string, object>
         {
             { "alive", Alive() }, { "crumble", Arena.CrumbleStart },
+            { "bomb", BombHolder }, { "bomb_end", BombEnd },
         };
     }
 }

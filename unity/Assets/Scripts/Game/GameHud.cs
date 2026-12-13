@@ -115,6 +115,7 @@ namespace PartyWorld.Game
             UpdateMode(c, now);
             UpdateScore(c, now);
             DrawPops(s, sw, sh, now);
+            DrawBomb(s, sw, sh, c);
             DrawLevelUp(s, sw, sh, now);
 
             // 가운데 큰 글자: 1.7배에서 0.35초 동안 톡 튀며 줄어든다
@@ -236,6 +237,21 @@ namespace PartyWorld.Game
             float left = 2.5f - (now - _comboAt);
             if (_combo < 2 || left <= 0f) return;
             DrawShadowed(new Rect(0, sh * 0.7f, sw, 50 * s), $"{_combo}콤보", Mathf.RoundToInt(34 * s * (1f + 0.25f * Mathf.Clamp01(1f - (now - _comboAt) * 6f))), new Color(1f, 0.72f, 0.3f, Mathf.Clamp01(left)));
+        }
+
+        /// <summary>폭탄 돌리기: 내가 들었으면 크게, 아니면 누가 들었는지</summary>
+        void DrawBomb(float s, float sw, float sh, GameClient c)
+        {
+            if (c.BombHolder == 0) return;
+            int left = Mathf.CeilToInt(c.BombLeft);
+            if (c.BombHolder == c.MyId)
+            {
+                float beat = 1f + 0.12f * Mathf.Abs(Mathf.Sin(c.BombLeft * Mathf.PI * (c.BombLeft < 3f ? 3f : 1f)));
+                DrawShadowed(new Rect(0, sh * 0.66f, sw, 60 * s), $"폭탄 {left}초! 밀쳐서 넘겨요", Mathf.RoundToInt(36 * s * beat), new Color(1f, 0.4f, 0.35f));
+                return;
+            }
+            string who = c.Remotes.TryGetValue(c.BombHolder, out RemotePlayer r) ? r.Nickname : "";
+            DrawShadowed(new Rect(0, sh * 0.7f, sw, 40 * s), $"{who}에게 폭탄 {left}초{(c.CanShove ? " · 도망쳐요" : "")}", Mathf.RoundToInt(24 * s), new Color(1f, 0.8f, 0.4f));
         }
 
         static void PlayBigSound(string big, string phase)

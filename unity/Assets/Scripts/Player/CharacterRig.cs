@@ -296,6 +296,36 @@ namespace PartyWorld.Player
             }
         }
 
+        bool _stunned;
+        float _tumble;
+        Vector3 _tumbleAxis = Vector3.left;
+
+        /// <summary>넘어진 동안인지. 공중에서는 날아가는 쪽으로 데굴데굴 구르고, 땅에서는 뒤로 누웠다가 일어난다</summary>
+        public void SetStunned(bool stunned) => _stunned = stunned;
+
+        void ApplyTumble(float dt)
+        {
+            if (_stunned && !_grounded)
+            {
+                Vector3 flat = transform.InverseTransformDirection(new Vector3(_vel.x, 0f, _vel.z));
+                if (flat.magnitude > 1f) _tumbleAxis = Vector3.Cross(Vector3.up, flat.normalized);
+                _tumble = (_tumble + 660f * dt) % 360f;
+            }
+            else if (_tumble > 0f)
+            {
+                // 누운 자리(270도)에서 잠깐 머물다가 바로 선다
+                if (_stunned && _tumble <= 270f) _tumble = Mathf.Min(_tumble + 900f * dt, 270f);
+                else _tumble += (_stunned ? 60f : 420f) * dt;
+                if (_tumble >= 360f) _tumble = 0f;
+            }
+            if (_tumble <= 0f) return;
+            Quaternion q = Quaternion.AngleAxis(_tumble, _tumbleAxis);
+            var pivot = new Vector3(0f, 0.6f, 0f);
+            Transform rig = _parts[Rig];
+            rig.localPosition = pivot + q * (rig.localPosition - pivot);
+            rig.localRotation = q * rig.localRotation;
+        }
+
         const float ShoveSeconds = 0.32f;
         float _shoveTime = -1f;
 
@@ -370,6 +400,7 @@ namespace PartyWorld.Player
                 _parts[i].localScale = pose.Scl[i];
             }
             ApplyShove(dt);
+            ApplyTumble(dt);
             UpdateBlink(dt);
             UpdateShadow();
         }

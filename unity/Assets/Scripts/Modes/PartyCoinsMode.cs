@@ -19,7 +19,12 @@ namespace PartyWorld.Modes
         const int ChestFirst = 25, ChestEvery = 30, ChestLifetime = 14;
         /// <summary>2.5초 안에 이어 주우면 콤보. 5번마다 보너스</summary>
         const int ComboTicks = 150, ComboEvery = 5, ComboBonus = 3;
-        const int StealMax = 2;
+        /// <summary>쏟아진 보물: 잠깐 뒤부터 누구나 줍고, 10초 뒤 사라진다</summary>
+        const int DropDelay = 20, DropLife = 10 * 60, SpillMax = 30;
+        readonly Dictionary<float[], int> _drops = new Dictionary<float[], int>(); // 보물 → 쏟아진 틱
+        /// <summary>왕관을 쓴 1등 (0 = 없음). 밀치면 더 많이 쏟아진다</summary>
+        public int Leader;
+        int _crownNotice;
 
         public readonly List<float[]> Coins = new List<float[]>();
         int _wave;
@@ -31,7 +36,7 @@ namespace PartyWorld.Modes
 
         public override string ModeId => "party";
         public override string Title => "보물 수집";
-        public override string RulesText => "금화 1 · 보석 3 · 가운데 별 5 · 숨은 전설 상자 10점! 이어서 주우면 5콤보마다 +3점. 상대를 밀치면(E) 2점을 빼앗아요. 높은 발판과 마지막 20초는 2배!";
+        public override string RulesText => "금화 1 · 보석 3 · 가운데 별 5 · 숨은 전설 상자 10점! 이어서 주우면 5콤보마다 +3점. 상대를 밀치면(E) 보물을 쏟아요! 왕관 쓴 1등은 절반이나 쏟아요. 높은 발판과 마지막 20초는 2배!";
         protected override string[] EventPool => new[] { "아이템 폭풍", "부스트 출발", "보호막 출발", "황금 러시", BrawlEvent };
 
         CoinArenaMap Arena => (CoinArenaMap)Map;
@@ -42,14 +47,62 @@ namespace PartyWorld.Modes
             e.Data["combo_tick"] = 0;
         }
 
-        protected override void OnShoved(Entry from, Entry to)
+        protected override void OnShoved(Entry from, Entry to) => Spill(from, to);
+        protected override void OnBowled(Entry from, Entry to) => Spill(from, to);
+
+        /// <summary>to의 보물 3분의 1(왕관을 썼으면 절반)이 둘레에 쏟아진다</summary>
+        void Spill(Entry from, Entry to)
         {
-            int n = Mathf.Min(StealMax, to.Score);
-            if (n <= 0) return;
+            if (to.Score <= 0) return;
+            UpdateLeader();
+            bool crown = to.PeerId == Leader;
+            int n = Mathf.Clamp(Mathf.CeilToInt(to.Score * (crown ? 0.5f : 1f / 3f)), 1, SpillMax);
             to.Score -= n;
-            from.Score += n;
-            Server.NotifyPlayer(from.PeerId, $"!+{n}점! {to.Nickname}의 보물을 빼앗았다");
+            int gems = n <= 6 ? 0 : (n - 4) / 3, pieces = gems + n - gems * 3;
+            Vector3 at = Server.GetPlayerPos(to.PeerId);
+            float turn = (float)Rng.NextDouble() * 360f;
+            for (int i = 0; i < pieces; i++)
+            {
+                Vector3 dir = Quaternion.Euler(0f, turn + 360f * i / pieces, 0f) * Vector3.forward;
+                Vector3 p = Arena.DropPoint(at + dir * (2f + (float)Rng.NextDouble() * 2f));
+                AddDrop(new[] { p.x, p.y, p.z, 1f, i < gems ? 3f : 1f });
+            }
+            Server.NotifyPlayer(from.PeerId, $"!{to.Nickname}{(crown ? "의 왕관 보물" : "의 보물")} {n}점을 쏟았다!");
+            UpdateLeader();
             Dirty = true;
+        }
+
+        /// <summary>다 쓴 칸이 있으면 그 자리에 넣는다 (목록이 계속 길어지지 않게)</summary>
+        void AddDrop(float[] coin)
+        {
+            int slot = Coins.FindIndex(c => c[3] < 0.5f);
+            if (slot >= 0)
+            {
+                _drops.Remove(Coins[slot]);
+                Coins[slot] = coin;
+            }
+            else Coins.Add(coin);
+            _drops[coin] = Tick;
+        }
+
+        void UpdateLeader()
+        {
+            int best = 0, top = 0;
+            bool tie = false;
+            foreach (Entry e in Entries.Values)
+            {
+                if (e.Status != "playing" || e.Score < best || e.Score == 0) continue;
+                tie = e.Score == best;
+                best = e.Score;
+                top = e.PeerId;
+            }
+            if (tie) return; // 동점이면 왕관은 그대로
+            if (top == Leader) return;
+            Leader = top;
+            Dirty = true;
+            if (top == 0 || Tick < _crownNotice) return;
+            _crownNotice = Tick + 300;
+            Server.NotifyPlayer(top, "!왕관을 썼다! 모두가 노려요");
         }
 
         void AddCombo(Entry e)
@@ -65,6 +118,9 @@ namespace PartyWorld.Modes
         protected override void OnRoundStart()
         {
             _wave = 0;
+            Leader = _crownNotice = 0;
+            Coins.Clear();
+            _drops.Clear();
             _bonus = false;
             _starEvery = StarEvery;
             _nextStar = Tick + StarEvery * 60;
@@ -85,11 +141,17 @@ namespace PartyWorld.Modes
             base.ApplyEvent(ev);
         }
 
-        protected override void OnReset() => Coins.Clear();
+        protected override void OnReset()
+        {
+            Coins.Clear();
+            _drops.Clear();
+            Leader = 0;
+        }
 
         void SpawnWave()
         {
             _wave++;
+            List<float[]> keep = Coins.Where(c => c[3] > 0.5f && _drops.ContainsKey(c)).ToList(); // 쏟아진 보물은 남긴다
             Coins.Clear();
             foreach (Vector3 p in Arena.RandomCoinPoints(Rng, WaveCoins, (_wave - 1) % 3)) Coins.Add(new[] { p.x, p.y, p.z, 1f, 1f });
             for (int i = 0; i < CoinArenaMap.Platforms.Length; i++)
@@ -97,6 +159,7 @@ namespace PartyWorld.Modes
                 Vector3 g = Arena.PlatformGem(i);
                 Coins.Add(new[] { g.x, g.y, g.z, 1f, 3f });
             }
+            Coins.AddRange(keep);
             Dirty = true;
         }
 
@@ -155,6 +218,14 @@ namespace PartyWorld.Modes
             foreach (float[] c in Coins)
             {
                 if (c[3] < 0.5f) continue;
+                bool drop = _drops.TryGetValue(c, out int droppedAt);
+                if (drop && Tick - droppedAt < DropDelay) continue;
+                if (drop && Tick - droppedAt > DropLife)
+                {
+                    c[3] = 0f;
+                    Dirty = true;
+                    continue;
+                }
                 var cp = new Vector3(c[0], c[1], c[2]);
                 foreach (Entry e in Entries.Values)
                 {
@@ -165,14 +236,16 @@ namespace PartyWorld.Modes
                     int value = (int)c[4];
                     int zone = c[1] > 3.5f && value < 10 ? 2 : 1; // 높은 발판 = 보너스 구역
                     int pts = value * (_bonus ? 2 : 1) * zone;
+                    if (drop) pts = value; // 쏟아진 것은 쏟은 만큼만 (2배로 불어나지 않게)
                     e.Score += pts;
                     if (value >= 3) Server.NotifyPlayer(e.PeerId, $"!+{pts}점!");
-                    AddCombo(e);
+                    if (!drop) AddCombo(e);
                     Dirty = true;
                     break;
                 }
-                if (c[3] > 0.5f && c[4] < 5f) anyAlive = true;
+                if (c[3] > 0.5f && c[4] < 5f && !drop) anyAlive = true;
             }
+            UpdateLeader();
             if (!anyAlive) SpawnWave();
         }
 
@@ -190,7 +263,7 @@ namespace PartyWorld.Modes
         protected override Dictionary<string, object> ExtraState() => new Dictionary<string, object>
         {
             { "coins", Coins.Select(c => (object)c.Select(v => (object)(double)v).ToList()).ToList() },
-            { "wave", _wave }, { "bonus", _bonus },
+            { "wave", _wave }, { "bonus", _bonus }, { "leader", Leader },
         };
     }
 }

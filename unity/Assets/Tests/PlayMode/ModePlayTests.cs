@@ -74,14 +74,18 @@ namespace PartyWorld.Tests
                 Knocked.Add(id);
                 return true;
             }
+            public readonly List<string> Hits = new List<string>();
+            public void ShowHit(string kind, int from, List<int> targets) => Hits.Add(kind);
             public void NotifyPlayer(int id, string text) { }
             public void TransferPlayer(int id, string route, string target) { }
             public void TransferAll(string route, string target) { }
         }
 
-        static GameMode ShoveMode(GameMode m, FakeHost host, string phase = "playing")
+        static Maps.GameMap MakeMap(string id) => ModeRegistry.CreateMap(id, new GameObject("root").transform);
+
+        static GameMode ShoveMode(GameMode m, FakeHost host, string phase = "playing", Maps.GameMap map = null)
         {
-            m.Setup(host, null, null);
+            m.Setup(host, map, null);
             m.Phase = phase;
             m.Tick = 1000;
             for (int i = 1; i <= 4; i++) m.Entries[i] = new Entry { PeerId = i, Nickname = "P" + i, Status = phase, Score = i == 2 ? 5 : 0 };
@@ -108,20 +112,84 @@ namespace PartyWorld.Tests
         }
 
         [Test]
-        public void ShoveHitsOnlyPeopleInFrontAndStealsCoins()
+        public void ShoveHitsOnlyPeopleInFrontAndSpillsTreasure()
         {
             var host = new FakeHost();
-            GameMode m = ShoveMode(new PartyCoinsMode(), host);
+            var m = (PartyCoinsMode)ShoveMode(new PartyCoinsMode(), host, "playing", MakeMap("coin_arena"));
+            m.Entries[2].Score = 12;
+            m.Entries[3].Score = 20; // 왕관은 3번
             CollectionAssert.AreEqual(new[] { 2 }, m.Shove(1, 0f), "앞의 가까운 사람만");
-            Assert.AreEqual(2, m.Entries[1].Score, "2점 빼앗음");
-            Assert.AreEqual(3, m.Entries[2].Score, "2점 잃음");
+            Assert.AreEqual(8, m.Entries[2].Score, "3분의 1을 쏟음");
+            Assert.AreEqual(0, m.Entries[1].Score, "민 사람이 바로 갖지는 않음");
+            Assert.AreEqual(4f, m.Coins.Where(c => c[3] > 0.5f).Sum(c => c[4]), "쏟은 만큼 바닥에 있음");
+            Assert.AreEqual(3, m.Leader, "1등이 왕관");
             Assert.IsNull(m.Shove(1, 0f), "쿨다운 중");
             m.Tick += GameMode.ShoveCooldownTicks;
             CollectionAssert.IsEmpty(m.Shove(1, 0f), "방금 밀린 사람은 2초 동안 안 밀림");
             m.Tick += 200;
             host.Shielded = 2;
             CollectionAssert.IsEmpty(m.Shove(1, 0f), "보호막이 막음");
-            Assert.AreEqual(3, m.Entries[2].Score, "보호막이면 안 빼앗김");
+            Assert.AreEqual(8, m.Entries[2].Score, "보호막이면 안 쏟음");
+            m.Tick += 200;
+            CollectionAssert.AreEqual(new[] { 3 }, m.Shove(1, 180f), "뒤로 돌아 왕관을 밀침");
+            Assert.AreEqual(10, m.Entries[3].Score, "왕관을 쓰면 절반을 쏟음");
+        }
+
+        [Test]
+        public void SpilledTreasureCanBePickedUpByAnyone()
+        {
+            var host = new FakeHost();
+            var m = (PartyCoinsMode)ShoveMode(new PartyCoinsMode(), host, "playing", MakeMap("coin_arena"));
+            m.PhaseEndTick = 100000;
+            m.RoundStartTick = 1000;
+            m.Entries[2].Score = 12;
+            m.Shove(1, 0f);
+            float[] coin = m.Coins.First(c => c[3] > 0.5f);
+            foreach (int id in new[] { 1, 2, 3 }) host.Pos[id] = new Vector3(0, 50, id * 5);
+            host.Pos[4] = new Vector3(coin[0], coin[1], coin[2]);
+            m.ServerTick(1001);
+            Assert.AreEqual(0, m.Entries[4].Score, "쏟아진 직후에는 못 줍는다");
+            m.ServerTick(1030);
+            Assert.Greater(m.Entries[4].Score, 0, "조금 뒤에는 누구나 줍는다");
+        }
+
+        [Test]
+        public void ShovedPlayerBowlsOthersOver()
+        {
+            var host = new FakeHost();
+            GameMode m = ShoveMode(new RacingMode(), host, "playing", MakeMap("race_track"));
+            m.PhaseEndTick = 100000;
+            host.Pos[3] = new Vector3(0, 0, 4.4f);
+            host.Pos[4] = new Vector3(20, 0, 0);
+            m.Shove(1, 0f);
+            for (int i = 1; i <= 12; i++)
+            {
+                host.Pos[2] += new Vector3(0, 0, 0.2f); // 12 m/s로 날아가는 중
+                m.ServerTick(1000 + i);
+            }
+            CollectionAssert.AreEqual(new[] { 2, 3 }, host.Knocked, "날아간 2번이 3번을 넘어뜨림");
+            CollectionAssert.Contains(host.Hits, "bowl");
+        }
+
+        [Test]
+        public void BombPassesOnShoveAndExplodes()
+        {
+            var host = new FakeHost();
+            var m = (SurvivalMode)ShoveMode(new SurvivalMode(), host, "playing", MakeMap("survival_arena"));
+            m.PhaseEndTick = 100000;
+            foreach (Entry e in m.Entries.Values) e.Data["lives"] = 2;
+            host.Pos[4] = new Vector3(0, 0, 8f);
+            m.BombHolder = 1;
+            m.BombEnd = 1100;
+            m.Shove(1, 0f);
+            Assert.AreEqual(2, m.BombHolder, "밀치면 넘어간다");
+            Assert.GreaterOrEqual(m.BombEnd, 1180, "받자마자 터지지 않는다");
+            host.Knocked.Clear();
+            m.ServerTick(m.BombEnd);
+            CollectionAssert.Contains(host.Knocked, 2, "든 사람이 날아간다");
+            CollectionAssert.DoesNotContain(host.Knocked, 4, "멀리 있으면 괜찮다");
+            CollectionAssert.Contains(host.Hits, "boom");
+            Assert.AreEqual(0, m.BombHolder, "터지면 사라진다");
         }
 
         [Test]

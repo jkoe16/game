@@ -40,7 +40,8 @@ namespace PartyWorld.Game
         readonly GameHud _hud = new GameHud();
         readonly ServerWake _wake = new ServerWake();
         GameAudio _audio;
-        bool _soundOpen; // 게임 중 소리 설정 창
+        bool _optionsOpen; // 게임 중 설정 창
+        float _optionsHeight = 300f; // 지난번에 그린 높이
         readonly List<System.Diagnostics.Process> _localServers = new List<System.Diagnostics.Process>();
 
         GameClient _client;
@@ -62,6 +63,7 @@ namespace PartyWorld.Game
             // 브라우저가 Esc로 마우스를 풀면 게임도 풀린 것으로 본다 (기본값이면 다음 클릭이 버튼 대신 다시 잠그기가 된다)
             WebGLInput.stickyCursorLock = false;
 #endif
+            Options.Load();
             GraphicsTuning.Init();
             if (!Application.isBatchMode) _audio = gameObject.AddComponent<GameAudio>();
             _url = ArgValue("--connect") ?? DefaultUrl();
@@ -535,7 +537,7 @@ namespace PartyWorld.Game
             y += 30 * s;
             GUI.enabled = !_busy;
             // 웹의 입력 칸은 캔버스 위에 떠 있어서 창을 겹쳐 그릴 수 없다 → 화면 내용을 바꿔 그린다
-            if (_screen == Screen.Login && Button(new Rect(UnityEngine.Screen.width - 96 * s, 3 * s, 88 * s, 32 * s), "소리", s, 17)) OpenSettings();
+            if (_screen == Screen.Login && Button(new Rect(UnityEngine.Screen.width - 96 * s, 3 * s, 88 * s, 32 * s), "설정", s, 17)) OpenSettings();
             switch (_screen)
             {
                 case Screen.Loading: break;
@@ -564,39 +566,45 @@ namespace PartyWorld.Game
         static bool Button(Rect r, string text, float s, int size = 22, bool primary = false) =>
             UiStyle.ColorButton(r, text, Mathf.RoundToInt(size * s), primary ? Pink : Blue);
 
-        float DrawSound(float x, float y, float w, float s)
-        {
-            y = DrawVolumes(x, y, w, s);
-            if (Button(new Rect(x, y, w, 50 * s), "닫기", s)) _soundOpen = false;
-            return y + 58 * s;
-        }
+        static readonly string[] QualityNames = { "자동", "가볍게", "선명하게" };
 
-        /// <summary>소리 설정: 배경음악·효과음 크기 (0~10, 이 기기에 저장)</summary>
-        float DrawVolumes(float x, float y, float w, float s)
+        /// <summary>메뉴와 게임 중에 함께 쓰는 설정 줄: 소리, 시점 속도, 그래픽 (이 기기에 저장)</summary>
+        static float DrawOptions(float x, float y, float w, float s)
         {
-            int music = VolumeRow("배경음악", GameAudio.MusicVolume, x, y, w, s);
-            y += 84 * s;
-            int sfx = VolumeRow("효과음", GameAudio.SfxVolume, x, y, w, s);
-            y += 84 * s;
+            int music = StepRow("배경음악", GameAudio.MusicVolume, 0, GameAudio.MaxVolume, x, ref y, w, s);
+            int sfx = StepRow("효과음", GameAudio.SfxVolume, 0, GameAudio.MaxVolume, x, ref y, w, s);
             if (music != GameAudio.MusicVolume || sfx != GameAudio.SfxVolume) GameAudio.SetVolume(music, sfx);
-            return y;
+            int look = StepRow("시점 속도", Options.LookSpeed, Options.MinLookSpeed, Options.MaxLookSpeed, x, ref y, w, s);
+            if (look != Options.LookSpeed) Options.SetLookSpeed(look);
+
+            GUI.Label(new Rect(x, y, LabelWidth * s, 42 * s), "그래픽", UiStyle.Label(Mathf.RoundToInt(18 * s), Color.white, TextAnchor.MiddleLeft));
+            float gap = 8 * s, left = x + LabelWidth * s, each = (x + w - left - 2 * gap) / 3f;
+            for (int i = 0; i < QualityNames.Length; i++)
+            {
+                bool on = (int)Options.Quality == i;
+                if (Button(new Rect(left + i * (each + gap), y, each, 42 * s), QualityNames[i], s, 16, on) && !on) Options.SetQuality((GraphicsQuality)i);
+            }
+            return y + 54 * s;
         }
 
-        static int VolumeRow(string label, int value, float x, float y, float w, float s)
+        const float LabelWidth = 134f;
+
+        /// <summary>한 줄: 이름과 값, －, 칸 막대, ＋</summary>
+        static int StepRow(string label, int value, int min, int max, float x, ref float y, float w, float s)
         {
-            GUI.Label(new Rect(x, y, w, 28 * s), $"{label}  {(value == 0 ? "끔" : value.ToString())}", UiStyle.Label(Mathf.RoundToInt(18 * s), Color.white));
-            y += 30 * s;
-            float side = 56 * s, gap = 10 * s, h = 44 * s;
-            if (Button(new Rect(x, y, side, h), "－", s)) value--;
+            float h = 42 * s, side = 48 * s, gap = 8 * s, left = x + LabelWidth * s;
+            GUI.Label(new Rect(x, y, LabelWidth * s, h), $"{label} {(value == 0 ? "끔" : value.ToString())}", UiStyle.Label(Mathf.RoundToInt(18 * s), Color.white, TextAnchor.MiddleLeft));
+            if (Button(new Rect(left, y, side, h), "－", s)) value--;
             if (Button(new Rect(x + w - side, y, side, h), "＋", s)) value++;
-            float barW = w - 2 * (side + gap), cell = barW / GameAudio.MaxVolume;
-            for (int i = 0; i < GameAudio.MaxVolume; i++)
+            float bar = left + side + gap, cell = (x + w - side - gap - bar) / max;
+            for (int i = 0; i < max; i++)
             {
                 GUI.color = i < value ? new Color(1f, 0.55f, 0.72f) : new Color(1f, 1f, 1f, 0.2f);
-                GUI.DrawTexture(new Rect(x + side + gap + i * cell + 2 * s, y + 8 * s, cell - 4 * s, h - 16 * s), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(bar + i * cell + 2 * s, y + 8 * s, cell - 4 * s, h - 16 * s), Texture2D.whiteTexture);
             }
             GUI.color = Color.white;
-            return Mathf.Clamp(value, 0, GameAudio.MaxVolume);
+            y += 52 * s;
+            return Mathf.Clamp(value, min, max);
         }
 
         float DrawLogin(float x, float y, float w, float s)
@@ -679,7 +687,7 @@ namespace PartyWorld.Game
                 ? $"{RoomLabel()}{_client.Status}   인원 {(_client.Welcomed ? _client.Remotes.Count + 1 : 0)}   FPS {_fps:0}"
                 : $"이동 시험장   FPS {_fps:0}";
             UiStyle.Text(new Rect(12 * s, 8 * s, UnityEngine.Screen.width - 240 * s, 34 * s), info, Mathf.RoundToInt(20 * s), Color.white);
-            if (Button(new Rect(UnityEngine.Screen.width - 208 * s, 8 * s, 80 * s, 40 * s), "소리", s, 18)) _soundOpen = !_soundOpen;
+            if (Button(new Rect(UnityEngine.Screen.width - 208 * s, 8 * s, 80 * s, 40 * s), "설정", s, 18)) _optionsOpen = !_optionsOpen;
             float y = 40 * s;
             if (_client != null)
             {
@@ -704,15 +712,17 @@ namespace PartyWorld.Game
             // 접속 화면 덮개보다 위에: 서버에 연결하지 못했을 때도 메뉴로 돌아갈 수 있게
             if (Button(new Rect(UnityEngine.Screen.width - 120 * s, 8 * s, 108 * s, 40 * s), "메뉴", s, 20))
             {
-                _soundOpen = false;
+                _optionsOpen = false;
                 BackToMenu();
                 return;
             }
-            if (_soundOpen)
+            if (_optionsOpen)
             {
-                float w = Mathf.Min(460 * s, UnityEngine.Screen.width - 60 * s), x = (UnityEngine.Screen.width - w) * 0.5f, top = UnityEngine.Screen.height * 0.5f - 120 * s;
-                UiStyle.Panel(new Rect(x - 20 * s, top - 18 * s, w + 40 * s, 254 * s), UiStyle.PanelColor);
-                DrawSound(x, top, w, s);
+                float w = Mathf.Min(460 * s, UnityEngine.Screen.width - 60 * s), x = (UnityEngine.Screen.width - w) * 0.5f, h = _optionsHeight * s, top = Mathf.Max(64 * s, (UnityEngine.Screen.height - h) * 0.5f);
+                UiStyle.Panel(new Rect(x - 20 * s, top - 18 * s, w + 40 * s, h + 28 * s), UiStyle.PanelColor);
+                float bottom = DrawOptions(x, top, w, s);
+                if (Button(new Rect(x, bottom, w, 48 * s), "닫기", s)) _optionsOpen = false;
+                if (Event.current.type == EventType.Repaint) _optionsHeight = (bottom + 48 * s - top) / s;
             }
             // 버튼이 쓰지 않은 클릭만 여기까지 온다 → 시점 회전용으로 마우스를 잠근다
             else if (Event.current.type == EventType.MouseDown && !TouchControls.IsTouchActive)

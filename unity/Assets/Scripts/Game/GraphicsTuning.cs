@@ -52,30 +52,49 @@ namespace PartyWorld.Game
             cam.clearFlags = CameraClearFlags.Skybox;
         }
 
-        /// <summary>시작할 때: 휴대폰은 조금 가볍게 (Mobile_RPAsset 값이 PC 웹 기준)</summary>
+        /// <summary>낮추는 단계 (0 = 낮추지 않음)</summary>
+        public const int MaxLevel = 3;
+        public static int Level => _level;
+        static bool _known;
+        static int _fullMsaa;
+        static float _fullShadow;
+
+        /// <summary>자동은 휴대폰에서 조금 가볍게 시작한다 (Mobile_RPAsset 값이 PC 웹 기준)</summary>
+        public static int StartLevel(GraphicsQuality quality, bool mobile) =>
+            quality == GraphicsQuality.Light ? MaxLevel : quality == GraphicsQuality.Auto && mobile ? 1 : 0;
+
+        /// <summary>시작할 때와 설정을 바꿀 때</summary>
         public static void Init()
         {
-            _level = 0;
             _slowTime = 0f;
-            if (Application.isMobilePlatform) Lower();
+            _level = StartLevel(Options.Quality, Application.isMobilePlatform);
+            Apply();
         }
 
-        /// <summary>0.5초마다: 4초 넘게 30프레임을 못 넘으면 한 단계씩 낮춘다 (최대 세 단계)</summary>
-        public static void Watch(float fps, float dt)
-        {
-            _slowTime = fps < 30f && Application.isFocused ? _slowTime + dt : 0f;
-            if (_slowTime < 4f || _level >= 3) return;
-            _slowTime = 0f;
-            Lower();
-        }
+        /// <summary>0.5초마다: 자동이면 4초 넘게 30프레임을 못 넘을 때 한 단계씩 낮춘다</summary>
+        public static void Watch(float fps, float dt) => WatchFocused(fps, dt, Application.isFocused);
 
-        static void Lower()
+        public static void WatchFocused(float fps, float dt, bool focused)
         {
+            _slowTime = fps < 30f && focused ? _slowTime + dt : 0f;
+            if (Options.Quality != GraphicsQuality.Auto || _slowTime < 4f || _level >= MaxLevel) return;
+            _slowTime = 0f;
             _level++;
+            Apply();
+        }
+
+        static void Apply()
+        {
             if (Application.isEditor || Urp == null) return; // 에디터에서는 에셋 파일이 바뀌어 버린다
-            Urp.msaaSampleCount = _level >= 2 ? 1 : 2;
-            Urp.renderScale = _level == 1 ? 0.9f : _level == 2 ? 0.8f : 0.65f;
-            if (_level >= 3) Urp.shadowDistance = 25f;
+            if (!_known)
+            {
+                _known = true;
+                _fullMsaa = Urp.msaaSampleCount;
+                _fullShadow = Urp.shadowDistance;
+            }
+            Urp.msaaSampleCount = _level == 0 ? _fullMsaa : _level == 1 ? 2 : 1;
+            Urp.renderScale = _level == 0 ? 1f : _level == 1 ? 0.9f : _level == 2 ? 0.8f : 0.65f;
+            Urp.shadowDistance = _level >= MaxLevel ? 25f : _fullShadow;
         }
     }
 }

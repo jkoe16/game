@@ -268,7 +268,7 @@ namespace PartyWorld.Game
             float x = (UnityEngine.Screen.width - w) * 0.5f, top = Mathf.Max(20 * s, (UnityEngine.Screen.height - h) * 0.5f);
             UiStyle.Panel(new Rect(x - 24 * s, top - 18 * s, w + 48 * s, h + 30 * s), UiStyle.PanelColor);
             UiStyle.Text(new Rect(x, top, w, 34 * s), "설정", Px(26, s), Cream, TextAnchor.MiddleCenter);
-            float y = DrawVolumes(x, top + 44 * s, w, s) + 8 * s;
+            float y = DrawOptions(x, top + 44 * s, w, s) + 4 * s;
             if (_message != "")
             {
                 DrawNote(new Rect(x, y, w, 44 * s), _message, _messageIsError ? new Color(1f, 0.78f, 0.7f) : Color.white, s);

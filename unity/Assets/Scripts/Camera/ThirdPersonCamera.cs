@@ -132,6 +132,7 @@ namespace PartyWorld.CameraRig
         /// <summary>회전. deltaPx는 Godot 방식(오른쪽 +x, 아래 +y) 화면 이동량.</summary>
         public void RotateBy(Vector2 deltaPx, float sensitivity)
         {
+            sensitivity *= Game.Options.LookFactor(Game.Options.LookSpeed);
             YawDegrees += deltaPx.x * sensitivity * Mathf.Rad2Deg;
             Pitch = Mathf.Clamp(Pitch - deltaPx.y * sensitivity, PitchMin, PitchMax);
             _idleInputTime = 0f;

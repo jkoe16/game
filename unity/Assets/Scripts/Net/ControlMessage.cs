@@ -19,7 +19,7 @@ namespace PartyWorld.Net
 
     /// <summary>
     /// 신뢰성 메시지 (JSON 텍스트 프레임). Godot RPC 하나가 t 값 하나에 대응한다.
-    ///  클라이언트 → 서버: hello, emote, leave
+    ///  클라이언트 → 서버: hello, emote, leave, start(방장: 미니게임 지금 시작)
     ///  서버 → 클라이언트: welcome, reject, joined, left, emote, notice, shove(target = 맞은 사람 번호들 "3,5")
     /// 쓰지 않는 필드는 기본값으로 남는다.
     /// </summary>
@@ -53,6 +53,10 @@ namespace PartyWorld.Net
         // transfer: 다른 서버로 옮겨 가기 (route = ":7781" 처럼 같은 주소 다른 포트, 또는 ws://… 전체 주소)
         public string route;
         public string target;
+
+        // 방장 (친구 방): transfer에서 "너는 방장, 함께 옮겨 가는 인원" → 다음 서버의 hello에 그대로 실어 보낸다
+        public bool host;
+        public int party_size;
 
         // 재접속: welcome의 session(세션 토큰), resumed(자리 이어받음) / hello의 resume(이전 세션 토큰)
         public bool resumed;

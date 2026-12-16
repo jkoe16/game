@@ -32,11 +32,15 @@ namespace PartyWorld.Modes
         public override bool IsFrozen(int peerId) => false;
         public override bool IsOut(int peerId) => false;
 
+        readonly List<Entry> _scan = new List<Entry>();
+
         public override void ServerTick(int t)
         {
             Tick = t;
             var portals = ((LobbyPlazaMap)Map).Portals;
-            foreach (Entry e in Entries.Values.ToList())
+            _scan.Clear();
+            _scan.AddRange(Entries.Values); // 매 틱 새 목록을 만들지 않는다
+            foreach (Entry e in _scan)
             {
                 Vector3 pos = Server.GetPlayerPos(e.PeerId);
                 string inside = "";
@@ -55,8 +59,16 @@ namespace PartyWorld.Modes
                     h.ticks++;
                     if (h.ticks == HoldTicks)
                     {
-                        if (Routes.TryGetValue(inside, out string route)) Server.TransferPlayer(e.PeerId, route, inside);
-                        else Server.NotifyPlayer(e.PeerId, "아직 열리지 않은 게임이에요");
+                        if (!Routes.TryGetValue(inside, out string route)) Server.NotifyPlayer(e.PeerId, "아직 열리지 않은 게임이에요");
+                        else if (!Party) Server.TransferPlayer(e.PeerId, route, inside);
+                        else if (e.PeerId == HostId)
+                        {
+                            // 친구 방: 방장이 고른 게임으로 모두 함께 이동
+                            Server.TransferAll(route, inside);
+                            _hold[e.PeerId] = h; // 다음 틱에 또 보내지 않게 (HoldTicks를 지난 상태로 남긴다)
+                            break;
+                        }
+                        else Server.NotifyPlayer(e.PeerId, "!방장이 게임을 고르면 모두 함께 이동해요");
                     }
                 }
                 _hold[e.PeerId] = h;
@@ -71,7 +83,8 @@ namespace PartyWorld.Modes
 
         public override Dictionary<string, object> PublicState() => new Dictionary<string, object>
         {
-            { "mode", "lobby" }, { "title", Title }, { "rules", RulesText }, { "phase", "lobby" }, { "phase_end_tick", 0 },
+            { "mode", "lobby" }, { "title", Title }, { "rules", Party ? "방장이 포털에 들어가면 모두 함께 그 게임으로 이동해요" : RulesText },
+            { "phase", "lobby" }, { "phase_end_tick", 0 }, { "party", Party }, { "host", HostId },
             { "round_start_tick", 0 }, { "tick", Tick }, { "board", new List<object>() }, { "players", new Dictionary<string, object>() },
             { "results", new List<object>() },
             { "extra", new Dictionary<string, object> { { "open_modes", Routes.Keys.Cast<object>().ToList() } } },

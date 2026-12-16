@@ -103,7 +103,25 @@ namespace PartyWorld.Game
 
         public readonly Dictionary<string, int> Stats = new Dictionary<string, int>();
 
+        /// <summary>마지막으로 mode_state를 보낸 틱 (자주 바뀌어도 초당 20번까지만 보낸다)</summary>
+        int _lastStateTick = -1000;
+        /// <summary>방장이 방장 표시(transfer의 host)를 들고 들어왔는지. 아니면 먼저 온 사람이 임시 방장</summary>
+        bool _hostClaimed;
+
         static int NowMs => (int)(Time.realtimeSinceStartupAsDouble * 1000.0);
+
+        /// <summary>사람이 많으면 스냅샷을 30Hz → 20Hz로 (보내는 양이 인원² 으로 늘기 때문)</summary>
+        int SnapshotInterval => _players.Count > NetConfig.BusyRoomPlayers ? NetConfig.SnapshotEveryNTicksBusy : NetConfig.SnapshotEveryNTicks;
+
+        // ---- 성능 측정: 10초마다 [PERF] 한 줄 (서버 CPU가 모자란지 로그로 바로 알 수 있게)
+        readonly System.Diagnostics.Stopwatch _tickWatch = new System.Diagnostics.Stopwatch();
+        double _perfSumMs, _perfMaxMs, _perfMaxGapMs;
+        int _perfTicks, _perfOverBudget, _perfStartGc;
+        double _lastTickAt = -1;
+        /// <summary>[PERF] 로그 간격 (틱). 0이면 끔</summary>
+        public int PerfLogEveryTicks = 600;
+        public double LastTickAvgMs { get; private set; }
+        public double LastTickMaxMs { get; private set; }
 
         public bool StartServer()
         {
@@ -115,6 +133,7 @@ namespace PartyWorld.Game
             Map = ModeRegistry.CreateMap(ModeRegistry.Modes[ModeId].MapId, transform);
             Mode = ModeRegistry.CreateMode(ModeId);
             Mode.Setup(this, Map, ModeCfg);
+            Mode.Party = ModeCfg.Party;
             if (Mode is LobbyMode lobby) lobby.Routes = new Dictionary<string, string>(ModeCfg.Routes);
             Mode.RoundFinished += OnRoundFinished;
             _playersRoot = new GameObject("Players (server)").transform;
@@ -148,7 +167,7 @@ namespace PartyWorld.Game
             {
                 Debug.LogWarning("[SERVER] DEV AUTH MODE — tokens are NOT verified. Never use in production.");
             }
-            Debug.Log($"[SERVER] listening on port {_net.Port} (ws) | mode={ModeId} map={Map.MapId} | max_players={MaxPlayers}");
+            Debug.Log($"[SERVER] listening on port {_net.Port} (ws) | mode={ModeId} map={Map.MapId} | max_players={MaxPlayers} | party={(Mode.Party ? "on" : "off")}");
             return true;
         }
 
@@ -160,6 +179,40 @@ namespace PartyWorld.Game
         void FixedUpdate()
         {
             if (_net == null) return;
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (_lastTickAt >= 0) _perfMaxGapMs = System.Math.Max(_perfMaxGapMs, (now - _lastTickAt) * 1000.0);
+            _lastTickAt = now;
+            _tickWatch.Restart();
+            ServerTickBody();
+            _tickWatch.Stop();
+            RecordPerf(_tickWatch.Elapsed.TotalMilliseconds);
+        }
+
+        /// <summary>
+        /// 틱 하나에 걸린 시간을 모아 10초마다 로그로 남긴다.
+        /// tick_avg/max: 틱 계산 시간 (16.7ms를 넘으면 CPU가 모자람) / gap_max: 틱 사이 실제 간격 최대 (CPU를 빼앗기면 커짐)
+        /// </summary>
+        void RecordPerf(double ms)
+        {
+            _perfSumMs += ms;
+            _perfMaxMs = System.Math.Max(_perfMaxMs, ms);
+            _perfTicks++;
+            if (ms > 1000.0 / NetConfig.TickRate) _perfOverBudget++;
+            if (PerfLogEveryTicks <= 0 || _perfTicks < PerfLogEveryTicks) return;
+            LastTickAvgMs = _perfSumMs / _perfTicks;
+            LastTickMaxMs = _perfMaxMs;
+            int gc = System.GC.CollectionCount(0);
+            long memMb = System.GC.GetTotalMemory(false) / (1024 * 1024);
+            Debug.Log($"[PERF] mode={ModeId} players={HumanCount}+{BotCount}bots tick_avg={LastTickAvgMs:0.00}ms tick_max={_perfMaxMs:0.0}ms " +
+                      $"over_budget={_perfOverBudget}/{_perfTicks} gap_max={_perfMaxGapMs:0}ms gc={gc - _perfStartGc} heap={memMb}MB " +
+                      $"skipped_snapshots={_net.SkippedFrames} slow_disconnects={_net.SlowDisconnects}");
+            _perfSumMs = _perfMaxMs = _perfMaxGapMs = 0;
+            _perfTicks = _perfOverBudget = 0;
+            _perfStartGc = gc;
+        }
+
+        void ServerTickBody()
+        {
             PumpNetwork();
             Tick++;
             if (Tick % 30 == 0)
@@ -171,6 +224,8 @@ namespace PartyWorld.Game
             float dt = Time.fixedDeltaTime;
             Map.RoundStartTick = Mode.RoundStartTick;
             Map.UpdateWorld(Tick);
+            // 전용 서버는 물리 자동 시뮬레이션을 끈다(Bootstrap) → 순간이동한 몸체 위치를 직접 반영 (바뀐 것만 처리하므로 가볍다)
+            if (Physics.simulationMode == SimulationMode.Script) Physics.SyncTransforms();
             foreach (ServerPlayer sp in _players.Values)
             {
                 sp.Body.Frozen = sp.AwaySinceMs > 0 || Mode.IsFrozen(sp.PeerId);
@@ -179,8 +234,9 @@ namespace PartyWorld.Game
             }
             Mode.ServerTick(Tick);
             if (BotCount > 0 && Mode.Phase == "results") BotEmotes();
-            if (Tick % NetConfig.SnapshotEveryNTicks == 0) SendSnapshot();
-            if (Mode.Dirty || Tick % 30 == 0) BroadcastModeState();
+            if (Tick % SnapshotInterval == 0) SendSnapshot();
+            int sinceState = Tick - _lastStateTick;
+            if ((Mode.Dirty && sinceState >= NetConfig.StateMinIntervalTicks) || sinceState >= 30) BroadcastModeState();
         }
 
         // ------------------------------------------------------------------ 네트워크 이벤트
@@ -238,6 +294,13 @@ namespace PartyWorld.Game
                     // 스스로 나감 → 자리를 남기지 않는다
                     if (_players.TryGetValue(pid, out ServerPlayer lp) && lp.Conn == conn) lp.Leaving = true;
                     break;
+                case "start":
+                    // 방장이 "지금 시작"을 누름 → 모두 함께 카운트다운
+                    if (!_players.ContainsKey(pid)) break;
+                    string err = Mode.HostStart(pid);
+                    if (err != "") NotifyPlayer(pid, err);
+                    else Count("host_starts");
+                    break;
                 default: Violation(pid, "unknown_message"); break;
             }
         }
@@ -273,8 +336,53 @@ namespace PartyWorld.Game
             if (sp.Body != null) Destroy(sp.Body.gameObject);
             Count("left");
             Debug.Log($"[SERVER] player {sp.PeerId} ({sp.Nickname}) left");
-            var msg = new ControlMessage { t = "left", peer_id = sp.PeerId }.ToJson();
-            foreach (int id in ActiveIds()) _net.SendText(id, msg);
+            BroadcastText(new ControlMessage { t = "left", peer_id = sp.PeerId }.ToJson());
+            if (sp.PeerId == Mode.HostId) PickNewHost();
+        }
+
+        // ------------------------------------------------------------------ 방장 (친구 방·내 PC 서버에서만)
+
+        /// <summary>
+        /// 들어온 사람이 방장인지 정한다. transfer로 방장 표시를 받아 온 사람(claim)이 임시 방장보다 우선.
+        /// partySize = 방장과 함께 옮겨 온 인원 (모두 도착하면 미니게임이 바로 시작한다)
+        /// </summary>
+        void ConsiderHost(ServerPlayer sp, bool claim, int partySize)
+        {
+            if (!Mode.Party || sp.Bot != null) return;
+            bool hostHere = Mode.HostId >= 0 && _players.ContainsKey(Mode.HostId);
+            if (claim && !_hostClaimed)
+            {
+                SetHost(sp, true);
+                Mode.PartySize = Mathf.Clamp(partySize, 0, MaxPlayers);
+            }
+            else if (!hostHere) SetHost(sp, false);
+        }
+
+        void SetHost(ServerPlayer sp, bool claimed)
+        {
+            if (Mode.HostId == sp.PeerId && _hostClaimed == claimed) return;
+            Mode.HostId = sp.PeerId;
+            _hostClaimed = claimed;
+            Mode.Dirty = true;
+            Debug.Log($"[SERVER] host = {sp.PeerId} ({sp.Nickname}){(claimed ? " [party host]" : "")}");
+        }
+
+        /// <summary>방장이 나가면 가장 먼저 들어온 사람이 이어받는다</summary>
+        void PickNewHost()
+        {
+            ServerPlayer next = null;
+            foreach (ServerPlayer o in _players.Values)
+            {
+                if (o.Bot != null || o.Kicked || o.Leaving) continue;
+                if (next == null || (o.AwaySinceMs == 0 && next.AwaySinceMs > 0) || (o.AwaySinceMs > 0 == next.AwaySinceMs > 0 && o.JoinedMs < next.JoinedMs)) next = o;
+            }
+            Mode.HostId = -1;
+            _hostClaimed = false;
+            Mode.PartySize = 0;
+            Mode.Dirty = true;
+            if (next == null) return;
+            SetHost(next, false);
+            NotifyPlayer(next.PeerId, "!이제 내가 방장이에요");
         }
 
         void CheckTimeouts()
@@ -438,6 +546,7 @@ namespace PartyWorld.Game
             _players[peerId] = sp;
             _connToPlayer[peerId] = peerId;
             sp.Body.Teleport(Mode.OnPlayerJoined(peerId, nickname));
+            ConsiderHost(sp, d.host, d.party_size);
             Count("joined");
 
             var roster = new List<PlayerInfo>();
@@ -453,11 +562,7 @@ namespace PartyWorld.Game
                 session = sp.SessionToken, server_version = BuildInfo.Version,
             }.ToJson());
             _net.SendText(peerId, ModeStateJson());
-            string joined = new ControlMessage { t = "joined", player = Info(sp) }.ToJson();
-            foreach (int id in ActiveIds())
-            {
-                if (id != peerId) _net.SendText(id, joined);
-            }
+            BroadcastText(new ControlMessage { t = "joined", player = Info(sp) }.ToJson(), peerId);
             Debug.Log($"[SERVER] player {peerId} joined as '{nickname}' ({sp.Platform}) [{_players.Count}/{MaxPlayers}]");
         }
 
@@ -505,19 +610,20 @@ namespace PartyWorld.Game
             BotCount++;
             sp.Body.Teleport(Mode.OnPlayerJoined(brain.Id, brain.Nickname));
             Count("bots");
-            string joined = new ControlMessage { t = "joined", player = Info(sp) }.ToJson();
-            foreach (int id in ActiveIds()) _net.SendText(id, joined);
+            BroadcastText(new ControlMessage { t = "joined", player = Info(sp) }.ToJson());
         }
 
         void BotEmotes()
         {
+            List<(int peer, int emote)> emotes = null;
             foreach (ServerPlayer sp in _players.Values)
             {
                 int emote = sp.Bot != null ? sp.Bot.TakeEmote(Mode, Tick) : -1;
                 if (emote < 0) continue;
-                string msg = new ControlMessage { t = "emote", peer_id = sp.PeerId, emote = emote }.ToJson();
-                foreach (int id in ActiveIds()) _net.SendText(id, msg);
+                (emotes ??= new List<(int, int)>()).Add((sp.PeerId, emote));
             }
+            if (emotes == null) return;
+            foreach (var (peer, emote) in emotes) BroadcastText(new ControlMessage { t = "emote", peer_id = peer, emote = emote }.ToJson());
         }
 
         PlayerBody NewBody(int peerId)
@@ -763,8 +869,7 @@ namespace PartyWorld.Game
         {
             List<int> hit = Mode.Shove(sp.PeerId, sp.Body.FacingYaw);
             if (hit == null) return;
-            string msg = new ControlMessage { t = "shove", peer_id = sp.PeerId, target = string.Join(",", hit) }.ToJson();
-            foreach (int id in ActiveIds()) _net.SendText(id, msg);
+            BroadcastText(new ControlMessage { t = "shove", peer_id = sp.PeerId, target = string.Join(",", hit) }.ToJson());
         }
 
         void SendSnapshot()
@@ -791,8 +896,12 @@ namespace PartyWorld.Game
                     AckTick = sp.AckTick,
                 });
             }
-            byte[] packet = SnapshotCodec.Encode(Tick, _entries);
-            foreach (int id in ActiveIds()) _net.SendBinary(id, packet);
+            // 프레임은 한 번만 만들어 모두에게 같은 배열을 넘긴다. 밀린 연결에서는 건너뛰어도 되는 메시지(droppable)
+            byte[] frame = WsServer.BinaryFrame(SnapshotCodec.Encode(Tick, _entries));
+            foreach (ServerPlayer sp in _players.Values)
+            {
+                if (Reachable(sp)) _net.SendFrame(sp.Conn, frame, true);
+            }
         }
 
         void OnEmote(int peerId, int emoteId)
@@ -806,18 +915,22 @@ namespace PartyWorld.Game
             int now = NowMs;
             if (now < sp.NextEmoteMs) return; // 쿨다운 중 (스팸 방지, 위반으로 치지는 않음)
             sp.NextEmoteMs = now + NetConfig.EmoteCooldownMs;
-            string msg = new ControlMessage { t = "emote", peer_id = peerId, emote = emoteId }.ToJson();
-            foreach (int id in ActiveIds()) _net.SendText(id, msg);
+            BroadcastText(new ControlMessage { t = "emote", peer_id = peerId, emote = emoteId }.ToJson());
         }
 
-        List<int> ActiveIds()
+        /// <summary>메시지를 받을 수 있는 사람 (봇·추방 중·끊겨서 자리만 남은 사람 제외)</summary>
+        static bool Reachable(ServerPlayer sp) => sp.Bot == null && !sp.Kicked && sp.AwaySinceMs == 0;
+
+        /// <summary>접속 중인 모두에게 같은 메시지: 인코딩·프레임은 한 번만 만든다 (예전에는 사람마다 새로 만들었다)</summary>
+        void BroadcastText(string json, int exceptConn = -1)
         {
-            var ids = new List<int>(_players.Count);
+            byte[] frame = null;
             foreach (ServerPlayer sp in _players.Values)
             {
-                if (!sp.Kicked && sp.AwaySinceMs == 0 && _net.IsOpen(sp.Conn)) ids.Add(sp.Conn);
+                if (!Reachable(sp) || sp.Conn == exceptConn) continue;
+                frame ??= WsServer.TextFrame(json);
+                _net.SendFrame(sp.Conn, frame, false);
             }
-            return ids;
         }
 
         // ------------------------------------------------------------------ 게임 모드가 부르는 일 (IModeHost)
@@ -851,8 +964,7 @@ namespace PartyWorld.Game
 
         public void ShowHit(string kind, int from, List<int> targets)
         {
-            string msg = new ControlMessage { t = "hit", text = kind, peer_id = from, target = string.Join(",", targets) }.ToJson();
-            foreach (int id in ActiveIds()) _net.SendText(id, msg);
+            BroadcastText(new ControlMessage { t = "hit", text = kind, peer_id = from, target = string.Join(",", targets) }.ToJson());
         }
 
         public void NotifyPlayer(int peerId, string text)
@@ -864,26 +976,38 @@ namespace PartyWorld.Game
         }
 
         /// <summary>다른 서버(로비/미니게임)로 보낸다. 클라이언트가 스스로 끊고 새 주소로 접속.</summary>
-        public void TransferPlayer(int peerId, string route, string target)
+        public void TransferPlayer(int peerId, string route, string target) => TransferPlayer(peerId, route, target, 0);
+
+        /// <summary>partySize > 0 이면 방장에게 "함께 옮겨 가는 인원"을 실어 보낸다 (도착한 서버가 방장·인원을 안다)</summary>
+        void TransferPlayer(int peerId, string route, string target, int partySize)
         {
-            if (!_players.TryGetValue(peerId, out ServerPlayer sp) || sp.Bot != null || sp.Kicked || sp.AwaySinceMs > 0) return;
+            if (!_players.TryGetValue(peerId, out ServerPlayer sp) || !Reachable(sp)) return;
+            bool host = Mode.Party && peerId == Mode.HostId;
             Count("transfers");
-            Debug.Log($"[SERVER] transfer {peerId} ({sp.Nickname}) -> {route} [{target}]");
-            _net.SendText(sp.Conn, new ControlMessage { t = "transfer", route = route, target = target }.ToJson());
+            Debug.Log($"[SERVER] transfer {peerId} ({sp.Nickname}) -> {route} [{target}]{(host ? " (host)" : "")}");
+            _net.SendText(sp.Conn, new ControlMessage
+            {
+                t = "transfer", route = route, target = target, host = host, party_size = host ? partySize : 0,
+            }.ToJson());
         }
 
         public void TransferAll(string route, string target)
         {
-            foreach (int id in new List<int>(_players.Keys)) TransferPlayer(id, route, target);
+            int humans = 0;
+            foreach (ServerPlayer sp in _players.Values)
+            {
+                if (Reachable(sp)) humans++;
+            }
+            foreach (int id in new List<int>(_players.Keys)) TransferPlayer(id, route, target, humans);
         }
 
         string ModeStateJson() => MiniJson.Serialize(new Dictionary<string, object> { { "t", "mode_state" }, { "state", Mode.PublicState() } });
 
         void BroadcastModeState()
         {
-            string json = ModeStateJson();
             Mode.Dirty = false;
-            foreach (int id in ActiveIds()) _net.SendText(id, json);
+            _lastStateTick = Tick;
+            BroadcastText(ModeStateJson());
         }
 
         /// <summary>라운드 끝: 결과 로그 + Firestore 기록 (경기 수, 승리, 경험치, 모드별 플레이 수)</summary>
@@ -963,7 +1087,7 @@ namespace PartyWorld.Game
         public string Report()
         {
             var sb = new System.Text.StringBuilder();
-            sb.Append($"tick={Tick} players={_players.Count}");
+            sb.Append($"tick={Tick} players={_players.Count} host={Mode.HostId} skipped_snapshots={_net?.SkippedFrames ?? 0} slow_disconnects={_net?.SlowDisconnects ?? 0}");
             foreach (ServerPlayer sp in _players.Values)
             {
                 sb.Append($" | {sp.Nickname}: max_speed={sp.MaxSpeed:0.000} lost={sp.LostInputs} starved={sp.StarvedTicks} dropped={sp.DroppedInputs} violations={sp.Violations}");

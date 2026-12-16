@@ -62,6 +62,17 @@ namespace PartyWorld.Modes
         /// <summary>결과 후 돌려보낼 로비 주소 ("" 이면 이 서버에서 다음 라운드 대기)</summary>
         public string LobbyRoute = "";
 
+        // ---- 방장 (친구 방·내 PC 서버). 광장: 방장이 포털에 들어가면 모두 함께 이동. 미니게임: 일행이 다 오면 바로 시작, 방장은 "지금 시작"
+        /// <summary>방장 기능이 켜진 서버인지 (공개 서버는 꺼짐: 모르는 사람이 다른 사람을 끌고 가지 않게)</summary>
+        public bool Party;
+        /// <summary>방장 번호 (-1 = 없음). 서버가 정한다</summary>
+        public int HostId = -1;
+        /// <summary>방장과 함께 옮겨 온 인원 (방장 포함, 0 = 모름)</summary>
+        public int PartySize;
+        /// <summary>일행이 다 모이면 이 시간 뒤에 시작 (틱)</summary>
+        public int AllHereTicks = 2 * 60;
+        bool _allHereAnnounced;
+
         // ---- 공통 재미 요소: 아이템 상자 + 판마다 랜덤 이벤트
         public static readonly string[] ItemKinds = { "speed", "jump", "shield", "bolt", "shock", "mystery" };
         static readonly Dictionary<string, string> ItemNames = new Dictionary<string, string>
@@ -345,6 +356,21 @@ namespace PartyWorld.Modes
                             Dirty = true;
                         }
                         else if (t >= PhaseEndTick) BeginCountdown();
+                        // 방장을 따라 옮겨 온 일행이 모두 도착 → 기다리지 않고 곧바로 시작
+                        if (Phase == "waiting" && PartyArrived())
+                        {
+                            int soon = t + Mathf.Min(AllHereTicks, WaitingTicks);
+                            if (PhaseEndTick > soon)
+                            {
+                                PhaseEndTick = soon;
+                                Dirty = true;
+                            }
+                            if (!_allHereAnnounced)
+                            {
+                                _allHereAnnounced = true;
+                                Announce("모두 모였어요! 곧 시작해요");
+                            }
+                        }
                     }
                     else if (PhaseEndTick != 0)
                     {
@@ -410,7 +436,8 @@ namespace PartyWorld.Modes
                     continue;
                 }
                 var ip = new Vector3(it[0], it[1], it[2]);
-                foreach (Entry e in Entries.Values.ToList())
+                // 목록 복사 없이 (상자마다 매 틱 복사하면 초당 수백 개의 목록이 생겼다). 줍는 동안 참가자는 바뀌지 않는다
+                foreach (Entry e in Entries.Values)
                 {
                     if (e.Status != "playing") continue;
                     Vector3 pos = Server.GetPlayerPos(e.PeerId) + new Vector3(0, 0.8f, 0);
@@ -477,6 +504,30 @@ namespace PartyWorld.Modes
             Server.NotifyPlayer(e.PeerId, hit.Count > 0 ? $"!충격파! {hit.Count}명 날려버림" : "!충격파! (주변에 아무도 없어요)");
         }
 
+        /// <summary>방장이 있고, 방장과 함께 출발한 인원(사람)이 모두 들어왔는지</summary>
+        bool PartyArrived()
+        {
+            if (!Party || PartySize <= 0 || !Entries.ContainsKey(HostId)) return false;
+            int humans = 0;
+            foreach (Entry e in Entries.Values)
+            {
+                if (!Game.BotBrain.IsBot(e.PeerId)) humans++;
+            }
+            return humans >= PartySize;
+        }
+
+        /// <summary>방장이 "지금 시작"을 눌렀을 때. 못 하면 그 까닭(알림 문구), 되면 ""</summary>
+        public string HostStart(int peerId)
+        {
+            if (!Party || IsLobby) return "방장 기능이 없는 방이에요";
+            if (peerId != HostId) return "방장만 시작할 수 있어요";
+            if (Phase != "waiting") return "";
+            if (Entries.Count < MinPlayers) return $"인원이 모자라요 (최소 {MinPlayers}명)";
+            BeginCountdown();
+            Announce("방장이 게임을 시작했어요!");
+            return "";
+        }
+
         void BeginCountdown()
         {
             Phase = "countdown";
@@ -528,6 +579,8 @@ namespace PartyWorld.Modes
             if (LobbyRoute != "") Server.TransferAll(LobbyRoute, "round_over");
             Phase = "waiting";
             PhaseEndTick = 0;
+            _allHereAnnounced = false;
+            PartySize = 0; // 다음 판은 이 서버에 남은 사람끼리 (방장 "지금 시작" 또는 보통 대기)
             Items.Clear();
             ClearRaceProps();
             Event = "";
@@ -561,6 +614,7 @@ namespace PartyWorld.Modes
                 { "mode", ModeId }, { "title", Title }, { "rules", RulesText }, { "phase", Phase },
                 { "phase_end_tick", PhaseEndTick }, { "round_start_tick", RoundStartTick }, { "tick", Tick },
                 { "min_players", MinPlayers }, { "board", BoardLines() }, { "players", plist },
+                { "party", Party }, { "host", HostId },
                 { "results", Phase == "results" ? LastResults.Cast<object>().ToList() : new List<object>() },
                 { "extra", extra },
             };
@@ -588,6 +642,8 @@ namespace PartyWorld.Modes
         public string Lobby = "";
         /// <summary>미니게임에서 봇을 넣어 맞출 전체 인원 (0 = 봇 없음)</summary>
         public int FillTo;
+        /// <summary>방장 기능 (친구 방·내 PC 서버). 공개 광장에서는 꺼 둔다</summary>
+        public bool Party;
         /// <summary>로비용: 모드 → 서버 주소 (예: ":7781")</summary>
         public Dictionary<string, string> Routes = new Dictionary<string, string>();
     }

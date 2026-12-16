@@ -99,6 +99,16 @@ namespace PartyWorld.Game
         void StartServer()
         {
             Application.runInBackground = true;
+            // 전용 서버 프로세스만 (같은 프로세스에서 클라이언트도 도는 테스트·에디터에는 적용하지 않음):
+            //  - 프레임 = 틱 (작은 CPU에서 틱 없는 빈 프레임을 돌리지 않게)
+            //  - 로그마다 붙는 스택 추적 끔 (로그 한 줄이 무거워짐)
+            //  - 물리 엔진 자동 시뮬레이션 끔: 강체(Rigidbody)가 없고 이동은 CharacterController가 직접 계산한다.
+            //    충돌체 위치는 맵(GameMap.UpdateWorld)과 서버 틱 시작에서 SyncTransforms로 맞춘다
+            Application.targetFrameRate = Net.NetConfig.TickRate;
+            Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
+            Application.SetStackTraceLogType(LogType.Warning, StackTraceLogType.None);
+            Physics.simulationMode = SimulationMode.Script;
+            Physics.autoSyncTransforms = false;
             _server = new GameObject("GameServer").AddComponent<GameServer>();
             if (int.TryParse(ArgValue("--port"), out int port)) _server.Port = port;
             if (int.TryParse(ArgValue("--max-players"), out int max)) _server.MaxPlayers = Mathf.Clamp(max, 1, 64);
@@ -155,7 +165,21 @@ namespace PartyWorld.Game
                     if (eq > 0 && Modes.ModeRegistry.Has(part.Substring(0, eq))) c.Routes[part.Substring(0, eq)] = part.Substring(eq + 1);
                 }
             }
+            c.Party = PartyEnabled(modeId, routes, c.Lobby);
             return c;
+        }
+
+        /// <summary>
+        /// 방장 기능: --party=on|off 로 정하거나, 없으면 친구 방(게이트웨이 경로 /r/코드)과 내 PC 서버(--routes=all, 로비 ":포트")에서 켠다.
+        /// 공개 광장·공개 미니게임에서는 끈다 (모르는 사람이 모두를 끌고 가거나 마음대로 시작하지 않게).
+        /// </summary>
+        static bool PartyEnabled(string modeId, string routes, string lobby)
+        {
+            string arg = ArgValue("--party");
+            if (arg == "on") return true;
+            if (arg == "off") return false;
+            if (modeId == "lobby") return routes == "all" || (ArgValue("--route-prefix") ?? "").StartsWith("/r/");
+            return lobby.StartsWith("/r/") || lobby.StartsWith(":");
         }
 
         /// <summary>https 웹 페이지는 클라우드 서버, http 웹 페이지(집 안 LAN)는 페이지를 연 주소의 7777 포트, 그 밖은 내 PC</summary>
@@ -310,7 +334,7 @@ namespace PartyWorld.Game
             });
         }
 
-        void Join(bool offline, string token, string bot = "", string url = null, string offlineMode = "lobby")
+        void Join(bool offline, string token, string bot = "", string url = null, string offlineMode = "lobby", bool partyHost = false, int partySize = 0)
         {
             string nick = GameServer.SanitizeNickname(_nickname);
             if (nick == "")
@@ -329,6 +353,8 @@ namespace PartyWorld.Game
             _client.Offline = offline;
             _client.BotMode = bot;
             _client.OfflineModeId = offlineMode;
+            _client.PartyHost = partyHost;
+            _client.PartySize = partySize;
             _client.TransferRequested += (newUrl, target) => _ = Transfer(newUrl, bot);
             // 오프라인 연습: 광장의 미니게임 문·라운드 끝 → 새 오프라인 클라이언트로 그 모드를 연다
             _client.OfflineTransferRequested += mode =>
@@ -346,6 +372,8 @@ namespace PartyWorld.Game
         {
             if (_client == null) return;
             string token = _client.Token;
+            bool host = _client.TransferHost; // 방장이면 다음 서버에서도 방장 (일행이 따라온다)
+            int partySize = _client.TransferPartySize;
             Destroy(_client.gameObject);
             _client = null;
             if (token != "dev-guest" && !token.StartsWith("dev:"))
@@ -358,7 +386,7 @@ namespace PartyWorld.Game
                     return;
                 }
             }
-            Join(false, token, bot, url);
+            Join(false, token, bot, url, "lobby", host, partySize);
         }
 
         /// <summary>
@@ -743,7 +771,19 @@ namespace PartyWorld.Game
                 UiStyle.Text(new Rect(0, top, sw, 60 * s), _client.Announce, Mathf.RoundToInt(34 * s), new Color(1f, 0.92f, 0.45f), TextAnchor.MiddleCenter);
             }
             Dictionary<string, object> st = _client.ModeState;
-            if (st == null || MiniJson.Str(st, "mode") == "lobby") return;
+            if (st == null) return;
+            if (MiniJson.Str(st, "mode") == "lobby")
+            {
+                // 친구 방 광장: 누가 방장인지, 방장이 포털에 들어가면 모두 따라간다는 안내
+                if (_client.PartyRoom && _client.Welcomed)
+                {
+                    string hostLine = _client.IsHost
+                        ? "★ 내가 방장이에요 · 포털에 들어가면 모두 함께 그 게임으로 이동해요"
+                        : $"★ 방장: {HostName()} · 방장이 게임을 고르면 자동으로 따라가요";
+                    UiStyle.Text(new Rect(12 * s, y, sw * 0.7f, 30 * s), hostLine, Mathf.RoundToInt(20 * s), new Color(1f, 0.9f, 0.45f));
+                }
+                return;
+            }
             string phase = MiniJson.Str(st, "phase");
             int left = Mathf.Max(0, Mathf.CeilToInt((MiniJson.Long(st, "phase_end_tick") - _client.LatestTick) / 60f));
             string line;
@@ -764,6 +804,27 @@ namespace PartyWorld.Game
             {
                 UiStyle.Text(new Rect(12 * s, y, sw * 0.6f, 28 * s), "이벤트: " + ev, Mathf.RoundToInt(19 * s), new Color(0.8f, 0.94f, 1f));
                 y += 28 * s;
+            }
+            if (phase == "waiting" && _client.PartyRoom)
+            {
+                if (_client.IsHost)
+                {
+                    // 방장: 누르면 모두 바로 카운트다운 (Enter 키도 됨)
+                    var br = new Rect(12 * s, y + 4 * s, 220 * s, 50 * s);
+                    bool enter = Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter);
+                    if (Button(br, "★ 지금 시작", s, 22) || enter)
+                    {
+                        if (enter) Event.current.Use();
+                        _client.RequestHostStart();
+                    }
+                    UiStyle.Text(new Rect(240 * s, y + 4 * s, sw * 0.5f, 50 * s), "방장이 시작하면 모두 함께 시작해요 (Enter)", Mathf.RoundToInt(18 * s), Color.white, TextAnchor.MiddleLeft);
+                    y += 58 * s;
+                }
+                else
+                {
+                    UiStyle.Text(new Rect(12 * s, y, sw * 0.6f, 28 * s), $"★ 방장 {HostName()}이(가) 시작하면 자동으로 시작해요", Mathf.RoundToInt(19 * s), new Color(1f, 0.9f, 0.45f));
+                    y += 28 * s;
+                }
             }
             if (phase == "waiting" || phase == "countdown") DrawRules(MiniJson.Str(st, "rules"), s, sw, sh);
             if (phase == "playing" && MiniJson.Str(st, "mode") == "coop") DrawCoopProgress(MiniJson.Obj(st, "extra"), s, sw);
@@ -817,6 +878,14 @@ namespace PartyWorld.Game
                 GUI.Label(new Rect(x, y, w, 30 * s), line, UiStyle.Label(Mathf.RoundToInt(19 * s), Color.white, TextAnchor.MiddleCenter));
                 y += 30 * s;
             }
+        }
+
+        /// <summary>방장 닉네임 (모르면 "?")</summary>
+        string HostName()
+        {
+            int id = _client.HostId;
+            if (id == _client.MyId) return _client.Nickname;
+            return _client.Remotes.TryGetValue(id, out RemotePlayer r) && r != null ? r.Nickname : "?";
         }
 
         /// <summary>순위표에서 내 줄 (없으면 -1). 줄 모양은 "1. 닉네임  점수"</summary>

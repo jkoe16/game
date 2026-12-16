@@ -60,6 +60,23 @@ namespace PartyWorld.Game
         /// <summary>서버가 다른 서버로 옮기라고 했을 때의 새 주소 ("" = 없음)</summary>
         public string TransferUrl { get; private set; } = "";
         public string TransferTarget { get; private set; } = "";
+        /// <summary>옮겨 갈 때 서버가 "너는 방장"이라고 했는지와 함께 가는 인원 (다음 서버 hello에 실어 보낸다)</summary>
+        public bool TransferHost { get; private set; }
+        public int TransferPartySize { get; private set; }
+        /// <summary>hello에 실어 보낼 방장 표시 (이전 서버에서 방장이었음)</summary>
+        public bool PartyHost;
+        public int PartySize;
+
+        /// <summary>방장 기능이 켜진 방인지 / 내가 방장인지 (서버 mode_state 기준)</summary>
+        public bool PartyRoom => ModeState != null && ModeState.TryGetValue("party", out object p) && p is bool b && b;
+        public int HostId => ModeState != null ? (int)Auth.MiniJson.Long(ModeState, "host") : -1;
+        public bool IsHost => PartyRoom && Welcomed && HostId == MyId;
+
+        /// <summary>방장: 미니게임을 지금 시작</summary>
+        public void RequestHostStart()
+        {
+            if (!Offline && _ws != null && _ws.IsOpen) _ws.SendText(new ControlMessage { t = "start" }.ToJson());
+        }
         /// <summary>옮겨 가야 할 때 (새 주소, 목적 모드). 받는 쪽이 이 클라이언트를 지우고 새로 만든다.</summary>
         public event Action<string, string> TransferRequested;
         /// <summary>오프라인 시작 맵 (테스트·연습용)</summary>
@@ -279,6 +296,8 @@ namespace PartyWorld.Game
                 hat = HatIndex,
                 platform = Application.isMobilePlatform ? "mobile" : "pc",
                 resume = SessionToken,
+                host = PartyHost,
+                party_size = PartyHost ? PartySize : 0,
             }.ToJson());
             SetStatus(Reconnecting ? "다시 들어가는 중..." : "입장 요청 중...");
         }
@@ -323,6 +342,8 @@ namespace PartyWorld.Game
                     OnHit(m.text, m.peer_id, m.target);
                     break;
                 case "transfer":
+                    TransferHost = m.host;
+                    TransferPartySize = m.party_size;
                     OnTransfer(m.route, m.target);
                     break;
                 case "notice":
@@ -456,6 +477,7 @@ namespace PartyWorld.Game
         /// <summary>서버가 다른 서버로 옮기라고 함: 같은 계정으로 새 주소에 다시 접속 (받는 쪽이 처리)</summary>
         void OnTransfer(string route, string target)
         {
+            if (TransferUrl != "") return; // 이미 옮겨 가는 중 (같은 안내가 두 번 와도 한 번만)
             string url = ResolveRoute(Url, route);
             if (url == "")
             {

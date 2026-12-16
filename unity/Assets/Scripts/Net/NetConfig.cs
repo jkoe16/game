@@ -14,6 +14,11 @@ namespace PartyWorld.Net
 
         public const int TickRate = 60;
         public const int SnapshotEveryNTicks = 2;   // 30 Hz
+        /// <summary>사람이 이보다 많으면 스냅샷을 20Hz로 (스냅샷 크기·받는 사람이 둘 다 늘어 보내는 양이 인원²)</summary>
+        public const int BusyRoomPlayers = 12;
+        public const int SnapshotEveryNTicksBusy = 3; // 20 Hz (보간 지연 6틱 안에 스냅샷 2개가 들어온다)
+        /// <summary>mode_state는 바뀌어도 이 틱 간격보다 자주 보내지 않는다 (20Hz)</summary>
+        public const int StateMinIntervalTicks = 3;
         /// <summary>패킷마다 서버가 아직 확인하지 않은 입력을 최대 16개까지 함께 보냄</summary>
         public const int InputRedundancy = 16;
         /// <summary>웹(WebSocket=TCP)은 입력이 0.1~0.3초씩 몰려 도착한다 → 넉넉하게 (0.5초분)</summary>

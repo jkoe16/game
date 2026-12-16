@@ -122,6 +122,30 @@ namespace PartyWorld.Game
         public int PerfLogEveryTicks = 600;
         public double LastTickAvgMs { get; private set; }
         public double LastTickMaxMs { get; private set; }
+        /// <summary>점검·부하 테스트용: 누적 틱 시간(ms)·틱 수, 마지막 ResetPeakTick 이후 가장 긴 틱</summary>
+        public double TotalTickMs { get; private set; }
+        public long TotalTicks { get; private set; }
+        public double PeakTickMs { get; private set; }
+        public void ResetPeakTick() => PeakTickMs = 0;
+        /// <summary>틱 안 구간별 누적 시간(ms): 네트워크 받기 / 맵·물리 / 플레이어 이동 / 게임 규칙 / 보내기</summary>
+        public static readonly string[] SectionNames = { "net", "world", "move", "mode", "send" };
+        public readonly double[] SectionMs = new double[5];
+        readonly double[] _perfSection = new double[5];
+
+        void Section(int i, long ticks)
+        {
+            double ms = ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            SectionMs[i] += ms;
+            _perfSection[i] += ms;
+        }
+
+        /// <summary>"net=0.010 world=0.020 ..." (틱 하나 평균 ms)</summary>
+        public static string SectionSummary(double[] sums, long ticks)
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < sums.Length; i++) sb.Append(i == 0 ? "" : " ").Append(SectionNames[i]).Append('=').Append((sums[i] / System.Math.Max(1, ticks)).ToString("0.000"));
+            return sb.ToString();
+        }
 
         public bool StartServer()
         {
@@ -195,6 +219,9 @@ namespace PartyWorld.Game
         void RecordPerf(double ms)
         {
             _perfSumMs += ms;
+            TotalTickMs += ms;
+            TotalTicks++;
+            if (ms > PeakTickMs) PeakTickMs = ms;
             _perfMaxMs = System.Math.Max(_perfMaxMs, ms);
             _perfTicks++;
             if (ms > 1000.0 / NetConfig.TickRate) _perfOverBudget++;
@@ -205,7 +232,9 @@ namespace PartyWorld.Game
             long memMb = System.GC.GetTotalMemory(false) / (1024 * 1024);
             Debug.Log($"[PERF] mode={ModeId} players={HumanCount}+{BotCount}bots tick_avg={LastTickAvgMs:0.00}ms tick_max={_perfMaxMs:0.0}ms " +
                       $"over_budget={_perfOverBudget}/{_perfTicks} gap_max={_perfMaxGapMs:0}ms gc={gc - _perfStartGc} heap={memMb}MB " +
-                      $"skipped_snapshots={_net.SkippedFrames} slow_disconnects={_net.SlowDisconnects}");
+                      $"skipped_snapshots={_net.SkippedFrames} slow_disconnects={_net.SlowDisconnects} | " +
+                      SectionSummary(_perfSection, _perfTicks));
+            System.Array.Clear(_perfSection, 0, _perfSection.Length);
             _perfSumMs = _perfMaxMs = _perfMaxGapMs = 0;
             _perfTicks = _perfOverBudget = 0;
             _perfStartGc = gc;
@@ -213,7 +242,9 @@ namespace PartyWorld.Game
 
         void ServerTickBody()
         {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             PumpNetwork();
+            long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
             Tick++;
             if (Tick % 30 == 0)
             {
@@ -226,17 +257,22 @@ namespace PartyWorld.Game
             Map.UpdateWorld(Tick);
             // 전용 서버는 물리 자동 시뮬레이션을 끈다(Bootstrap) → 순간이동한 몸체 위치를 직접 반영 (바뀐 것만 처리하므로 가볍다)
             if (Physics.simulationMode == SimulationMode.Script) Physics.SyncTransforms();
+            long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
             foreach (ServerPlayer sp in _players.Values)
             {
                 sp.Body.Frozen = sp.AwaySinceMs > 0 || Mode.IsFrozen(sp.PeerId);
                 if (sp.Bot != null) SimulateOne(sp, sp.Bot.Think(sp.Body, Map, Mode, _botState, Tick), dt);
                 else StepPlayer(sp, dt);
             }
+            long t3 = System.Diagnostics.Stopwatch.GetTimestamp();
             Mode.ServerTick(Tick);
+            long t4 = System.Diagnostics.Stopwatch.GetTimestamp();
             if (BotCount > 0 && Mode.Phase == "results") BotEmotes();
             if (Tick % SnapshotInterval == 0) SendSnapshot();
             int sinceState = Tick - _lastStateTick;
             if ((Mode.Dirty && sinceState >= NetConfig.StateMinIntervalTicks) || sinceState >= 30) BroadcastModeState();
+            long t5 = System.Diagnostics.Stopwatch.GetTimestamp();
+            Section(0, t1 - t0); Section(1, t2 - t1); Section(2, t3 - t2); Section(3, t4 - t3); Section(4, t5 - t4);
         }
 
         // ------------------------------------------------------------------ 네트워크 이벤트

@@ -36,12 +36,115 @@ namespace PartyWorld.Tests
             while (!cond() && Time.realtimeSinceStartup < end) yield return null;
         }
 
+        GameServer StartServer(string mode, int players)
+        {
+            var server = new GameObject("GameServer " + mode).AddComponent<GameServer>();
+            _objects.Add(server.gameObject);
+            server.Port = 0;
+            server.ModeId = mode;
+            server.MaxPlayers = players;
+            server.ReconnectGraceMs = 0;
+            server.PerfLogEveryTicks = 300;
+            server.ModeCfg = mode == "lobby"
+                ? new ModeConfig()
+                : new ModeConfig { MinPlayers = players, WaitSec = 0.5f, CountdownSec = 1f, RoundSec = 120f, ResultsSec = 30f, Lobby = "" };
+            Assert.IsTrue(server.StartServer());
+            return server;
+        }
+
+        List<GameClient> AddBots(GameServer server, int count, string prefix)
+        {
+            var list = new List<GameClient>();
+            for (int i = 0; i < count; i++)
+            {
+                var c = new GameObject(prefix + i).AddComponent<GameClient>();
+                _objects.Add(c.gameObject);
+                c.Url = $"ws://127.0.0.1:{server.ListeningPort}/";
+                c.Nickname = prefix + i;
+                c.BotMode = server.ModeId == "lobby" ? "wander" : "objective";
+                c.ShareServerMap = true;
+                list.Add(c);
+            }
+            return list;
+        }
+
+        /// <summary>서버가 이미 돌고 있을 때 여러 명이 한꺼번에 들어와도 틱이 튀지 않는지 (입장 처리 비용)</summary>
+        [UnityTest, Explicit("부하 테스트 (약 30초)"), Timeout(120000)]
+        public IEnumerator BurstJoinDoesNotStallTicks()
+        {
+            GameServer server = StartServer("lobby", 24);
+            List<GameClient> first = AddBots(server, 16, "먼저");
+            yield return WaitUntil(() => first.All(c => c.Welcomed), 20f);
+            yield return new WaitForSecondsRealtime(4f); // 처음 실행되는 코드 준비(JIT)가 끝나게
+            server.ResetPeakTick();
+            double steadyStart = server.TotalTickMs;
+            long steadyTicks = server.TotalTicks;
+            yield return new WaitForSecondsRealtime(3f);
+            double steadyPeak = server.PeakTickMs;
+            double steadyAvg = (server.TotalTickMs - steadyStart) / System.Math.Max(1, server.TotalTicks - steadyTicks);
+
+            server.ResetPeakTick();
+            List<GameClient> burst = AddBots(server, 8, "나중");
+            yield return WaitUntil(() => burst.All(c => c.Welcomed), 20f);
+            yield return new WaitForSecondsRealtime(1f);
+            double burstPeak = server.PeakTickMs;
+            Debug.Log($"[LOAD] burst_join steady_avg={steadyAvg:0.00}ms steady_peak={steadyPeak:0.0}ms burst_peak(8 joins)={burstPeak:0.0}ms");
+            Assert.AreEqual(8, burst.Count(c => c.Welcomed), "나중에 온 8명 모두 입장");
+            Assert.Less(burstPeak, 1000.0 / NetConfig.TickRate, "8명이 한꺼번에 들어와도 틱 하나가 16.7ms를 넘지 않음");
+        }
+
+        /// <summary>
+        /// 클라우드 컨테이너 하나가 실제로 감당하는 양: 광장(24) + 미니게임 5개(8씩) = 64명을 한 프로세스에서 동시에.
+        /// 모든 서버의 틱 시간을 더해 CPU 몇 %가 필요한지 본다 (Render 무료 = 약 0.1 CPU).
+        /// </summary>
+        [UnityTest, Explicit("부하 테스트 (약 60초)"), Timeout(240000)]
+        public IEnumerator WholeContainerAt64Players()
+        {
+            var specs = new[] { ("lobby", 24), ("obstacle_race", 8), ("survival", 8), ("racing", 8), ("coop", 8), ("party", 8) };
+            var servers = new List<GameServer>();
+            var clients = new List<GameClient>();
+            foreach (var (mode, n) in specs)
+            {
+                GameServer s = StartServer(mode, n);
+                servers.Add(s);
+                clients.AddRange(AddBots(s, n, "봇" + servers.Count + "x"));
+            }
+            yield return WaitUntil(() => clients.All(c => c.Welcomed), 40f);
+            Assert.AreEqual(clients.Count, clients.Count(c => c.Welcomed), "64명 모두 입장");
+            yield return new WaitForSecondsRealtime(6f);
+
+            const float seconds = 20f;
+            var startMs = servers.Select(s => s.TotalTickMs).ToArray();
+            var startTicks = servers.Select(s => s.TotalTicks).ToArray();
+            var startSect = servers.Select(s => (double[])s.SectionMs.Clone()).ToArray();
+            var startSnaps = clients.Select(c => c.SnapshotsReceived).ToArray();
+            foreach (GameServer s in servers) s.ResetPeakTick();
+            yield return new WaitForSecondsRealtime(seconds);
+
+            double totalCpu = 0;
+            var parts = new List<string>();
+            for (int i = 0; i < servers.Count; i++)
+            {
+                double ms = servers[i].TotalTickMs - startMs[i];
+                double cpu = ms / 1000.0 / seconds;
+                totalCpu += cpu;
+                double[] sect = servers[i].SectionMs.Select((v, k) => v - startSect[i][k]).ToArray();
+                parts.Add($"{servers[i].ModeId}={cpu * 100:0.0}%(peak {servers[i].PeakTickMs:0.0}ms; {GameServer.SectionSummary(sect, servers[i].TotalTicks - startTicks[i])})");
+            }
+            float[] rate = clients.Select((c, i) => (c.SnapshotsReceived - startSnaps[i]) / seconds).ToArray();
+            int dropped = clients.Count(c => c.Disconnected);
+            Debug.Log($"[LOAD] whole_container players={clients.Count} total_cpu={totalCpu * 100:0.0}%core | {string.Join(" ", parts)} | snapshots/s min={rate.Min():0.0} dropped={dropped}");
+            Assert.AreEqual(0, dropped, "끊긴 사람 없음");
+        }
+
         [UnityTest, Explicit("부하 테스트 (모드마다 약 40초)"), Timeout(180000)]
         public IEnumerator FullServer(
-            [Values("lobby:24", "obstacle_race:8", "survival:8", "racing:8", "coop:8", "party:8")] string spec)
+            [Values("lobby:24", "lobby:24:idle", "obstacle_race:8", "survival:8", "racing:8", "coop:8", "party:8")] string spec)
         {
             string mode = spec.Split(':')[0];
             int players = int.Parse(spec.Split(':')[1]);
+            // ":idle" = 광장에서 3명 중 2명은 가만히 서 있음 (실제 광장처럼 구경·대화하는 사람)
+            bool idleMix = spec.EndsWith(":idle");
             var server = new GameObject("GameServer " + mode).AddComponent<GameServer>();
             _objects.Add(server.gameObject);
             server.Port = 0;
@@ -62,7 +165,7 @@ namespace PartyWorld.Tests
                 _objects.Add(c.gameObject);
                 c.Url = $"ws://127.0.0.1:{server.ListeningPort}/";
                 c.Nickname = "봇" + i;
-                c.BotMode = mode == "lobby" ? "wander" : "objective";
+                c.BotMode = mode != "lobby" ? "objective" : idleMix && i % 3 != 0 ? "idle" : "wander";
                 c.ShareServerMap = true;
                 clients.Add(c);
             }
@@ -103,7 +206,7 @@ namespace PartyWorld.Tests
             int expectedHz = NetConfig.TickRate / (players > NetConfig.BusyRoomPlayers ? NetConfig.SnapshotEveryNTicksBusy : NetConfig.SnapshotEveryNTicks);
             int snapshotBytes = SnapshotCodec.HeaderBytes + players * SnapshotCodec.BytesPerPlayer;
             double cpu = worstAvg * NetConfig.TickRate / 1000.0;
-            Debug.Log($"[LOAD] mode={mode} players={players} tick_avg_worst={worstAvg:0.00}ms tick_max={worstMax:0.0}ms cpu_per_server={cpu * 100:0.0}%core " +
+            Debug.Log($"[LOAD] mode={spec} players={players} tick_avg_worst={worstAvg:0.00}ms tick_max={worstMax:0.0}ms cpu_per_server={cpu * 100:0.0}%core " +
                       $"ticks/s={ticksPerSec:0.0} snapshots/s min={snapRate.Min():0.0} avg={snapRate.Average():0.0} (expect {expectedHz}) " +
                       $"out≈{snapshotBytes * expectedHz * players / 1024}KB/s skipped={skipped} slow_disconnects={slow} reconnects={reconnects} dropped={dropped} starved_inputs={starved}");
 

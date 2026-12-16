@@ -39,6 +39,8 @@ namespace PartyWorld.Maps
 
         public readonly System.Collections.Generic.List<Portal> Portals = new System.Collections.Generic.List<Portal>();
 
+        public override bool StaticFloor => true;
+
         public override void Build()
         {
             MapId = "lobby_plaza";

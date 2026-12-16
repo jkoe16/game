@@ -52,6 +52,14 @@ namespace PartyWorld.Maps
 
         public bool HasDynamicWorld => _sweepers.Count + _movers.Count + _pads.Count + _pushers.Count + _rollers.Count + _blinkers.Count > 0;
 
+        /// <summary>
+        /// 바닥·장애물이 전혀 움직이지 않는 맵 (광장). 이런 맵에서는 가만히 서 있는 사람의 이동 계산을 건너뛴다 (PlayerBody.Simulate)
+        /// → 사람이 많이 모여 서 있어도 서버 CPU가 거의 들지 않는다. 서버·클라이언트 모두 같은 규칙이라 예측이 어긋나지 않는다
+        /// </summary>
+        public virtual bool StaticFloor => false;
+
+        public bool CanSkipIdle => StaticFloor && !HasDynamicWorld;
+
         static float PosMod(float a, float b) => a - b * Mathf.Floor(a / b);
 
         // ================================================================ 만들기 (Godot 좌표)

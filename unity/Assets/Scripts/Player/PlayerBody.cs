@@ -63,9 +63,16 @@ namespace PartyWorld.Player
         public void Simulate(PlayerInputFrame input, float delta, int worldTick = 0)
         {
             PreviousPosition = transform.position;
+            Vector2 move = input.GetMove();
+            // 움직이지 않는 바닥(광장)에 가만히 서 있으면 결과가 매번 같다 → 물리 계산을 건너뛴다 (사람이 많이 모여 있을 때 CPU 절약)
+            if (World != null && World.CanSkipIdle && OnFloor && FloorMover < 0 && Velocity == Vector3.zero && move == Vector2.zero
+                && !input.Jump && !input.Interact && StunTime <= 0f && BoostTime <= 0f && JumpBoostTime <= 0f && ShieldTime <= 0f)
+            {
+                CurrentPosition = transform.position;
+                return;
+            }
             if (World != null) World.PreMove(this, worldTick);
 
-            Vector2 move = input.GetMove();
             bool wantJump = input.Jump;
             if (Frozen || StunTime > 0f)
             {

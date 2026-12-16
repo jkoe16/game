@@ -213,6 +213,7 @@ namespace PartyWorld.Player
         {
             var inp = new PlayerInputFrame();
             if (BotMode == "objective") return ObjectiveInput();
+            if (BotMode == "idle") return inp; // 가만히 서 있는 봇 (부하 테스트: 광장에서 구경만 하는 사람)
             if (BotMode != "")
             {
                 _botTime += Time.fixedDeltaTime;

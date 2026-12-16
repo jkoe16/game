@@ -501,6 +501,9 @@ namespace PartyWorld.Tests
         [UnityTest, Explicit("실제 길이의 판 (최대 3분)"), Timeout(300000)]
         public IEnumerator CoopClearsWithFour() => PlayToFinish("coop", 4);
 
+        [UnityTest, Explicit("실제 길이의 판 (최대 3분)"), Timeout(300000)]
+        public IEnumerator CoopClearsWithEight() => PlayToFinish("coop", 8);
+
         [Test]
         public void CoopLightsOnePlatePerPlayerAndMovesThem()
         {

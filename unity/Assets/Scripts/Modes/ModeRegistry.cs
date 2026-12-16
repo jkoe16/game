@@ -20,7 +20,7 @@ namespace PartyWorld.Modes
             { "obstacle_race", new Info { MapId = "race_course", Port = 7781, MaxPlayers = 8 } },
             { "survival", new Info { MapId = "survival_arena", Port = 7782, MaxPlayers = 8 } },
             { "racing", new Info { MapId = "race_track", Port = 7783, MaxPlayers = 8 } },
-            { "coop", new Info { MapId = "coop_rooms", Port = 7784, MaxPlayers = 4 } },
+            { "coop", new Info { MapId = "coop_rooms", Port = 7784, MaxPlayers = 8 } },
             { "party", new Info { MapId = "coin_arena", Port = 7785, MaxPlayers = 8 } },
         };
 

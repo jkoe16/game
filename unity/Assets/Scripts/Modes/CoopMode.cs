@@ -7,7 +7,7 @@ namespace PartyWorld.Modes
 {
     /// <summary>
     /// 협동 미션 (Godot coop_mode.gd 이식 + 난이도 조정): "빛나는" 발판을 모두 동시에 밟고 버티면 다음으로 넘어간다.
-    /// 빛나는 발판 수 = 참가 인원보다 하나 적게(1~4) — 남는 한 명은 젤리 몬스터를 막는다 (CoopMode.Jelly.cs). 2·3번 방은 다 채우면 다른 발판이 빛나서 막대를 피해 옮겨 가야 한다.
+    /// 빛나는 발판 수 = 참가 인원보다 하나 적게(1~4, 정원 8명) — 남는 사람(5명 이상이면 여럿)은 젤리 몬스터를 막는다 (CoopMode.Jelly.cs). 2·3번 방은 다 채우면 다른 발판이 빛나서 막대를 피해 옮겨 가야 한다.
     /// 3단계 클리어 = 팀 전원 승리. 순위 경쟁 없음 — 결과도 팀 단위.
     /// </summary>
     public partial class CoopMode : GameMode

@@ -629,7 +629,7 @@ namespace PartyWorld.Game
                 return;
             }
             if (Mode.Phase != "waiting") return;
-            int want = Mathf.Max(0, Mathf.Min(ModeCfg.FillTo, MaxPlayers) - HumanCount);
+            int want = Mathf.Max(0, Mathf.Min(Mode.BotFillTo(ModeCfg.FillTo, HumanCount), MaxPlayers) - HumanCount);
             if (BotCount < want) AddBot();
             while (BotCount > want)
             {

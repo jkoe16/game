@@ -150,7 +150,9 @@ namespace PartyWorld.Tests
         [UnityTest, Explicit, Timeout(400000)]
         public IEnumerator BalanceReport([Values("obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball")] string id)
         {
-            for (int round = 0; round < 2; round++)
+            // 판 수: 환경 변수 BALANCE_ROUNDS (기본 2)
+            int rounds = int.TryParse(System.Environment.GetEnvironmentVariable("BALANCE_ROUNDS"), out int r0) && r0 > 0 ? r0 : 2;
+            for (int round = 0; round < rounds; round++)
             {
                 GameClient c = Offline(id);
                 yield return WaitUntil(() => c.GetComponent<OfflineHost>() != null, 5f);

@@ -123,6 +123,7 @@ namespace PartyWorld.Player
             Body.Simulate(input, Time.fixedDeltaTime, wt);
             Vector3 after = Body.transform.position;
             DistanceMoved += new Vector2(after.x - before.x, after.z - before.z).magnitude;
+            if (Map != null) Map.OnLocalPlayerStep(wt, after, before);
 
             if (Online)
             {

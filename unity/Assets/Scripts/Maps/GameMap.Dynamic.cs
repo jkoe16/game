@@ -503,6 +503,9 @@ namespace PartyWorld.Maps
         /// <summary>맵 고유 틱 처리 (무너지는 타일, 문 등). 서버·클라이언트가 같은 틱으로 같은 결과</summary>
         protected virtual void OnUpdateWorld(int tick) { }
 
+        /// <summary>클라이언트: 내 몸이 틱 tick 을 한 걸음 간 뒤 (보정 재생 중에는 부르지 않는다). 내 몸이 하는 일을 화면에서 먼저 그릴 때</summary>
+        public virtual void OnLocalPlayerStep(int tick, Vector3 pos, Vector3 last) { }
+
         /// <summary>맵 고유 밀림 (바람 등, Unity 좌표, 한 틱 이동량)</summary>
         protected virtual Vector3 ExtraDisplace(PlayerBody body, int tick) => Vector3.zero;
 

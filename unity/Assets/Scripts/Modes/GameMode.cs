@@ -162,6 +162,9 @@ namespace PartyWorld.Modes
         /// <summary>쇼: 순위 안에 들어도 통과할 자격이 있는지 (레이스는 완주해야 통과)</summary>
         protected virtual bool CanQualify(Entry e) => true;
 
+        /// <summary>기다리는 동안 봇을 채울 총 인원 (사람 humans 명일 때). 기본은 서버 설정 fillTo 그대로</summary>
+        public virtual int BotFillTo(int fillTo, int humans) => fillTo;
+
         /// <summary>떨어졌을 때 돌아갈 곳 (Unity 좌표). null = 탈락(관전석으로)</summary>
         public virtual Vector3? OnFell(int peerId) => Map.GetSpawnPoint(0);
 

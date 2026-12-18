@@ -286,6 +286,42 @@ namespace PartyWorld.Tests
         }
 
         [Test]
+        public void ShowBallLetsTheBestLoserThroughLikeOtherThirdRoundGames()
+        {
+            // 쇼 3라운드는 4명 중 3명 통과: 이긴 팀 2명 + 진 팀에서 1명 (다른 3라운드 게임과 같은 탈락 수)
+            var host = new Host();
+            var m = (TeamBallMode)Start("team_ball", 4, host, 2f, "show_ball");
+            Assert.AreEqual(3, m.ShowQualify);
+            foreach (int id in m.Entries.Keys) host.Pos[id] = new Vector3(-6f, 0f, 10f); // 공에서 멀리
+            m.Score[0] = 1;
+            StepUntilResults(m, 3 * 60);
+            Assert.AreEqual("results", m.Phase);
+            int qualified = 0;
+            foreach (Entry e in m.Entries.Values)
+            {
+                if (!m.IsQualified(e.PeerId)) continue;
+                qualified++;
+            }
+            Assert.AreEqual(3, qualified);
+            foreach (Entry e in m.Entries.Values)
+            {
+                if (e.I("team") == 0) Assert.IsTrue(m.IsQualified(e.PeerId), $"이긴 팀 P{e.PeerId} 통과");
+            }
+        }
+
+        [Test]
+        public void BallBotsFillToAnEvenCount()
+        {
+            var m = (TeamBallMode)ModeRegistry.CreateMode("team_ball");
+            Assert.AreEqual(4, m.BotFillTo(4, 1));
+            Assert.AreEqual(4, m.BotFillTo(4, 3));
+            Assert.AreEqual(6, m.BotFillTo(4, 5), "사람 5명이면 봇 1명을 더해 3대3");
+            Assert.AreEqual(8, m.BotFillTo(4, 7));
+            Assert.AreEqual(4, m.BotFillTo(3, 2), "홀수로 채우라고 해도 짝수");
+            Assert.AreEqual(4, ModeRegistry.CreateMode("survival").BotFillTo(4, 5), "다른 모드는 그대로");
+        }
+
+        [Test]
         public void TiedGameGoesToGoldenGoal()
         {
             var host = new Host();
@@ -321,6 +357,62 @@ namespace PartyWorld.Tests
                 Vector2 cp = BallFieldMap.BallAt(new[] { p.x, p.y, v.x, v.y, 100f, 0f }, 100 + n);
                 Assert.Less(Vector2.Distance(sp, cp), 0.01f, $"{n}틱 뒤");
             }
+        }
+
+        [Test]
+        public void ClientBallFollowsServerBallThroughWallBounces()
+        {
+            // 화면 공이 벽에 붙어 서버 소식을 기다리지 않고, 서버와 같이 튕겨 나와야 한다
+            var host = new Host();
+            var m = (TeamBallMode)Start("team_ball", 2, host);
+            foreach (int id in m.Entries.Keys) host.Pos[id] = new Vector3(-8f, 0f, 12f); // 공이 지나가는 길에서 멀리
+            m.BallPos = new Vector2(BallFieldMap.HalfWidth - 3f, -5f);
+            m.BallVel = new Vector2(12f, 4f);
+            int t0 = m.Tick;
+            var seg = new[] { m.BallPos.x, m.BallPos.y, m.BallVel.x, m.BallVel.y, t0, 0f };
+            for (int n = 1; n <= 120; n++)
+            {
+                Step(m);
+                Vector2 cp = BallFieldMap.BallAt(seg, t0 + n);
+                Assert.Less(Vector2.Distance(m.BallPos, cp), 0.01f, $"{n}틱 뒤");
+            }
+            Assert.Less(m.BallVel.x, 0f, "시험 중에 벽에서 튕겼다");
+        }
+
+        [Test]
+        public void ClientBallWaitsUntilTheResumeTick()
+        {
+            var seg = new[] { 0f, 0f, 0f, 6f, 100f, 130f };
+            Assert.AreEqual(Vector2.zero, BallFieldMap.BallAt(seg, 129f), "다시 굴러가기 전에는 제자리");
+            Assert.Greater(BallFieldMap.BallAt(seg, 130f).y, 0f, "서버는 다시 굴러가는 틱에 첫 걸음을 간다");
+        }
+
+        [Test]
+        public void ClientPredictsItsOwnBodyTouchLikeTheServer()
+        {
+            // 내 몸으로 공을 밀면 서버 답을 기다리지 않고 바로 같은 결과를 그린다
+            var host = new Host();
+            var m = (TeamBallMode)Start("team_ball", 2, host);
+            foreach (int id in m.Entries.Keys) host.Pos[id] = new Vector3(8f, 0f, -12f + id); // 공에서 멀리
+            m.BallPos = Vector2.zero;
+            m.BallVel = Vector2.zero;
+            var seg = new[] { 0f, 0f, 0f, 0f, m.Tick, 0f };
+            host.Pos[1] = new Vector3(0.3f, 0f, -2f);
+            Step(m);
+            Vector3 last = host.Pos[1];
+            bool predicted = false;
+            for (int i = 0; i < 20 && !predicted && m.BallVel == Vector2.zero; i++)
+            {
+                host.Pos[1] += new Vector3(0f, 0f, 6.5f / 60f);
+                Step(m);
+                predicted = BallFieldMap.PredictBodyTouch(ref seg, m.Tick, host.Pos[1], last);
+                last = host.Pos[1];
+            }
+            Assert.IsTrue(predicted, "화면도 밀었다고 본다");
+            Assert.AreNotEqual(Vector2.zero, m.BallVel, "서버도 같은 틱에 밀었다");
+            Assert.AreEqual(m.Tick, (int)seg[4]);
+            Assert.Less(Vector2.Distance(m.BallPos, new Vector2(seg[0], seg[1])), 0.001f);
+            Assert.Less(Vector2.Distance(m.BallVel, new Vector2(seg[2], seg[3])), 0.001f);
         }
 
         // ------------------------------------------------------------------ 봇과 함께 하는 판 (오프라인)

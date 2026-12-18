@@ -89,45 +89,78 @@ namespace PartyWorld.Modes
         protected override void ModeTick()
         {
             if (Tick < _resumeTick) return;
-            // 움직임 (한 틱): 위치 → 마찰. 화면도 같은 식으로 계산한다 (BallFieldMap.BallAt)
-            BallPos += BallVel / 60f;
-            BallVel *= BallFieldMap.FrictionPerTick;
-            if (BallVel.sqrMagnitude < 0.0004f && BallVel != Vector2.zero) SetBall(Vector2.zero);
-            Walls();
+            int r = StepBall(ref BallPos, ref BallVel);
+            if (r == StepGoal) Goal(BallPos.y > 0 ? 0 : 1);
+            else if (r == StepChanged) SetBall(BallVel);
             Touches();
         }
 
-        void Walls()
+        public const int StepMoved = 0, StepChanged = 1, StepGoal = 2;
+
+        /// <summary>
+        /// 공 한 틱: 위치 → 마찰 → 멈춤 → 벽·그물 튕김. 서버와 화면(BallFieldMap.BallAt)이 같은 함수를 쓴다,
+        /// 그래서 화면 공은 벽에서 서버 소식을 기다리지 않고 똑같이 튕긴다.
+        /// 돌려주는 값: StepGoal = 골 (pos 는 골대 안), StepChanged = 멈추거나 튕김 (새 구간을 보낼 때), StepMoved = 그냥 굴러감.
+        /// </summary>
+        public static int StepBall(ref Vector2 pos, ref Vector2 vel)
         {
+            pos += vel / 60f;
+            vel *= BallFieldMap.FrictionPerTick;
+            bool changed = false;
+            if (vel.sqrMagnitude < 0.0004f && vel != Vector2.zero)
+            {
+                vel = Vector2.zero;
+                changed = true;
+            }
             float hw = BallFieldMap.HalfWidth - BallRadius, hl = BallFieldMap.HalfLength - BallRadius;
-            bool mouth = Mathf.Abs(BallPos.x) < BallFieldMap.GoalHalf - BallRadius * 0.5f;
-            if (mouth && Mathf.Abs(BallPos.y) > BallFieldMap.HalfLength + BallRadius)
+            bool mouth = Mathf.Abs(pos.x) < BallFieldMap.GoalHalf - BallRadius * 0.5f;
+            if (mouth && Mathf.Abs(pos.y) > BallFieldMap.HalfLength + BallRadius) return StepGoal;
+            if (Mathf.Abs(pos.x) > hw && !(Mathf.Abs(pos.y) > hl && mouth))
             {
-                Goal(BallPos.y > 0 ? 0 : 1);
-                return;
+                pos.x = Mathf.Sign(pos.x) * hw;
+                vel.x = -vel.x * 0.75f;
+                changed = true;
             }
-            bool bounced = false;
-            if (Mathf.Abs(BallPos.x) > hw && !(Mathf.Abs(BallPos.y) > hl && mouth))
+            if (Mathf.Abs(pos.y) > hl && !mouth)
             {
-                BallPos.x = Mathf.Sign(BallPos.x) * hw;
-                BallVel.x = -BallVel.x * 0.75f;
-                bounced = true;
-            }
-            if (Mathf.Abs(BallPos.y) > hl && !mouth)
-            {
-                BallPos.y = Mathf.Sign(BallPos.y) * hl;
-                BallVel.y = -BallVel.y * 0.75f;
-                bounced = true;
+                pos.y = Mathf.Sign(pos.y) * hl;
+                vel.y = -vel.y * 0.75f;
+                changed = true;
             }
             // 골대 안: 옆·뒤 그물
-            if (Mathf.Abs(BallPos.y) > hl && mouth && Mathf.Abs(BallPos.x) > BallFieldMap.GoalHalf - BallRadius)
+            if (Mathf.Abs(pos.y) > hl && mouth && Mathf.Abs(pos.x) > BallFieldMap.GoalHalf - BallRadius)
             {
-                BallPos.x = Mathf.Sign(BallPos.x) * (BallFieldMap.GoalHalf - BallRadius);
-                BallVel.x = -BallVel.x * 0.6f;
-                bounced = true;
+                pos.x = Mathf.Sign(pos.x) * (BallFieldMap.GoalHalf - BallRadius);
+                vel.x = -vel.x * 0.6f;
+                changed = true;
             }
-            if (bounced) SetBall(BallVel);
+            return changed ? StepChanged : StepMoved;
         }
+
+        /// <summary>
+        /// 몸으로 밀기: 이번 틱 몸 위치 p 와 지난 틱 위치 last 로, 공이 밀리면 새 위치·속도를 준다.
+        /// 서버와 화면(내 몸의 예측, BallFieldMap.PredictBodyTouch)이 같은 함수를 쓴다.
+        /// </summary>
+        public static bool BodyTouch(Vector2 ballPos, Vector2 ballVel, Vector3 p, Vector3 last, out Vector2 newPos, out Vector2 newVel)
+        {
+            newPos = ballPos;
+            newVel = ballVel;
+            if (p.y > BallRadius * 2f + 0.3f) return false;
+            var d = new Vector2(ballPos.x - p.x, ballPos.y - p.z);
+            if (d.magnitude > BallRadius + TouchReach) return false;
+            var pv = new Vector2(p.x - last.x, p.z - last.z) * 60f;
+            if (pv.magnitude > 20f) pv = Vector2.zero; // 순간이동
+            Vector2 dir = d.magnitude > 0.05f ? d.normalized : (pv.magnitude > 0.1f ? pv.normalized : Vector2.up);
+            float closing = Vector2.Dot(pv - ballVel, dir);
+            if (closing <= 0.2f) return false; // 이미 멀어지는 중
+            // 내 속도의 1.35배 + 조금, 공을 내 앞쪽으로
+            Vector2 vel = ballVel - Vector2.Dot(ballVel, dir) * dir + dir * (pv.magnitude * 1.35f + 2f);
+            newPos = new Vector2(p.x, p.z) + dir * (BallRadius + TouchReach + 0.02f);
+            newVel = Vector2.ClampMagnitude(vel, MaxBallSpeed);
+            return true;
+        }
+
+        const float MaxBallSpeed = 22f;
 
         void Touches()
         {
@@ -137,17 +170,8 @@ namespace PartyWorld.Modes
                 Vector3 p = Server.GetPlayerPos(e.PeerId);
                 Vector3 last = _lastPos.TryGetValue(e.PeerId, out Vector3 l) ? l : p;
                 _lastPos[e.PeerId] = p;
-                if (p.y > BallRadius * 2f + 0.3f) continue;
-                var d = new Vector2(BallPos.x - p.x, BallPos.y - p.z);
-                if (d.magnitude > BallRadius + TouchReach) continue;
-                var pv = new Vector2(p.x - last.x, p.z - last.z) * 60f;
-                if (pv.magnitude > 20f) pv = Vector2.zero; // 순간이동
-                Vector2 dir = d.magnitude > 0.05f ? d.normalized : (pv.magnitude > 0.1f ? pv.normalized : Vector2.up);
-                float closing = Vector2.Dot(pv - BallVel, dir);
-                if (closing <= 0.2f) continue; // 이미 멀어지는 중
-                // 몸으로 밀기: 내 속도의 1.35배 + 조금, 공을 내 앞쪽으로
-                Vector2 vel = BallVel - Vector2.Dot(BallVel, dir) * dir + dir * (pv.magnitude * 1.35f + 2f);
-                BallPos = new Vector2(p.x, p.z) + dir * (BallRadius + TouchReach + 0.02f);
+                if (!BodyTouch(BallPos, BallVel, p, last, out Vector2 pos, out Vector2 vel)) continue;
+                BallPos = pos;
                 Touch(e, vel);
                 return; // 한 틱에 한 사람
             }
@@ -157,7 +181,7 @@ namespace PartyWorld.Modes
         {
             _touches[e.I("team")]++;
             _lastTouch = e.PeerId;
-            SetBall(Vector2.ClampMagnitude(vel, 22f));
+            SetBall(Vector2.ClampMagnitude(vel, MaxBallSpeed));
         }
 
         protected override void OnShoveSwing(Entry me, Vector3 from, Vector3 fwd)
@@ -213,7 +237,14 @@ namespace PartyWorld.Modes
 
         protected override bool IsWin(Entry e, int rank) => e.I("team") == Winner;
 
-        protected override bool CanQualify(Entry e) => e.I("team") == Winner;
+        // 쇼 통과: 이긴 팀이 먼저(Ranked), 자리가 남으면 진 팀에서 골이 많은 사람 (다른 게임과 같은 통과 인원)
+
+        /// <summary>봇은 짝수가 되게 채운다 (팀 인원을 맞춘다)</summary>
+        public override int BotFillTo(int fillTo, int humans)
+        {
+            int n = Mathf.Max(fillTo, humans);
+            return n + n % 2;
+        }
 
         static double Num3(float v) => System.Math.Round(v, 3);
 

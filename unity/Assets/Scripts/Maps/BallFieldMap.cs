@@ -74,31 +74,102 @@ namespace PartyWorld.Maps
 
         public override Vector3 GetStartPoint(int index) => StartSpot(((index % 8) + 8) % 8);
 
-        /// <summary>구간 [x, z, vx, vz, t0, resume] 으로 틱 tick 의 공 위치 (Unity, 바닥 높이)</summary>
+        /// <summary>한 구간을 이만큼 넘게 따라가지 않는다 (가장 센 공도 그 전에 멈춘다)</summary>
+        const int MaxSimTicks = 1500;
+
+        /// <summary>
+        /// 구간 [x, z, vx, vz, t0, resume] 으로 틱 tick 의 공 위치 (Unity, 바닥 높이). tick 은 소수도 된다 (틱 사이 보간).
+        /// 서버와 같은 한 틱 함수(TeamBallMode.StepBall)를 되풀이하므로 벽·그물 튕김도 서버와 같다. 골이면 골대 안에서 멈춘다.
+        /// </summary>
         public static Vector2 BallAt(float[] seg, float tick)
         {
             var p = new Vector2(seg[0], seg[1]);
             var v = new Vector2(seg[2], seg[3]);
-            float from = Mathf.Max(seg[4], seg[5]);
-            float n = Mathf.Max(0f, tick - from);
+            // 서버는 t0 다음 틱부터, 다시 굴러가는 틱(resume)이 있으면 그 틱부터 한 걸음씩 간다
+            float n = tick - Mathf.Max(seg[4], seg[5] - 1f);
             if (n <= 0f || v == Vector2.zero) return p;
-            // 틱마다 "위치 += v/60, v *= f" 를 n 번 한 결과
-            float f = FrictionPerTick;
-            p += v / 60f * (1f - Mathf.Pow(f, n)) / (1f - f);
-            p.x = Mathf.Clamp(p.x, -HalfWidth + 0.85f, HalfWidth - 0.85f);
-            p.y = Mathf.Clamp(p.y, -HalfLength - 2.5f, HalfLength + 2.5f);
+            int whole = Mathf.Min((int)n, MaxSimTicks);
+            for (int i = 0; i < whole; i++)
+            {
+                if (Modes.TeamBallMode.StepBall(ref p, ref v) == Modes.TeamBallMode.StepGoal || v == Vector2.zero) return p;
+            }
+            float frac = whole < MaxSimTicks ? n - whole : 0f;
+            if (frac > 0f)
+            {
+                Vector2 q = p, w = v;
+                if (Modes.TeamBallMode.StepBall(ref q, ref w) != Modes.TeamBallMode.StepGoal) p = Vector2.Lerp(p, q, frac);
+            }
             return p;
         }
 
+        /// <summary>구간 seg 가 틱 tick 에 있는 공 위치와 속도 (정수 틱)</summary>
+        static void BallStateAt(float[] seg, int tick, out Vector2 p, out Vector2 v)
+        {
+            p = new Vector2(seg[0], seg[1]);
+            v = new Vector2(seg[2], seg[3]);
+            int n = Mathf.Min(tick - (int)Mathf.Max(seg[4], seg[5] - 1f), MaxSimTicks);
+            for (int i = 0; i < n && v != Vector2.zero; i++)
+            {
+                if (Modes.TeamBallMode.StepBall(ref p, ref v) == Modes.TeamBallMode.StepGoal) return;
+            }
+        }
+
+        /// <summary>
+        /// 내 몸 예측: 틱 tick 에 내 몸(p, 지난 틱 last)이 구간 seg 의 공을 밀면 seg 를 서버가 보낼 것과 같은 새 구간으로 바꾸고 true.
+        /// 서버의 TeamBallMode.Touches 와 같은 함수·같은 순서(공이 한 걸음 간 뒤 몸 검사)를 쓴다.
+        /// </summary>
+        public static bool PredictBodyTouch(ref float[] seg, int tick, Vector3 p, Vector3 last)
+        {
+            if (tick < seg[5]) return false;
+            BallStateAt(seg, tick, out Vector2 bp, out Vector2 bv);
+            if (!Modes.TeamBallMode.BodyTouch(bp, bv, p, last, out Vector2 np, out Vector2 nv)) return false;
+            seg = new[] { np.x, np.y, nv.x, nv.y, tick, seg[5] };
+            return true;
+        }
+
+        /// <summary>내 몸이 민 공 (서버 답이 오기 전까지 이걸 그린다). null = 서버 구간을 그린다</summary>
+        float[] _local;
+        /// <summary>그리는 구간이 바뀐 횟수 (바뀌면 그 자리 차이를 부드럽게 줄인다)</summary>
+        int _segVersion, _shownVersion = -1;
+        Vector3 _offset;
+        /// <summary>서버 답이 이만큼 늦으면 내 예측을 버린다 (서버가 다르게 본 것)</summary>
+        const int LocalTimeoutTicks = 60;
+
+        float[] ActiveSeg => _local ?? _seg;
+
         protected override void OnUpdateWorld(int tick) => _lastTick = tick;
+
+        public override void OnLocalPlayerStep(int tick, Vector3 pos, Vector3 last)
+        {
+            if (_ball == null) return;
+            float[] seg = ActiveSeg;
+            if (!PredictBodyTouch(ref seg, tick, pos, last)) return;
+            _local = seg;
+            _segVersion++;
+        }
 
         void LateUpdate()
         {
             if (_ball == null) return;
-            Vector2 p = BallAt(_seg, _lastTick);
+            if (_local != null && _lastTick - _local[4] > LocalTimeoutTicks)
+            {
+                _local = null;
+                _segVersion++;
+            }
+            // 내 몸과 같은 때를 그린다: 직전 틱과 이번 틱 사이 (PlayerBody.InterpolatedPosition)
+            float alpha = Mathf.Clamp01((Time.time - Time.fixedTime) / Time.fixedDeltaTime);
+            Vector2 p = BallAt(ActiveSeg, _lastTick - 1 + alpha);
             Vector3 target = new Vector3(p.x, Modes.TeamBallMode.BallRadius, p.y);
             Vector3 old = _ball.position;
-            _ball.position = Vector3.Distance(old, target) > 3f ? target : Vector3.Lerp(old, target, 1f - Mathf.Exp(-25f * Time.deltaTime));
+            if (_shownVersion != _segVersion)
+            {
+                // 구간이 바뀐 순간의 차이만 짧게 줄인다 (굴러가는 동안은 지연 없이 그대로 따라간다)
+                _offset = _shownVersion < 0 ? Vector3.zero : old - target;
+                if (_offset.magnitude > 3f) _offset = Vector3.zero; // 골 뒤 가운데로 등: 바로
+                _shownVersion = _segVersion;
+            }
+            _offset *= Mathf.Exp(-12f * Time.deltaTime);
+            _ball.position = target + _offset;
             Vector3 moved = _ball.position - old;
             moved.y = 0f;
             if (moved.sqrMagnitude > 0.000001f)
@@ -114,7 +185,20 @@ namespace PartyWorld.Maps
             if (extra == null) return;
             if (extra.TryGetValue("ball", out object b) && b is List<object> a && a.Count >= 6)
             {
-                for (int i = 0; i < 6; i++) _seg[i] = System.Convert.ToSingle(a[i]);
+                bool changed = false;
+                for (int i = 0; i < 6; i++)
+                {
+                    float x = System.Convert.ToSingle(a[i]);
+                    if (_seg[i] != x) changed = true;
+                    _seg[i] = x;
+                }
+                // 서버가 내 예측 틱 이후의 공을 알려 주면 (내 밀기도 들어 있다) 서버 쪽을 그린다
+                if (_local != null && _seg[4] >= _local[4])
+                {
+                    _local = null;
+                    changed = true;
+                }
+                if (changed && _local == null) _segVersion++;
             }
             if (extra.TryGetValue("score", out object s) && s is List<object> sc && sc.Count >= 2)
             {

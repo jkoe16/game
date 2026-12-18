@@ -1,6 +1,6 @@
 # 3D PARTY WORLD
 
-PC·모바일 크로스플레이 3D 온라인 파티 게임 (**Unity 6** `6000.7.0f1`, 전용 서버 방식).
+PC·모바일 크로스플레이 3D 온라인 파티 게임 (**Unity 6** `6000.7.1f1`, 전용 서버 방식).
 
 > 2026-12 부터 Unity 로 개발한다. Unity 프로젝트는 [`unity/`](unity) 폴더.
 > 루트의 Godot 프로젝트(`project.godot`, `scripts/`, `scenes/` 등)는 이전 버전으로, 더 이상 고치지 않는다.
@@ -35,7 +35,7 @@ Unity 에디터 → **Window → General → Test Runner** (EditMode 46개 · Pl
 
 명령줄 (에디터를 닫은 상태에서):
 ```powershell
-$U = "C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe"
+$U = "C:\Program Files\Unity\Hub\Editor\6000.7.1f1\Editor\Unity.exe"
 & $U -batchmode -projectPath unity -runTests -testPlatform EditMode -testResults editmode.xml -logFile -
 & $U -batchmode -projectPath unity -runTests -testPlatform PlayMode -testResults playmode.xml -logFile -
 ```

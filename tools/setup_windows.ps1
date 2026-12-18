@@ -1,75 +1,86 @@
-﻿# 3D PARTY WORLD — 새 Windows PC 개발 환경 설치
+﻿# 3D PARTY WORLD — 새 Windows PC 개발 환경 설치 (Unity)
 #
 # 사용법 (프로젝트 폴더에서 PowerShell):
 #   powershell -ExecutionPolicy Bypass -File tools\setup_windows.ps1
-#   powershell -ExecutionPolicy Bypass -File tools\setup_windows.ps1 -SkipTemplates   # 웹 빌드 안 할 때 (1.2GB 다운로드 생략)
+#   powershell -ExecutionPolicy Bypass -File tools\setup_windows.ps1 -SkipModules   # WebGL·Linux 서버 빌드 안 할 때
 #
 # 하는 일
-#   1. Godot 4.7.2 (에디터 + 콘솔) → %USERPROFILE%\Godot\Godot_v4.7.2-stable_win64\
-#   2. 웹 내보내기 템플릿 → %APPDATA%\Godot\export_templates\4.7.2.stable\ (web_* 만 추출)
-#   3. 에셋 임포트
-#   4. Node.js / gh / git 설치 여부 안내
-# 이미 설치된 항목은 건너뛴다. 로그인(gh auth login, npx firebase-tools login)은 직접 해야 한다.
-param([switch]$SkipTemplates)
+#   1. Unity Hub 설치 (winget)
+#   2. 프로젝트 버전의 Unity 에디터 설치 (unity/ProjectSettings/ProjectVersion.txt 에서 읽음)
+#      + 모듈: WebGL, Linux(Mono), Linux 전용 서버
+#   3. Node.js / gh / git 설치 여부 안내
+# 이미 설치된 항목은 건너뛴다.
+# 직접 해야 하는 일: Unity Hub 로그인과 라이선스(Personal) 활성화, gh auth login,
+#                    npx firebase-tools login (웹 배포할 때)
+param([switch]$SkipModules)
 $ErrorActionPreference = "Stop"
-$ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest 진행 표시가 다운로드를 매우 느리게 함
-Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$Version = "4.7.2"
-$Base = "https://github.com/godotengine/godot/releases/download/$Version-stable"
 $Root = Split-Path -Parent $PSScriptRoot
-$GodotDir = Join-Path $env:USERPROFILE "Godot\Godot_v$Version-stable_win64"
-$GodotConsole = Join-Path $GodotDir "Godot_v$Version-stable_win64_console.exe"
-$TplDir = Join-Path $env:APPDATA "Godot\export_templates\$Version.stable"
-$Tmp = Join-Path $env:TEMP "3dpw_setup"
-New-Item -ItemType Directory -Force $Tmp | Out-Null
+$VersionFile = Join-Path $Root "unity\ProjectSettings\ProjectVersion.txt"
+$m = Select-String -Path $VersionFile -Pattern 'm_EditorVersionWithRevision:\s*(\S+)\s*\((\w+)\)'
+if (-not $m) { throw "Unity 버전을 읽지 못함: $VersionFile" }
+$Version = $m.Matches[0].Groups[1].Value
+$Changeset = $m.Matches[0].Groups[2].Value
+$Modules = @("webgl", "linux-mono", "linux-server")
 
-# 1. Godot
-if (Test-Path $GodotConsole) {
-    Write-Host "[1/4] Godot $Version 이미 있음: $GodotDir"
-} else {
-    Write-Host "[1/4] Godot $Version 다운로드 (약 86MB)..."
-    $zip = Join-Path $Tmp "godot.zip"
-    Invoke-WebRequest "$Base/Godot_v$Version-stable_win64.exe.zip" -OutFile $zip
-    New-Item -ItemType Directory -Force $GodotDir | Out-Null
-    [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $GodotDir)
-    Remove-Item $zip
+function Update-PathEnv {
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+}
+function Install-Winget([string]$Id) {
+    # 예전에 지운 흔적만 남아 있어도 winget 은 "이미 설치됨" 으로 보므로 --force
+    winget install --id $Id -e --source winget --accept-package-agreements --accept-source-agreements --silent --force
+    Update-PathEnv
 }
 
-# 2. 웹 내보내기 템플릿 (web_* 만)
-if ($SkipTemplates) {
-    Write-Host "[2/4] 내보내기 템플릿 생략 (-SkipTemplates)"
-} elseif (Test-Path (Join-Path $TplDir "web_nothreads_release.zip")) {
-    Write-Host "[2/4] 웹 내보내기 템플릿 이미 있음: $TplDir"
+# 1. Unity Hub (에디터 관리·라이선스) + Unity CLI (명령줄 설치)
+#    Unity Hub 는 MSIX 앱이라 Program Files 가 아니라 앱 목록에 설치된다.
+#    Hub 의 '-- --headless install' 은 없어졌고 독립 실행 Unity CLI(unity.exe)가 대신한다.
+Update-PathEnv
+if (Get-AppxPackage -Name "UnityTechnologies.UnityHub" -ErrorAction SilentlyContinue) {
+    Write-Host "[1/3] Unity Hub 이미 있음"
 } else {
-    Write-Host "[2/4] 내보내기 템플릿 다운로드 (약 1.2GB, 시간이 걸립니다)..."
-    $tpz = Join-Path $Tmp "templates.tpz"
-    Invoke-WebRequest "$Base/Godot_v$Version-stable_export_templates.tpz" -OutFile $tpz
-    New-Item -ItemType Directory -Force $TplDir | Out-Null
-    $z = [System.IO.Compression.ZipFile]::OpenRead($tpz)
-    try {
-        foreach ($e in $z.Entries) {
-            if ($e.FullName -match '^templates/(web_.*\.zip|version\.txt)$') {
-                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, (Join-Path $TplDir $e.Name), $true)
-            }
-        }
-    } finally { $z.Dispose() }
-    Remove-Item $tpz
+    Write-Host "[1/3] Unity Hub 설치 (winget)..."
+    Install-Winget "Unity.UnityHub"
+}
+if (-not (Get-Command unity -ErrorAction SilentlyContinue)) {
+    Write-Host "      Unity CLI 설치 (winget)..."
+    Install-Winget "Unity.CLI"
+    if (-not (Get-Command unity -ErrorAction SilentlyContinue)) { throw "Unity CLI 설치 실패. https://docs.unity3d.com/hub/unity-cli 참고" }
 }
 
-# 3. 에셋 임포트
-Write-Host "[3/4] 에셋 임포트..."
-& $GodotConsole --headless --path $Root --import *> (Join-Path $Tmp "import.log")
+# 2. Unity 에디터 + 모듈
+$cliCommon = @("--no-banner", "--non-interactive", "--accept-eula")
+# 'unity editors' 는 받을 수 있는 버전도 함께 보여 준다. 4번째 칸(설치 경로)이 있어야 설치된 것
+$installed = @(& unity editors --format tsv --no-header --no-banner --non-interactive 2>$null | Where-Object {
+    $c = $_ -split "`t"; $c[0] -eq $Version -and $c.Count -gt 3 -and $c[3]
+}).Count -gt 0
+if ($installed) {
+    Write-Host "[2/3] Unity $Version 이미 있음"
+    if (-not $SkipModules) {
+        # 빠진 모듈만 더한다 (이미 있으면 건너뜀)
+        & unity install-modules --editor-version $Version -m $Modules @cliCommon
+    }
+} else {
+    Write-Host "[2/3] Unity $Version 설치 (약 5GB, 시간이 걸립니다)..."
+    $installArgs = @($Version, "--changeset", $Changeset, "--set-default") + $cliCommon
+    if (-not $SkipModules) { $installArgs += @("-m") + $Modules }
+    & unity install @installArgs
+    if ($LASTEXITCODE -ne 0) { throw "Unity $Version 설치 실패 (unity install 종료 코드 $LASTEXITCODE)" }
+}
+# 출력: "key<TAB>value" 다음 줄 "path<TAB>C:\Program Files\Unity\Hub\Editor"
+$EditorExe = ""
+$pathLine = & unity install-path --format tsv --no-banner --non-interactive 2>$null | Where-Object { $_ -like "path`t*" } | Select-Object -First 1
+if ($pathLine) { $EditorExe = Join-Path ($pathLine -split "`t")[1].Trim() "$Version\Editor\Unity.exe" }
 
-# 4. 도구 안내
-Write-Host "[4/4] 도구 확인"
-foreach ($t in @(@("git", "https://git-scm.com"), @("node", "https://nodejs.org (테스트·Firebase 배포용)"), @("gh", "https://cli.github.com (선택)"))) {
+# 3. 도구 안내
+Write-Host "[3/3] 도구 확인"
+foreach ($t in @(@("git", "https://git-scm.com"), @("node", "https://nodejs.org (게이트웨이·테스트·Firebase 배포용)"), @("gh", "https://cli.github.com (선택)"))) {
     if (Get-Command $t[0] -ErrorAction SilentlyContinue) { Write-Host "  OK  $($t[0])" } else { Write-Host "  없음 $($t[0]) -> $($t[1])" }
 }
 
-$bashPath = "/" + $GodotConsole.Substring(0, 1).ToLower() + $GodotConsole.Substring(2).Replace("\", "/")
 Write-Host ""
-Write-Host "완료. Godot 에디터: $GodotDir\Godot_v$Version-stable_win64.exe"
-Write-Host "Git Bash 에서 테스트/배포 전에:"
-Write-Host "  export GODOT=`"$bashPath`""
-Write-Host "남은 일 (직접): gh auth login  /  npx firebase-tools login (웹 배포할 때)"
+Write-Host "완료. Unity 에디터: $EditorExe"
+Write-Host "남은 일 (직접):"
+Write-Host "  1. Unity Hub 를 열고 로그인 → Personal 라이선스 활성화"
+Write-Host "  2. Unity Hub → Projects → Add → $Root\unity 폴더 선택 (처음 열 때 임포트에 몇 분 걸림)"
+Write-Host "  3. gh auth login  /  npx firebase-tools login (웹 배포할 때)"

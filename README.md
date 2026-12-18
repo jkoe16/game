@@ -1,64 +1,76 @@
 # 3D PARTY WORLD
 
-PC·모바일 크로스플레이 3D 온라인 파티 게임 (Godot 4.7, 전용 서버 방식).
+PC·모바일 크로스플레이 3D 온라인 파티 게임 (**Unity 6** `6000.7.0f1`, 전용 서버 방식).
 
-**웹에서 바로 해보기 (혼자 연습 · 게스트/이메일/Google 로그인): https://game-28f1b.web.app**
-— 온라인 서버를 올리면 웹·PC·휴대폰 브라우저가 같은 광장에서 함께 플레이 (WebSocket). 서버가 없으면 혼자 연습만.
+> 2026-12 부터 Unity 로 개발한다. Unity 프로젝트는 [`unity/`](unity) 폴더.
+> 루트의 Godot 프로젝트(`project.godot`, `scripts/`, `scenes/` 등)는 이전 버전으로, 더 이상 고치지 않는다.
+
+**웹에서 바로 해보기: https://game-28f1b.web.app**
 
 **친구들과 플레이하기: [server/cloud/README.md](server/cloud/README.md)** (클라우드 서버 또는 내 PC가 서버)
 
 ## 새 컴퓨터에서 시작
 ```powershell
 git clone https://github.com/jkoe16/game.git; cd game
-powershell -ExecutionPolicy Bypass -File tools\setup_windows.ps1   # Godot·웹 템플릿 자동 설치
+powershell -ExecutionPolicy Bypass -File tools\setup_windows.ps1   # Unity Hub·에디터·WebGL/Linux 서버 모듈 자동 설치
 ```
+그다음 Unity Hub 에서 로그인(Personal 라이선스) → **Projects → Add → `game\unity` 폴더**.
 
 ## 빠른 시작
-```bash
-export GODOT="/c/Users/User/Desktop/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64_console.exe"
-"$GODOT" --headless --path . --import          # 최초 1회
-"$GODOT" --path .                              # 메뉴 → "연습 모드" / "장애물 레이스 바로 연습" / "로컬 서버 열고 접속"
+1. Unity Hub 에서 `unity` 프로젝트 열기 (처음엔 임포트에 몇 분 걸림)
+2. `Assets/Scenes/Main.unity` 열고 ▶ Play → 메뉴에서 연습 모드 / 미니게임 / 로컬 서버 열고 접속
+3. Firebase 설정은 `config/firebase.cfg` 에서 자동으로 `Assets/Resources/firebase.json` 으로 동기화됨 (메뉴 **PartyWorld → Sync Firebase Config**)
+
+## 빌드 (Unity 메뉴 **PartyWorld**)
+| 메뉴 | 결과 |
+|---|---|
+| Build WebGL | `unity/Builds/WebGL` — 휴대폰에서 보기: `node unity/Tools/serve-webgl.mjs` |
+| Build Windows (server + client) | `unity/Builds/Windows/PartyWorld.exe` |
+| Build Linux Server | `unity/Builds/LinuxServer/PartyWorldServer.x86_64` — 온라인 서버 배포용 ([unity/Dockerfile](unity/Dockerfile) 참고) |
+
+`unity/Builds` 는 저장소에 올리지 않는다. 서버 빌드는 GitHub Release 로 올리고 Docker 이미지가 내려받는다.
+
+## 테스트
+Unity 에디터 → **Window → General → Test Runner** (EditMode 46개 · PlayMode 50개).
+
+명령줄 (에디터를 닫은 상태에서):
+```powershell
+$U = "C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe"
+& $U -batchmode -projectPath unity -runTests -testPlatform EditMode -testResults editmode.xml -logFile -
+& $U -batchmode -projectPath unity -runTests -testPlatform PlayMode -testResults playmode.xml -logFile -
 ```
-자세한 내용: [docs/BUILD_GUIDE.md](docs/BUILD_GUIDE.md)
+게이트웨이 API 테스트 (Unity 불필요): `node tests/integration/gateway_api_test.js`
+
+## 프로젝트 구조 (`unity/Assets`)
+| 폴더 | 내용 |
+|---|---|
+| `Scripts/Player` | 이동·점프·캐릭터 리그 (`MovementMath` 는 서버·클라이언트 공용) |
+| `Scripts/Net` | WebSocket 서버/클라이언트, 메시지 코덱, 게이트웨이 API, 서버 깨우기 |
+| `Scripts/Game` | 부트스트랩·메뉴, 게임 서버/클라이언트, 오프라인 연습, 봇, HUD, 설정 |
+| `Scripts/Modes` · `Scripts/Maps` | 로비 광장 + 미니게임 5종 규칙과 맵 |
+| `Scripts/Auth` | Firebase 로그인·Firestore·서버 토큰 검증 |
+| `Scripts/UI` · `Scripts/Sound` | 메뉴·터치 조작·UI 스타일, 합성 효과음 |
+| `Editor/ProjectTools.cs` | PartyWorld 메뉴 (씬 생성·빌드·Firebase 설정 동기화) |
+| `Tests/EditMode` · `Tests/PlayMode` | 단위·플레이 테스트 |
 
 ## 문서
 | 문서 | 내용 |
 |---|---|
 | [GDD](docs/GDD.md) | 게임 디자인 |
-| [TECHNICAL_DESIGN](docs/TECHNICAL_DESIGN.md) | 기술 구조, 코드 맵, 게임 모드 인터페이스 |
+| [TECHNICAL_DESIGN](docs/TECHNICAL_DESIGN.md) | 기술 구조, 게임 모드 인터페이스 |
 | [NETWORK_ARCHITECTURE](docs/NETWORK_ARCHITECTURE.md) | 전용 서버, 예측/보정, 보안 |
-| [DATABASE_SCHEMA](docs/DATABASE_SCHEMA.md) | PostgreSQL 설계 |
-| [BUILD_GUIDE](docs/BUILD_GUIDE.md) | 실행·테스트·빌드 |
-| [TEST_PLAN](docs/TEST_PLAN.md) | 테스트 결과와 체크리스트 |
+| [DATABASE_SCHEMA](docs/DATABASE_SCHEMA.md) | 데이터 설계 |
+| [BUILD_GUIDE](docs/BUILD_GUIDE.md) · [TEST_PLAN](docs/TEST_PLAN.md) | 이전 Godot 버전 기준 (Unity 기준으로 갱신 필요) |
 
 ## 개발 로드맵 & 현재 상태
 | Phase | 내용 | 상태 |
 |---|---|---|
-| 1 | 기획·설계 (GDD, 기술/네트워크/DB 설계, 폴더 구조) | ✅ 완료 |
-| 2 | 캐릭터·이동·점프·계단·애니메이션·3인칭 카메라 | 🟡 프로토타입 완료 (Blender 모델 교체 필요) |
-| 3 | PC·모바일 입력 (가상 조이스틱, 터치 카메라, 반응형 UI) | 🟡 PC 완료 / 터치 조작 구현·테스트 ✅ / 모바일 빌드·실기기 ⬜ |
-| 4 | 전용 서버 (접속·검증·서버 권한 이동·예측/보정·보간) | 🟡 핵심 완료 / 방 코드 ✅ · 빠른 매칭(공개 광장 자동 분산) ✅ / 끊긴 플레이어 재접속(30초 자리 유지) ✅ |
-| 5 | 3D 로비 (광장, 친구 초대, 방 시스템) | 🟡 그레이박스 광장 |
-| 6 | 미니게임 5종 (장애물 레이스·생존·레이싱·협동·파티 코인) | 🟡 5종 규칙·맵·한 판 흐름(대기→카운트다운→경기→결과→로비) 구현, 오프라인 혼자 연습 ✅ / 아트·밸런스 ⬜ |
-| 7 | 계정·성장 (Firebase Auth ✅ / Firestore 프로필·플레이 기록 ✅, 경험치·아이템 ⬜) | 🟡 |
-| 8 | 최적화·QA | ⬜ |
-| 9 | 출시 (배포·빌드·모니터링) | 🟡 웹(오프라인 연습 + 로그인) Firebase Hosting 배포 ✅ / 전용 서버·모바일 ⬜ |
-
-## 테스트
-```bash
-"$GODOT" --headless --path . -s res://tests/run_tests.gd   # 169개 단위/물리/인증/미니게임 테스트
-bash tests/integration/net_test.sh basic                     # 보안/동기화 통합 테스트
-bash tests/integration/net_test.sh capacity                  # 8인 정원 테스트
-bash tests/integration/net_test.sh ws                        # WebSocket(웹 접속 경로) 보안/동기화
-bash tests/integration/net_test.sh gateway                   # 클라우드 게이트웨이 → 포털 → 미니게임 → 로비
-bash tests/integration/net_test.sh rooms                     # 방 코드 격리 · 방 전용 미니게임 · 공개 광장 2번
-node tests/integration/gateway_api_test.js                   # 방 조회 · 빠른 매칭 API (Godot 불필요)
-bash tests/integration/net_test.sh auth                      # Firebase 인증 서버 (목 Firebase)
-bash tests/integration/net_test.sh authflow                  # 로그인 흐름 (목 Firebase)
-bash tests/integration/net_test.sh data                      # Firestore 프로필·규칙·서버 기록 (목)
-bash tests/integration/net_test.sh minigames                 # 미니게임 5종 한 판씩 (서버 + 봇)
-bash tests/integration/net_test.sh portal                    # 로비 포털 → 레이스 서버 → 로비 복귀
-bash tests/integration/net_test.sh offline                   # 서버 없이 혼자 연습 (웹과 같은 경로)
-bash tests/integration/net_test.sh touch                     # 모바일 터치 조작
-bash tests/integration/net_test.sh reconnect                 # 끊긴 플레이어 재접속 (끊김·조용한 끊김·만료·나가기·경기 도중)
-```
+| 1 | 기획·설계 (GDD, 기술/네트워크/DB 설계) | ✅ 완료 |
+| 2 | 캐릭터·이동·점프·애니메이션·3인칭 카메라 | 🟡 Unity 이식 완료 (Blender 모델 교체 필요) |
+| 3 | PC·모바일 입력 (가상 조이스틱, 터치 카메라, 반응형 UI) | 🟡 PC·웹 터치 완료 / 모바일 앱 빌드·실기기 ⬜ |
+| 4 | 전용 서버 (서버 권한 이동·예측/보정·보간·재접속) | ✅ Unity 전용 서버 · 많은 인원 최적화 · 부하 테스트 |
+| 5 | 3D 로비 (광장, 방 코드, 파티 호스트) | 🟡 그레이박스 광장 |
+| 6 | 미니게임 5종 (장애물 레이스·생존·레이싱·협동·파티 코인) | 🟡 규칙·맵·아이템·협동 8인 / 아트·밸런스 ⬜ |
+| 7 | 계정·성장 (Firebase Auth ✅ / Firestore 프로필 ✅, 경험치·아이템 ⬜) | 🟡 |
+| 8 | 최적화·QA | 🟡 서버 성능 측정·최적화 진행 중 |
+| 9 | 출시 (배포·빌드·모니터링) | 🟡 웹 · Unity 서버(Docker) 배포 / 모바일 ⬜ |

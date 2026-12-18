@@ -332,6 +332,76 @@ namespace PartyWorld.Tests
             Assert.AreEqual(1f, m.Map.GravityScale, "판이 끝나면 배율이 돌아온다");
         }
 
+        // ------------------------------------------------------------------ 코스 변형 (장애물 레이스)
+
+        static int TickFor(int variant, int count)
+        {
+            for (int t = 1; t < 10000; t++) if (GameMap.VariantFor(t, count) == variant) return t;
+            Assert.Fail($"변형 {variant} 이 나오는 판 시작 틱이 없다");
+            return 0;
+        }
+
+        [Test]
+        public void RaceCourseHasThreeVariantsPickedByTheRoundStart()
+        {
+            GameMap a = MakeMap("race_course"), b = MakeMap("race_course");
+            Assert.AreEqual(3, a.VariantCount);
+            var seen = new System.Collections.Generic.HashSet<int>();
+            for (int t = 100; t < 160; t++)
+            {
+                a.RoundStartTick = b.RoundStartTick = t;
+                Assert.AreEqual(a.Variant, b.Variant, "서버와 화면이 같은 변형");
+                seen.Add(a.Variant);
+            }
+            Assert.AreEqual(3, seen.Count, "판마다 세 변형이 모두 나온다");
+            a.RoundStartTick = 0;
+            Assert.AreEqual(0, a.Variant, "판이 아니면 기본 코스");
+        }
+
+        [Test]
+        public void PracticeRoundsDoNotAlwaysGetTheSameVariant()
+        {
+            // 혼자 연습은 틱이 늘 0부터라 판 시작 틱이 매번 같았다 → 늘 같은 변형
+            var seen = new System.Collections.Generic.HashSet<int>();
+            for (int run = 0; run < 12; run++)
+            {
+                GameMode m = ModeRegistry.CreateMode("obstacle_race");
+                m.Setup(new Host(), MakeMap("race_course"), new ModeConfig { MinPlayers = 1, WaitSec = 0f, CountdownSec = 3f, RoundSec = 60f, ResultsSec = 1f });
+                m.OnPlayerJoined(1, "P1");
+                for (int t = 1; t <= 400 && m.Phase != "playing"; t++) m.ServerTick(t);
+                Assert.AreEqual("playing", m.Phase);
+                seen.Add(GameMap.VariantFor(m.RoundStartTick, 3));
+            }
+            Assert.Greater(seen.Count, 1, "같은 순서로 시작해도 판마다 변형이 달라질 수 있다");
+        }
+
+        [Test]
+        public void ReversedVariantSpinsTheBarsTheOtherWay()
+        {
+            GameMap map = MakeMap("race_course");
+            map.RoundStartTick = TickFor(0, 3);
+            float normal = map.SweeperAngleAt(0, 1060) - map.SweeperAngleAt(0, 1000);
+            map.RoundStartTick = TickFor(1, 3);
+            float reversed = map.SweeperAngleAt(0, 1060) - map.SweeperAngleAt(0, 1000);
+            Assert.AreEqual(-normal, reversed, 0.001f, "변형 1: 첫 막대가 반대로 돈다");
+            map.RoundStartTick = TickFor(0, 3);
+            Assert.AreEqual(normal, map.SweeperAngleAt(0, 1060) - map.SweeperAngleAt(0, 1000), 0.001f, "다시 기본으로 돌아온다");
+        }
+
+        [Test]
+        public void NarrowGateVariantFunnelsPlayersThroughTheMiddle()
+        {
+            GameMap map = MakeMap("race_course");
+            Vector3 side = GameMap.G(-4f, 1f, 35f), middle = GameMap.G(0f, 1f, 35f);
+            map.RoundStartTick = TickFor(2, 3);
+            Physics.SyncTransforms();
+            Assert.IsTrue(Physics.CheckBox(side, Vector3.one * 0.3f), "변형 2: 옆은 벽");
+            Assert.IsFalse(Physics.CheckBox(middle, Vector3.one * 0.3f), "가운데는 좁은 문");
+            map.RoundStartTick = TickFor(0, 3);
+            Physics.SyncTransforms();
+            Assert.IsFalse(Physics.CheckBox(side, Vector3.one * 0.3f), "기본 코스에는 벽이 없다");
+        }
+
         [Test]
         public void GustIsTheSameOnServerAndClient()
         {

@@ -29,17 +29,58 @@ namespace PartyWorld.Maps
             new Color(1.0f, 0.95f, 0.3f), new Color(1.0f, 0.4f, 0.55f), new Color(0.85f, 0.6f, 1.0f),
         };
 
-        /// <summary>라운드 시작 틱 (가속 장애물·시간 제한 장애물 기준). 서버 모드 상태로 맞춘다.</summary>
-        public int RoundStartTick;
+        /// <summary>라운드 시작 틱 (가속 장애물·시간 제한 장애물 기준). 서버 모드 상태로 맞춘다. 바뀌면 이번 판 코스 변형도 정해진다</summary>
+        public int RoundStartTick
+        {
+            get => _roundStartTick;
+            set
+            {
+                _roundStartTick = value;
+                int v = VariantFor(value, VariantCount);
+                if (v == Variant) return;
+                Variant = v;
+                ApplyVariant(v);
+            }
+        }
+        int _roundStartTick;
+
+        /// <summary>이번 판 코스 변형 (0 = 기본). 판 시작 틱으로 정해서 서버와 화면이 같다</summary>
+        public int Variant { get; private set; }
+
+        /// <summary>이 맵의 변형 수 (1 = 변형 없음)</summary>
+        public virtual int VariantCount => 1;
+
+        /// <summary>판 시작 틱 → 변형 번호 (0 ~ count-1). 판이 아니면(0 이하) 0</summary>
+        public static int VariantFor(int roundStartTick, int count)
+        {
+            if (roundStartTick <= 0 || count <= 1) return 0;
+            uint h = (uint)roundStartTick * 2654435761u; // 이웃한 틱도 고르게 흩어지게
+            return (int)((h >> 16) % (uint)count);
+        }
+
+        /// <summary>변형 v 로 장애물을 바꾼다 (기본 코스 = 0). 맵이 다시 기본으로 돌아올 수 있어야 한다</summary>
+        protected virtual void ApplyVariant(int v) { }
+
+        /// <summary>회전 막대 모두 반대로 돌리기 (true) / 원래대로 (false)</summary>
+        protected void SetSweepersReversed(bool reversed)
+        {
+            foreach (Sweeper s in _sweepers) s.Dir = reversed ? -1f : 1f;
+        }
+
+        /// <summary>사라지는 발판의 타이밍을 한 주기의 shift 만큼 민다</summary>
+        protected void ShiftBlinkers(float shift)
+        {
+            foreach (Blinker b in _blinkers) b.Shift = shift;
+        }
         /// <summary>아이템 상자 자리 (Unity 좌표)</summary>
         public readonly List<Vector3> ItemSpawns = new List<Vector3>();
 
-        class Sweeper { public Vector3 Center; public float Radius, Y, Omega, Phase, Accel, Half; public int Arms; public Transform Pivot; }
+        class Sweeper { public Vector3 Center; public float Radius, Y, Omega, Phase, Accel, Half; public float Dir = 1f; public int Arms; public Transform Pivot; }
         class Mover { public Transform Node; public Vector3 A, B; public float Period, Phase; }
         class Pad { public bool Boost; public Vector3 Center, Half; public float Power; }
         class Pusher { public Transform Node; public Vector3 Rest, Size, Dir; public float Travel, Period, Phase, From; }
         class Roller { public Transform Node; public Vector3 A, B; public float R, Period, Phase, From; }
-        class Blinker { public GameObject Body; public Collider Col; public Renderer Rend; public Color Color; public Vector3 Pos, Size; public float Period, Phase, On; public bool Solid = true; }
+        class Blinker { public GameObject Body; public Collider Col; public Renderer Rend; public Color Color; public Vector3 Pos, Size; public float Period, Phase, On, Shift; public bool Solid = true; }
 
         readonly List<Sweeper> _sweepers = new List<Sweeper>();
         readonly List<Mover> _movers = new List<Mover>();
@@ -246,7 +287,7 @@ namespace PartyWorld.Maps
             });
         }
 
-        static bool BlinkerSolid(Blinker s, int tick) => PosMod(tick / s.Period + s.Phase, 1f) < s.On;
+        static bool BlinkerSolid(Blinker s, int tick) => PosMod(tick / s.Period + s.Phase + s.Shift, 1f) < s.On;
 
         float SweeperAngle(Sweeper s, int tick)
         {
@@ -254,13 +295,13 @@ namespace PartyWorld.Maps
             {
                 // 가속하다가 최고 속도에서 멈춘다 → 끝없이 빨라져 피할 수 없게 되는 일 방지
                 float t = Mathf.Max(0f, tick - RoundStartTick) / 60f;
-                float w0 = s.Omega, acc = s.Accel;
+                float w0 = s.Omega * s.Dir, acc = s.Accel * s.Dir;
                 float cap = MaxSweepOmega * Mathf.Sign(acc);
                 float tCap = Mathf.Max(0f, (cap - w0) / acc);
                 if (t <= tCap) return s.Phase + w0 * t + 0.5f * acc * t * t;
                 return s.Phase + w0 * tCap + 0.5f * acc * tCap * tCap + cap * (t - tCap);
             }
-            return s.Phase + s.Omega * tick / 60f;
+            return s.Phase + s.Omega * s.Dir * tick / 60f;
         }
 
         Vector3 SweeperHitG(Sweeper s, Vector3 p, int tick)
@@ -277,7 +318,7 @@ namespace PartyWorld.Maps
                 float perp = Mathf.Abs(r.x * d.y - r.y * d.x);
                 if (along >= -PlayerRadius && along <= s.Radius && perp <= s.Half + PlayerRadius)
                 {
-                    Vector2 tangent = new Vector2(Mathf.Cos(a), -Mathf.Sin(a)) * Mathf.Sign(s.Omega != 0f ? s.Omega : 1f);
+                    Vector2 tangent = new Vector2(Mathf.Cos(a), -Mathf.Sin(a)) * Mathf.Sign(s.Omega != 0f ? s.Omega * s.Dir : 1f);
                     Vector2 away = (d * 0.4f + tangent).normalized;
                     return new Vector3(away.x * 9f, 7f, away.y * 9f);
                 }

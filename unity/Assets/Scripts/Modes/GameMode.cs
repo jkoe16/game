@@ -562,7 +562,8 @@ namespace PartyWorld.Modes
         void BeginCountdown()
         {
             Phase = "countdown";
-            PhaseEndTick = Tick + CountdownTicks;
+            // 카운트다운을 0~0.2초 무작위로 늘린다: 혼자 연습은 틱이 늘 0부터라 판 시작 틱(→ 코스 변형)이 매번 같아지므로
+            PhaseEndTick = Tick + CountdownTicks + (CountdownTicks > 0 ? Rng.Next(0, 12) : 0);
             // 라운드 시작 틱을 미리 공개 → 클라이언트가 가속 장애물을 처음부터 정확히 예측
             RoundStartTick = PhaseEndTick;
             int i = 0;

@@ -190,7 +190,7 @@ namespace PartyWorld.Tests
                     int pid = (int)MiniJson.Long(r, "peer_id");
                     return $"{r["rank"]}. {r["nickname"]}({pid}) {r["score"]}";
                 }));
-                Debug.Log($"[BALANCE] {id} #{round} {(m.Tick - m.RoundStartTick) / 60f:0}s phase={m.Phase} event={m.Event} :: {lines}");
+                Debug.Log($"[BALANCE] {id} #{round} {(m.Tick - m.RoundStartTick) / 60f:0}s phase={m.Phase} event={m.Event} variant={m.Map.Variant} :: {lines}");
                 Object.Destroy(c.gameObject);
                 yield return null;
                 yield return null;

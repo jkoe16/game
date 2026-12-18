@@ -36,6 +36,18 @@ namespace PartyWorld.Maps
 
         public int CheckpointCount => Checkpoints.Length;
 
+        readonly List<GameObject> _gate = new List<GameObject>();
+
+        /// <summary>0 기본 · 1 거꾸로 (막대가 반대로 돌고 발판 타이밍이 반 박자 밀림) · 2 좁은 문</summary>
+        public override int VariantCount => 3;
+
+        protected override void ApplyVariant(int v)
+        {
+            SetSweepersReversed(v == 1);
+            ShiftBlinkers(v == 1 ? 0.5f : 0f);
+            foreach (GameObject g in _gate) g.SetActive(v == 2);
+        }
+
         /// <summary>코스가 Godot +z 로 나아간다 = Unity -z</summary>
         public override float? StartYaw => 180f;
 
@@ -64,6 +76,13 @@ namespace PartyWorld.Maps
             // 후반 패턴: 점점 느려지다 30초쯤 멈춘 뒤 반대 방향으로 빨라진다
             AddSweeper(new Vector3(3.5f, 0, 48), 4.5f, 0.5f, -120f, 90f, 4f, 1, 0.4f, new Color(1.0f, 0.6f, 0.3f), true);
             AddPad("boost", new Vector3(-5.0f, 0, 52.0f), new Vector3(1.6f, 0.3f, 1.4f));
+            // 변형 2 "좁은 문": B 입구에 가운데 3m 만 열린 벽 → 모두 한곳으로 몰려 밀고 밀린다
+            Color gate = new Color(0.95f, 0.5f, 0.75f);
+            _gate.Add(AddBox(new Vector3(-4.25f, 1f, 35f), new Vector3(5.5f, 2f, 1f), gate));
+            _gate.Add(AddBox(new Vector3(4.25f, 1f, 35f), new Vector3(5.5f, 2f, 1f), gate));
+            TextMesh sign = AddLabel(new Vector3(0, 3.4f, 35f), "좁은 문!", 64, new Color(1f, 0.85f, 0.95f));
+            if (sign != null) _gate.Add(sign.gameObject);
+            foreach (GameObject g in _gate) g.SetActive(false);
 
             // C: 빠른 길(이동 발판 3개) / 쉬운 길(오른쪽 좁은 다리 + 밀어내는 벽)
             AddBox(new Vector3(0, -0.5f, 55), new Vector3(14, 1, 2), Ground);

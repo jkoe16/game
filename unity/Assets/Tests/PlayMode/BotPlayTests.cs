@@ -167,7 +167,8 @@ namespace PartyWorld.Tests
         [UnityTest, Explicit, Timeout(400000)]
         public IEnumerator BalanceReport([Values("obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball")] string id)
         {
-            // 판 수: 환경 변수 BALANCE_ROUNDS (기본 2)
+            // 판 수: 환경 변수 BALANCE_ROUNDS (기본 2). BALANCE_EVENT 를 주면 그 판 이벤트로 바꿔 대소동 규칙이 봇 놀이를 망치는지 본다
+            string force = System.Environment.GetEnvironmentVariable("BALANCE_EVENT");
             int rounds = int.TryParse(System.Environment.GetEnvironmentVariable("BALANCE_ROUNDS"), out int r0) && r0 > 0 ? r0 : 2;
             for (int round = 0; round < rounds; round++)
             {
@@ -175,6 +176,13 @@ namespace PartyWorld.Tests
                 yield return WaitUntil(() => c.GetComponent<OfflineHost>() != null, 5f);
                 GameMode m = c.GetComponent<OfflineHost>().Mode;
                 Time.timeScale = 8f;
+                if (!string.IsNullOrEmpty(force))
+                {
+                    yield return WaitUntil(() => m.Phase == "playing", 30f);
+                    m.Event = force;
+                    ChaosRules.Apply(m.Map, force);
+                    m.Dirty = true;
+                }
                 yield return WaitUntil(() => m.Phase == "results", 60f);
                 Time.timeScale = 1f;
                 string lines = string.Join(" | ", m.LastResults.Select(r =>
@@ -182,7 +190,7 @@ namespace PartyWorld.Tests
                     int pid = (int)MiniJson.Long(r, "peer_id");
                     return $"{r["rank"]}. {r["nickname"]}({pid}) {r["score"]}";
                 }));
-                Debug.Log($"[BALANCE] {id} #{round} {(m.Tick - m.RoundStartTick) / 60f:0}s phase={m.Phase} :: {lines}");
+                Debug.Log($"[BALANCE] {id} #{round} {(m.Tick - m.RoundStartTick) / 60f:0}s phase={m.Phase} event={m.Event} :: {lines}");
                 Object.Destroy(c.gameObject);
                 yield return null;
                 yield return null;

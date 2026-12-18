@@ -1,0 +1,4 @@
+<linker>
+  <!-- WebInput.cs 가 이름으로 찾아 쓰는 WebGLInput 을 웹 빌드에서 지우지 않게 -->
+  <assembly fullname="UnityEngine.WebGLModule" preserve="all" ignoreIfMissing="1" />
+</linker>

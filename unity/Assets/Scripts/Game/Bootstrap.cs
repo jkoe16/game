@@ -61,7 +61,7 @@ namespace PartyWorld.Game
             }
 #if UNITY_WEBGL && !UNITY_EDITOR
             // 브라우저가 Esc로 마우스를 풀면 게임도 풀린 것으로 본다 (기본값이면 다음 클릭이 버튼 대신 다시 잠그기가 된다)
-            WebGLInput.stickyCursorLock = false;
+            PartyWorld.UI.WebInput.StickyCursorLock = false;
 #endif
             Options.Load();
             GraphicsTuning.Init();

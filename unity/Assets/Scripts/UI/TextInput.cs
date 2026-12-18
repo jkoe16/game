@@ -74,7 +74,7 @@ namespace PartyWorld.UI
             bool capture = PW_InputFocused() == 0;
             if (capture == _captured) return;
             _captured = capture;
-            WebGLInput.captureAllKeyboardInput = capture;
+            WebInput.CaptureAllKeyboardInput = capture;
 #endif
         }
     }

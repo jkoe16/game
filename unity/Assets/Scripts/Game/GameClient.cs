@@ -178,6 +178,7 @@ namespace PartyWorld.Game
         {
             _ws?.Close();
             if (_root != null) Destroy(_root.gameObject);
+            PlayerVisual.HeadScale = 1f; // 방을 나가면 대왕 머리도 끝
         }
 
         void StartOffline()
@@ -458,6 +459,7 @@ namespace PartyWorld.Game
             _map.RoundStartTick = (int)Auth.MiniJson.Long(st, "round_start_tick");
             _map.ApplyModeState(st);
             ChaosRules.Apply(_map, Auth.MiniJson.Str(Auth.MiniJson.Obj(st, "extra"), "event"));
+            PlayerVisual.HeadScale = _map.BigHeads ? 2f : 1f;
             var items = new List<float[]>();
             Dictionary<string, object> extra = Auth.MiniJson.Obj(st, "extra");
             if (extra != null && extra.TryGetValue("items", out object io) && io is List<object> list)
@@ -664,6 +666,21 @@ namespace PartyWorld.Game
                 RaceProps.Client = this;
             }
             RaceProps.Apply(st);
+        }
+
+        /// <summary>돌풍 예고·진행 (경기 중, 돌풍 이벤트일 때만): 바람 방향(Unity)과 시작까지 남은 초 (불고 있으면 0 이하)</summary>
+        public bool GustInfo(out Vector3 dir, out float secsToStart)
+        {
+            dir = Vector3.zero;
+            secsToStart = 0f;
+            if (_map == null || !_map.Gusts || ModeState == null || Auth.MiniJson.Str(ModeState, "phase") != "playing") return false;
+            int tick = Mathf.RoundToInt(_serverTickEst);
+            int start = _map.NextEventGustTick(tick);
+            if (start < 0) return false;
+            secsToStart = (start - tick) / 60f;
+            if (secsToStart > GameMap.GustWarnSec) return false;
+            dir = _map.EventGustDir(tick);
+            return true;
         }
 
         /// <summary>

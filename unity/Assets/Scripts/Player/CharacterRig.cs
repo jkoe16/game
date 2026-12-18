@@ -399,11 +399,23 @@ namespace PartyWorld.Player
                 _parts[i].localRotation = pose.Rot[i];
                 _parts[i].localScale = pose.Scl[i];
             }
+            // 대왕 머리: 0.3초쯤에 부풀거나 줄어든다
+            _headScale = Mathf.Lerp(_headScale, _headTarget, 1f - Mathf.Exp(-10f * dt));
+            if (Mathf.Abs(_headScale - _headTarget) < 0.001f) _headScale = _headTarget;
+            _parts[Head].localScale *= _headScale;
             ApplyShove(dt);
             ApplyTumble(dt);
             UpdateBlink(dt);
             UpdateShadow();
         }
+
+        /// <summary>머리 크기 배율 (대왕 머리 2). 모자는 머리의 자식이라 함께 커진다</summary>
+        public void SetHeadScale(float scale)
+        {
+            _headTarget = Mathf.Max(0.1f, scale);
+        }
+
+        float _headTarget = 1f, _headScale = 1f;
 
         static Pose OneShot(Pose under, Clip clip, float t, float fadeIn, float fadeOut, out bool done)
         {

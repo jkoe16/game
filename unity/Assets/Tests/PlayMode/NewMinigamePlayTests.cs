@@ -333,6 +333,49 @@ namespace PartyWorld.Tests
         }
 
         [Test]
+        public void GustIsTheSameOnServerAndClient()
+        {
+            GameMap a = MakeMap("race_course"), b = MakeMap("race_course");
+            a.RoundStartTick = b.RoundStartTick = 500;
+            a.Gusts = b.Gusts = true;
+            bool any = false;
+            for (int t = 400; t <= 2000; t++)
+            {
+                Assert.AreEqual(a.EventGustAt(t), b.EventGustAt(t), $"틱 {t}");
+                if (a.EventGustAt(t) != Vector3.zero) any = true;
+            }
+            Assert.IsTrue(any, "판 동안 돌풍이 분다");
+            Assert.AreEqual(Vector3.zero, a.EventGustAt(500 + 5 * 60), "첫 돌풍 전에는 조용");
+        }
+
+        [Test]
+        public void GustPushesPlayers()
+        {
+            GameMap map = MakeMap("race_course");
+            map.RoundStartTick = 500;
+            map.Gusts = true;
+            var body = new GameObject("Body").AddComponent<PartyWorld.Player.PlayerBody>();
+            body.World = map;
+            body.Teleport(new Vector3(0f, 50f, 0f));
+            Vector3 start = body.transform.position;
+            int first = map.NextEventGustTick(500);
+            Assert.Greater(first, 500);
+            for (int t = first; t < first + 90; t++) map.PreMove(body, t);
+            Vector3 moved = body.transform.position - start;
+            moved.y = 0f;
+            Assert.Greater(moved.magnitude, 2f, "1.5초 돌풍에 2m 넘게 밀린다");
+        }
+
+        [Test]
+        public void NoGustWhenOff()
+        {
+            GameMap map = MakeMap("race_course");
+            map.RoundStartTick = 500;
+            for (int t = 500; t < 2000; t += 7) Assert.AreEqual(Vector3.zero, map.EventGustAt(t));
+            Assert.AreEqual(-1, map.NextEventGustTick(500));
+        }
+
+        [Test]
         public void EventPoolsLeaveOutChaosThatBreaksTheGame()
         {
             foreach (string id in new[] { "color_floor", "memory_tiles", "coop" })

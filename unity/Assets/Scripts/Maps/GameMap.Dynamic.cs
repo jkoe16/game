@@ -350,6 +350,7 @@ namespace PartyWorld.Maps
         public void PreMove(PlayerBody body, int tick)
         {
             body.Displace(ExtraDisplace(body, tick));
+            if (Gusts && !body.Frozen) body.Displace(EventGustAt(tick) / 60f);
             if (body.FloorMover < 0 || body.FloorMover >= _movers.Count) return;
             body.Displace(G(MoverPosG(body.FloorMover, tick) - MoverPosG(body.FloorMover, tick - 1)));
         }

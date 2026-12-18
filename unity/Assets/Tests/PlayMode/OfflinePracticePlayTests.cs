@@ -54,6 +54,37 @@ namespace PartyWorld.Tests
         }
 
         [UnityTest]
+        public IEnumerator HeadScaleScalesHatToo()
+        {
+            // 대왕 머리: 머리와 그 위 모자가 함께 두 배, 몸은 그대로
+            var root = new GameObject("HeadTest");
+            CharacterRig rig = CharacterRig.Build(root.transform, Color.cyan, 3); // crown
+            yield return null;
+            Transform head = FindDeep(root.transform, "Head"), body = FindDeep(root.transform, "Body");
+            float head0 = head.lossyScale.x, body0 = body.lossyScale.x;
+            Transform hat = head.GetChild(head.childCount - 1);
+            float hat0 = hat.lossyScale.x;
+            rig.SetHeadScale(2f);
+            float end = Time.realtimeSinceStartup + 1.5f;
+            while (Time.realtimeSinceStartup < end) yield return null;
+            Assert.AreEqual(2f, head.lossyScale.x / head0, 0.05f, "머리 두 배");
+            Assert.AreEqual(2f, hat.lossyScale.x / hat0, 0.05f, "모자도 같이");
+            Assert.AreEqual(1f, body.lossyScale.x / body0, 0.05f, "몸은 그대로");
+            Object.Destroy(root);
+        }
+
+        static Transform FindDeep(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            foreach (Transform c in t)
+            {
+                Transform f = FindDeep(c, name);
+                if (f != null) return f;
+            }
+            return null;
+        }
+
+        [UnityTest]
         public IEnumerator PlazaOpensMinigameDoorsAndTransfers()
         {
             GameClient c = Offline("lobby");

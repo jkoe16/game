@@ -117,6 +117,7 @@ namespace PartyWorld.Game
             DrawPops(s, sw, sh, now);
             DrawBomb(s, sw, sh, c);
             DrawModeLine(s, sw, sh, c);
+            DrawGust(s, sw, sh, c, now);
             DrawItem(s, sw, sh, c, now);
             DrawLevelUp(s, sw, sh, now);
 
@@ -270,6 +271,31 @@ namespace PartyWorld.Game
             string line = c.HudLine(out Color color);
             if (string.IsNullOrEmpty(line)) return;
             DrawShadowed(new Rect(0, sh * 0.15f, sw, 50 * s), line, Mathf.RoundToInt(34 * s), color);
+        }
+
+        bool _gustWarned;
+        static readonly string[] Arrows = { "↑", "↗", "→", "↘", "↓", "↙", "←", "↖" };
+
+        /// <summary>돌풍 이벤트: 불기 1.2초 전부터 바람 방향 화살표(내 화면 기준)와 "돌풍!", 예고가 시작될 때 소리 한 번</summary>
+        void DrawGust(float s, float sw, float sh, GameClient c, float now)
+        {
+            if (!c.GustInfo(out Vector3 dir, out float secs))
+            {
+                _gustWarned = false;
+                return;
+            }
+            if (!_gustWarned)
+            {
+                _gustWarned = true;
+                GameAudio.Play(Sfx.Boost, 0.8f);
+            }
+            Camera cam = Camera.main;
+            Vector3 fwd = cam != null ? Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up) : Vector3.forward;
+            float ang = Vector3.SignedAngle(fwd.sqrMagnitude > 0.001f ? fwd : Vector3.forward, dir, Vector3.up);
+            string arrow = Arrows[((Mathf.RoundToInt(ang / 45f) % 8) + 8) % 8];
+            string text = secs > 0f ? $"돌풍 온다! {arrow}" : $"돌풍! {arrow}";
+            float beat = 1f + 0.08f * Mathf.Abs(Mathf.Sin(now * 9f));
+            DrawShadowed(new Rect(0, sh * 0.22f, sw, 60 * s), text, Mathf.RoundToInt(38 * s * beat), new Color(0.6f, 0.9f, 1f));
         }
 
         /// <summary>폭탄 돌리기: 내가 들었으면 크게, 아니면 누가 들었는지</summary>

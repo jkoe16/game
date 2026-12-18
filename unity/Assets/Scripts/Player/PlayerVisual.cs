@@ -25,10 +25,14 @@ namespace PartyWorld.Player
 
         Transform _model;
         CharacterRig _rig;
+
+        /// <summary>모든 캐릭터의 머리 배율 (대소동 규칙 대왕 머리: 2). GameClient 가 모드 상태를 받을 때 정한다</summary>
+        public static float HeadScale = 1f;
         float _yaw;
         float _emoteTime = -1f;
         TextMesh _emoteLabel;
         Transform _nameTag;
+        float _tagHeight = 2.2f;
         HeadProp _prop;
 
         public static PlayerVisual Create(PlayerBody body, Color color, string nickname = null, int hat = 0)
@@ -86,7 +90,7 @@ namespace PartyWorld.Player
                 _prop.transform.localPosition = new Vector3(0f, 1.95f, 0f);
             }
             _prop.Show(bombSeconds, crown, mark);
-            if (_nameTag != null) _nameTag.localPosition = new Vector3(0f, bombSeconds >= 0f ? 3.3f : crown || mark != HeadProp.MarkNone ? 2.6f : 2.2f, 0f);
+            _tagHeight = bombSeconds >= 0f ? 3.3f : crown || mark != HeadProp.MarkNone ? 2.6f : 2.2f;
         }
 
         public void PlayShove()
@@ -146,6 +150,8 @@ namespace PartyWorld.Player
                     _rig.SetStunned(TargetStun > 0f);
                 }
             }
+            if (_rig != null) _rig.SetHeadScale(HeadScale);
+            if (_nameTag != null) _nameTag.localPosition = new Vector3(0f, _tagHeight + (HeadScale - 1f) * 0.8f, 0f);
             transform.position = pos;
             UpdateDust(pos, Body != null ? Body.Velocity : TargetVelocity, Body != null ? Body.OnFloor : TargetGrounded, dt);
             _yaw = Mathf.LerpAngle(_yaw, targetYaw, 1f - Mathf.Exp(-TurnRate * dt));

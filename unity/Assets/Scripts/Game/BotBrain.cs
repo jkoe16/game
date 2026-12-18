@@ -23,7 +23,7 @@ namespace PartyWorld.Game
         public readonly string Nickname;
         public readonly int Color, Hat;
         /// <summary>0 = 서툼, 1 = 잘함</summary>
-        public readonly float Skill;
+        public float Skill { get; private set; }
 
         readonly System.Random _rng;
         int _startDelay;
@@ -53,9 +53,20 @@ namespace PartyWorld.Game
             Nickname = Names[index % Names.Length];
             Color = index % 8;
             Hat = index % 5;
-            // 한 방의 봇 실력이 고르게 섞이게: 잘함, 서툼, 보통 순
-            Skill = Mathf.Clamp01(new[] { 0.85f, 0.25f, 0.55f }[index % 3] + (float)(_rng.NextDouble() - 0.5) * 0.2f);
+            _index = index;
+            StartRound(0);
         }
+
+        /// <summary>판 시작: 이번 판 실력을 정한다</summary>
+        public void StartRound(int roundStartTick)
+        {
+            // 한 방의 봇 실력이 고르게 섞이게 (잘함·서툼·보통), 판 시작 틱으로 돌려 판마다 잘하는 봇이 바뀐다
+            int tier = ((_index + roundStartTick) % 3 + 3) % 3;
+            Skill = Mathf.Clamp01(Tiers[tier] + (float)(_rng.NextDouble() - 0.5) * 0.2f);
+        }
+
+        static readonly float[] Tiers = { 0.85f, 0.25f, 0.55f };
+        readonly int _index;
 
         float Roll() => (float)_rng.NextDouble();
 
@@ -66,6 +77,7 @@ namespace PartyWorld.Game
             if (_phase != mode.Phase)
             {
                 _phase = mode.Phase;
+                if (_phase == "playing") StartRound(mode.RoundStartTick);
                 _startDelay = tick + _rng.Next(6, 40);
                 _emoteAt = _phase == "results" ? tick + _rng.Next(20, 120) : 0;
                 _progressTick = tick;

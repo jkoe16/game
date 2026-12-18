@@ -37,6 +37,7 @@ namespace PartyWorld.Game
         string _url;
         string _roomCode = "";
         string _inviteNote = ""; // 초대 링크(?room=코드)로 들어왔을 때 안내
+        bool _inviteJoinPending; // 초대 링크로 왔으면 로그인(과 첫 프로필) 뒤 그 방에 한 번 바로 들어간다
         readonly GameHud _hud = new GameHud();
         readonly ServerWake _wake = new ServerWake();
         GameAudio _audio;
@@ -72,7 +73,8 @@ namespace PartyWorld.Game
             if (invited != "")
             {
                 _roomCode = invited;
-                _inviteNote = $"초대받은 방: {invited} → \"방 입장\"을 눌러 주세요";
+                _inviteNote = $"초대받은 방: {invited}";
+                _inviteJoinPending = true;
             }
             if (ArgValue("--connect") != null)
             {
@@ -275,6 +277,15 @@ namespace PartyWorld.Game
             _color = Data.Color;
             _hat = Data.Hat;
             _screen = Screen.Menu;
+            MaybeJoinInvite();
+        }
+
+        /// <summary>초대 링크로 들어왔으면 메뉴에 도착하자마자 그 방으로 (한 번만. 실패하면 메뉴에 이유가 나오고 코드는 칸에 남는다)</summary>
+        void MaybeJoinInvite()
+        {
+            if (!_inviteJoinPending || _roomCode == "") return;
+            _inviteJoinPending = false;
+            JoinOnline("room");
         }
 
         async Task SaveProfile()
@@ -294,6 +305,7 @@ namespace PartyWorld.Game
                 }
                 _screen = Screen.Menu;
                 SetMessage("저장했어요", false);
+                MaybeJoinInvite();
             });
         }
 
@@ -673,7 +685,8 @@ namespace PartyWorld.Game
                 });
             }
             y += 56 * s;
-            if (Button(new Rect(x, y, w, 52 * s), "게스트로 시작", s, 22, true)) _ = Login(Auth.SignInAnonymous);
+            string guest = _inviteJoinPending && _roomCode != "" ? $"게스트로 방 {_roomCode} 입장" : "게스트로 시작";
+            if (Button(new Rect(x, y, w, 52 * s), guest, s, 22, true)) _ = Login(Auth.SignInAnonymous);
             y += 60 * s;
             if (WebGoogleAuth.IsSupported)
             {

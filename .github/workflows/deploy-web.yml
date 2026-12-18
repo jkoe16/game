@@ -1,5 +1,7 @@
-# 웹 버전을 빌드해서 Firebase Hosting(https://game-28f1b.web.app)과 GitHub Pages(https://jkoe16.github.io/game/)에 올린다.
-# PowerShell 없이 GitHub 웹에서 실행: Actions → "웹 배포 (Firebase + GitHub Pages)" → Run workflow
+# Unity 웹 빌드를 Firebase Hosting(https://game-28f1b.web.app)과 GitHub Pages(https://jkoe16.github.io/game/)에 올린다.
+# 빌드는 하지 않는다: GitHub 릴리스(태그 web-<커밋>)에 올려 둔 web.zip(Unity WebGL 빌드)을 내려받아 그대로 올린다.
+# (예전에는 저장소 맨 위의 Godot 프로젝트를 빌드해서 올렸다. 게임은 이제 unity/ 라서, 이걸 돌리면 옛 Godot 판이 올라가던 문제를 고쳤다)
+# PowerShell 없이 GitHub 웹에서 실행: Actions → "웹 배포 (Firebase + GitHub Pages)" → Run workflow (태그를 비우면 가장 최근 web-* 릴리스)
 #
 # Firebase 배포 준비 (한 번만):
 #   1. Firebase 콘솔 → 프로젝트 설정(톱니바퀴) → 서비스 계정 → "새 비공개 키 생성" → JSON 파일 다운로드
@@ -10,16 +12,18 @@ name: 웹 배포 (Firebase + GitHub Pages)
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "올릴 웹 릴리스 태그 (예: web-42374d7). 비우면 가장 최근 web-* 릴리스"
+        required: false
+        default: ""
 
 permissions:
-  contents: write   # gh-pages 브랜치 갱신
+  contents: write   # gh-pages 브랜치 갱신, 릴리스 내려받기
 
 concurrency:
   group: deploy-web
   cancel-in-progress: false
-
-env:
-  GODOT_VERSION: "4.7.2"
 
 jobs:
   build-and-deploy:
@@ -27,28 +31,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Godot + 웹 내보내기 템플릿 설치
+      - name: Unity 웹 빌드 내려받기 (릴리스 web.zip)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_IN: ${{ inputs.tag }}
         run: |
           set -e
-          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          curl -fsSL -o godot.zip "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
-          unzip -q godot.zip && mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot && rm godot.zip
-          curl -fsSL -o tpl.tpz "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
-          T="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-          mkdir -p "$T"
-          unzip -q -j tpl.tpz 'templates/web_nothreads_release.zip' 'templates/web_nothreads_debug.zip' 'templates/version.txt' -d "$T"
-          rm tpl.tpz
-
-      - name: 웹 빌드
-        run: |
-          set -e
-          grep server_url config/online.cfg
-          printf '[build]\ncommit="%s"\n' "${GITHUB_SHA::7}" > config/build.cfg
-          mkdir -p build/web && touch build/.gdignore
-          godot --headless --path . --import > import.log 2>&1 || (tail -40 import.log; exit 1)
-          godot --headless --path . --export-release "Web" build/web/index.html
-          test -f build/web/index.wasm
+          TAG="$TAG_IN"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
+              -q '[.[] | select(.tagName | startswith("web-"))] | sort_by(.createdAt) | last | .tagName')
+          fi
+          case "$TAG" in web-*) ;; *) echo "web-* 릴리스를 찾지 못함: '$TAG'"; exit 1 ;; esac
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p web.zip -D "$RUNNER_TEMP"
+          mkdir -p build/web
+          unzip -q "$RUNNER_TEMP/web.zip" -d build/web
+          test -f build/web/index.html
+          test -f build/web/Build/WebGL.loader.js
           touch build/web/.nojekyll
+          echo "- 웹 빌드: $TAG" >> "$GITHUB_STEP_SUMMARY"
 
       - name: GitHub Pages 배포
         continue-on-error: true   # 실패해도 Firebase 배포는 진행

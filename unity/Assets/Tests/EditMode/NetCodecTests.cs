@@ -56,7 +56,7 @@ namespace PartyWorld.Tests
                 Stun = 0.2f, Boost = 1f, JumpBoost = 2f, Shield = 3f, Flags = SnapshotEntry.FlagGrounded, Mover = -1, Ack = 1234, AckTick = 5678,
             };
             byte[] bytes = SnapshotCodec.Encode(99, new List<SnapshotEntry> { e, e });
-            Assert.AreEqual(SnapshotCodec.HeaderBytes + 2 * SnapshotCodec.BytesPerPlayer, bytes.Length);
+            Assert.AreEqual(SnapshotCodec.HeaderBytes + 2 * SnapshotCodec.MaxBytesPerPlayer, bytes.Length, "모든 값이 있으면 가장 큰 항목");
             var list = new List<SnapshotEntry>();
             Assert.IsTrue(SnapshotCodec.Decode(bytes, out int tick, list));
             Assert.AreEqual(99, tick);
@@ -65,11 +65,61 @@ namespace PartyWorld.Tests
             Assert.AreEqual(7, b.Id);
             Assert.AreEqual(e.Pos, b.Pos);
             Assert.AreEqual(e.Vel, b.Vel);
+            Assert.AreEqual(e.Yaw, b.Yaw);
+            Assert.AreEqual(e.Air, b.Air);
+            Assert.AreEqual(e.Stun, b.Stun);
+            Assert.AreEqual(e.Boost, b.Boost);
+            Assert.AreEqual(e.JumpBoost, b.JumpBoost);
+            Assert.AreEqual(e.Shield, b.Shield);
+            Assert.AreEqual(e.Flags, b.Flags);
             Assert.AreEqual(-1, b.Mover);
             Assert.AreEqual(1234, b.Ack);
             Assert.AreEqual(5678, b.AckTick);
             Assert.AreEqual(99, b.Tick);
             Assert.IsFalse(SnapshotCodec.Decode(new byte[] { NetConfig.MsgSnapshot, 0, 0 }, out _, list));
+        }
+
+        [Test]
+        public void SnapshotLeavesOutZeroValuesWithoutLosingAnything()
+        {
+            // 가만히 선 봇 (속도·타이머·입력 확인 번호 모두 0) + 몇 가지만 있는 사람
+            var still = new SnapshotEntry { Id = 900001, Pos = new Vector3(3f, 0.5f, -2f), Yaw = 45f, Flags = SnapshotEntry.FlagGrounded, Mover = -1 };
+            var some = new SnapshotEntry { Id = 9, Pos = new Vector3(1f, 2f, 3f), Vel = new Vector3(0f, -3f, 0f), Shield = 2.5f, Ack = 40, AckTick = 0 };
+            byte[] bytes = SnapshotCodec.Encode(5, new List<SnapshotEntry> { still, some });
+            Assert.AreEqual(SnapshotCodec.HeaderBytes + SnapshotCodec.MinBytesPerPlayer + (SnapshotCodec.MinBytesPerPlayer + 12 + 4 + 8), bytes.Length);
+            var list = new List<SnapshotEntry>();
+            Assert.IsTrue(SnapshotCodec.Decode(bytes, out _, list));
+            Assert.AreEqual(still.Pos, list[0].Pos);
+            Assert.AreEqual(Vector3.zero, list[0].Vel);
+            Assert.AreEqual(0f, list[0].Shield);
+            Assert.AreEqual(0, list[0].Ack);
+            Assert.AreEqual(-1, list[0].Mover);
+            Assert.AreEqual(some.Vel, list[1].Vel);
+            Assert.AreEqual(2.5f, list[1].Shield);
+            Assert.AreEqual(0f, list[1].Boost);
+            Assert.AreEqual(40, list[1].Ack);
+            Assert.AreEqual(0, list[1].AckTick);
+        }
+
+        [Test]
+        public void MalformedSnapshotIsRejected()
+        {
+            var e = new SnapshotEntry { Id = 3, Pos = Vector3.one, Vel = Vector3.one, Ack = 1, AckTick = 2 };
+            byte[] ok = SnapshotCodec.Encode(1, new List<SnapshotEntry> { e });
+            var list = new List<SnapshotEntry>();
+            Assert.IsTrue(SnapshotCodec.Decode(ok, out _, list));
+            byte[] cut = new byte[ok.Length - 1];
+            System.Array.Copy(ok, cut, cut.Length);
+            Assert.IsFalse(SnapshotCodec.Decode(cut, out _, list), "잘림");
+            byte[] longer = new byte[ok.Length + 1];
+            ok.CopyTo(longer, 0);
+            Assert.IsFalse(SnapshotCodec.Decode(longer, out _, list), "뒤에 남는 바이트");
+            byte[] badMask = (byte[])ok.Clone();
+            badMask[SnapshotCodec.HeaderBytes + 4] = 0x80;
+            Assert.IsFalse(SnapshotCodec.Decode(badMask, out _, list), "모르는 표시");
+            byte[] moreCount = (byte[])ok.Clone();
+            moreCount[5] = 2;
+            Assert.IsFalse(SnapshotCodec.Decode(moreCount, out _, list), "개수보다 짧음");
         }
 
         [Test]

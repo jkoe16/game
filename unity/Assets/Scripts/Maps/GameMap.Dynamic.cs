@@ -521,6 +521,10 @@ namespace PartyWorld.Maps
         /// <summary>봇이 향할 목표 (Unity 좌표). null = 목표 없음</summary>
         public virtual Vector3? GetBotTarget(Vector3 pos, Dictionary<string, object> state, int myId) => null;
 
+        /// <summary>화면 위쪽 안내 한 줄 (부른 색, 팀 점수 등). null = 없음. tick = 지금 서버 틱 추정</summary>
+        public virtual string HudLine(int tick) => null;
+        public virtual Color HudColor(int tick) => new Color(1f, 0.92f, 0.5f);
+
         /// <summary>테스트 봇이 지금 밀쳐야 할 것의 자리 (null = 없음)</summary>
         public virtual Vector3? GetBotShoveTarget(Vector3 pos, Dictionary<string, object> state, int tick) => null;
     }

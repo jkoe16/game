@@ -57,10 +57,17 @@ namespace PartyWorld.Game
                 client.Controller.Interacted += OnInteract;
                 client.Controller.ItemUsed += OnUse;
             }
+            if (_mode.Show != null)
+            {
+                // 혼자 하는 쇼: 다음 단계도 오프라인으로 (고른 단계 ID 로 옮겨 감), 단계 인원만큼 봇과 함께
+                _mode.ShowNext = _mode.Show.Final ? "" : "{next}";
+            }
             if (!_mode.IsLobby)
             {
                 var rng = new System.Random();
-                for (int i = 0; i < BotOpponents; i++) AddBot(new BotBrain(i, rng));
+                int bots = _mode.Show != null ? _mode.Show.Size - 1 : BotOpponents;
+                if (_mode is TeamBallMode) bots = Mathf.Max(bots, 3); // 팀 공놀이는 2 대 2 이상
+                for (int i = 0; i < bots; i++) AddBot(new BotBrain(i, rng));
             }
             Push();
         }
@@ -205,5 +212,10 @@ namespace PartyWorld.Game
         }
 
         public void TransferAll(string route, string target) => TransferPlayer(_peerId, route, target);
+
+        public void TransferGroup(List<int> peerIds, string route, string target)
+        {
+            if (peerIds.Contains(_peerId)) TransferPlayer(_peerId, route, target);
+        }
     }
 }

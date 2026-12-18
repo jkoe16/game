@@ -1,22 +1,33 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace PartyWorld.Maps
 {
     /// <summary>
-    /// 메인 로비 "하늘 위의 광장" (Godot LobbyPlazaMap 이식).
-    /// 충돌 배치(바닥·분수·경사로·계단·포털 기둥·나무 줄기·벤치)는 Godot 판과 같은 숫자다. 서버와 같아야 하므로 바꾸지 않는다.
-    /// 장식은 단순한 도형으로 줄였고, 그래픽이 없는 서버에서는 만들지 않는다.
-    /// 포털 입장(미니게임 이동)은 5단계에서 붙인다.
+    /// 메인 로비 "파티 쇼 광장": 하늘에 뜬 둥근 쇼 무대.
+    ///  - 가운데: 올라갈 수 있는 3단 케이크 무대 (단 높이 1 · 0.6 · 0.6m, 점프로 오른다)
+    ///  - 앞쪽: 큰 금색 아치의 "파티 쇼" 포털 (4라운드 탈락전)
+    ///  - 둘레: 미니게임 포털 9개 (뒤쪽 반원), 막대사탕 나무, 벤치, 가장자리 쿠션 벽
+    ///  - 장식: 꼬마전구, 둥실 떠 있는 풍선, 깃발, 관중석, 색종이 (그래픽이 있을 때만)
+    /// 충돌(바닥·케이크·포털 기둥·나무 줄기·벤치·쿠션 벽)은 서버와 클라이언트가 같은 코드로 만든다.
     /// </summary>
     public class LobbyPlazaMap : GameMap
     {
-        static readonly Color Grass = new Color(0.46f, 0.79f, 0.42f);
-        static readonly Color GrassEdge = new Color(0.36f, 0.66f, 0.38f);
-        static readonly Color Stone = new Color(0.92f, 0.85f, 0.78f);
-        static readonly Color PathColor = new Color(0.97f, 0.8f, 0.64f);
-        static readonly Color Rock = new Color(0.72f, 0.6f, 0.58f);
-        static readonly Color Water = new Color(0.55f, 0.85f, 1f, 0.85f);
-        static readonly Color Wood = new Color(0.78f, 0.55f, 0.4f);
+        static readonly Color Floor = new Color(0.78f, 0.82f, 1f);
+        static readonly Color FloorEdge = new Color(0.62f, 0.66f, 0.95f);
+        static readonly Color Cream = new Color(1f, 0.95f, 0.86f);
+        static readonly Color PathColor = new Color(1f, 0.88f, 0.62f);
+        static readonly Color Rock = new Color(0.68f, 0.6f, 0.78f);
+        static readonly Color Pink = new Color(1f, 0.58f, 0.74f);
+        static readonly Color Gold = new Color(1f, 0.8f, 0.28f);
+        static readonly Color Wood = new Color(0.95f, 0.62f, 0.5f);
+        static readonly Color[] Candy =
+        {
+            new Color(1f, 0.55f, 0.7f), new Color(1f, 0.85f, 0.35f), new Color(0.5f, 0.88f, 0.62f), new Color(0.5f, 0.72f, 1f), new Color(0.78f, 0.6f, 1f),
+        };
+
+        public const float IslandRadius = 28f;
+        const float PortalRing = 20f, ShowDistance = 14f;
 
         public struct Portal
         {
@@ -32,121 +43,232 @@ namespace PartyWorld.Maps
         {
             ("장애물 레이스", new Color(1f, 0.5f, 0.45f), "obstacle_race"),
             ("최후의 생존자", new Color(0.62f, 0.52f, 1f), "survival"),
-            ("레이싱", new Color(1f, 0.78f, 0.25f), "racing"),
+            ("레이싱", new Color(1f, 0.7f, 0.25f), "racing"),
             ("협동 미션", new Color(0.3f, 0.85f, 0.72f), "coop"),
             ("보물 수집", new Color(1f, 0.52f, 0.82f), "party"),
+            ("색깔 발판", new Color(0.95f, 0.45f, 0.75f), "color_floor"),
+            ("기억 타일", new Color(0.48f, 0.58f, 1f), "memory_tiles"),
+            ("리본 뺏기", new Color(1f, 0.42f, 0.55f), "ribbon_tag"),
+            ("팀 공놀이", new Color(0.35f, 0.8f, 0.48f), "team_ball"),
         };
 
-        public readonly System.Collections.Generic.List<Portal> Portals = new System.Collections.Generic.List<Portal>();
+        /// <summary>쇼 포털: 앞쪽 가운데, 다른 포털보다 크다</summary>
+        const string ShowName = "파티 쇼";
+        const string ShowMode = "show_race";
+
+        public readonly List<Portal> Portals = new List<Portal>();
 
         public override bool StaticFloor => true;
+
+        /// <summary>미니게임 포털 각도 (도): 뒤쪽 반원 60°~300°, 30° 간격</summary>
+        static float PortalAngle(int i) => 60f + 30f * i;
+
+        static Vector3 Dir(float deg) => new Vector3(Mathf.Sin(deg * Mathf.Deg2Rad), 0, Mathf.Cos(deg * Mathf.Deg2Rad));
 
         public override void Build()
         {
             MapId = "lobby_plaza";
-            DisplayName = "하늘 위의 광장";
+            DisplayName = "파티 쇼 광장";
             KillHeight = -25f;
-            SkyColor = new Color(0.38f, 0.62f, 0.98f);
+            SkyColor = new Color(0.55f, 0.66f, 1f);
 
             // ---------------------------------------------------------------- 섬 본체 (충돌)
-            AddCylinder(new Vector3(0, -1, 0), 28f, 2f, Grass, true, 96);
-            AddCylinder(new Vector3(0, -4.5f, 0), 25f, 5f, Rock, true, 48);
-            AddCone(new Vector3(0, -1.55f, 0), 28.35f, 28.1f, 0.9f, GrassEdge, 96);
+            AddCylinder(new Vector3(0, -1, 0), IslandRadius, 2f, Floor, true, 96);
+            AddCylinder(new Vector3(0, -4.5f, 0), IslandRadius - 3f, 5f, Rock, true, 48);
+            AddCone(new Vector3(0, -1.55f, 0), IslandRadius + 0.35f, IslandRadius + 0.1f, 0.9f, FloorEdge, 96);
             AddCone(new Vector3(0, -12f, 0), 22f, 6f, 10f, Rock, 32);
 
-            // ---------------------------------------------------------------- 길 (시각 전용)
-            AddCone(new Vector3(0, 0.02f, 0), 9f, 9f, 0.04f, PathColor, 72);
-            AddCone(new Vector3(0, 0.03f, 0), 7.6f, 7.6f, 0.05f, Grass, 72);
-            for (int i = 0; i < ModePortals.Length; i++)
+            // 가장자리 쿠션 벽 (높이 0.7m: 막아 주지만 뛰어넘을 수도 있다)
+            const int bumpers = 36;
+            for (int i = 0; i < bumpers; i++)
             {
-                float ang = Mathf.Deg2Rad * (-60f + 30f * i);
-                Vector3 mid = new Vector3(Mathf.Sin(ang), 0, Mathf.Cos(ang)) * 13.5f;
-                AddBox(mid + new Vector3(0, 0.025f, 0), new Vector3(2.4f, 0.04f, 9f), PathColor, new Vector3(0, ang * Mathf.Rad2Deg, 0), false);
+                float a = 360f * i / bumpers;
+                Vector3 p = Dir(a) * (IslandRadius - 0.5f);
+                AddBox(p + new Vector3(0, 0.35f, 0), new Vector3(Mathf.PI * 2f * (IslandRadius - 0.5f) / bumpers + 0.05f, 0.7f, 0.8f), i % 2 == 0 ? Pink : Cream, new Vector3(0, a, 0));
             }
 
-            // ---------------------------------------------------------------- 중앙 분수
-            AddCylinder(new Vector3(0, 0.5f, 0), 3.2f, 1f, Stone);
-            AddCylinder(new Vector3(0, 1.8f, 0), 0.45f, 2.6f, Stone);
-            AddCone(new Vector3(0, 1.04f, 0), 2.95f, 2.95f, 0.06f, Water, 48);
-            AddCone(new Vector3(0, 3.1f, 0), 1.4f, 0.6f, 0.5f, Stone, 32);
-            AddSphere(new Vector3(0, 3.75f, 0), 0.55f, new Color(0.75f, 0.93f, 1f), new Vector3(1, 0.75f, 1));
+            // ---------------------------------------------------------------- 바닥 무늬·길 (시각 전용)
+            AddCone(new Vector3(0, 0.02f, 0), 9.2f, 9.2f, 0.04f, PathColor, 72);
+            AddCone(new Vector3(0, 0.03f, 0), 7.8f, 7.8f, 0.05f, new Color(0.88f, 0.86f, 1f), 72);
+            for (int i = 0; i < ModePortals.Length; i++)
+            {
+                float a = PortalAngle(i);
+                AddBox(Dir(a) * 13.5f + new Vector3(0, 0.025f, 0), new Vector3(2.4f, 0.04f, 9f), PathColor, new Vector3(0, a, 0), false);
+            }
+            AddBox(new Vector3(0, 0.03f, 7.5f), new Vector3(3.6f, 0.04f, 7.5f), Gold, default, false);
 
-            // ---------------------------------------------------------------- 스폰 지점: 분수 주변 링
+            // ---------------------------------------------------------------- 가운데 3단 케이크 무대
+            AddCylinder(new Vector3(0, 0.5f, 0), 3.2f, 1f, Cream);
+            AddCylinder(new Vector3(0, 1.3f, 0), 2.1f, 0.6f, Pink);
+            AddCylinder(new Vector3(0, 1.9f, 0), 1.1f, 0.6f, Cream);
+
+            // ---------------------------------------------------------------- 스폰 지점: 케이크 둘레 링
             for (int i = 0; i < 12; i++)
             {
                 float ang = Mathf.PI * 2f * i / 12f;
                 SpawnPoints.Add(G(Mathf.Sin(ang) * 6f, 0.5f, Mathf.Cos(ang) * 6f));
             }
 
-            // ---------------------------------------------------------------- 경사로(20°) → 전망대
-            AddBox(new Vector3(12, 1.6f, -8), new Vector3(4, 0.5f, 10), Stone, new Vector3(20, 0, 0));
-            AddBox(new Vector3(12, 2.95f, -15.7f), new Vector3(6, 1f, 6), Stone);
-            AddLabel(new Vector3(12, 5.6f, -15.7f), "전망대", 72, new Color(1f, 0.96f, 0.8f));
-            foreach (float x in new[] { -2.8f, 2.8f })
-            {
-                foreach (float z in new[] { -2.8f, 2.8f })
-                {
-                    AddCone(new Vector3(12 + x, 3.9f, -15.7f + z), 0.18f, 0.22f, 0.9f, Wood, 10);
-                }
-            }
-
-            // ---------------------------------------------------------------- 계단 (단 높이 0.2m)
-            for (int i = 0; i < 8; i++)
-            {
-                float h = 0.2f * (i + 1);
-                Color c = Color.Lerp(Stone, Color.black, 0.03f * (i % 2));
-                AddBox(new Vector3(-12, h * 0.5f, -6 - 0.8f * i), new Vector3(4, h, 0.8f), c);
-            }
-            AddBox(new Vector3(-12, 0.8f, -14), new Vector3(4, 1.6f, 2.4f), Stone);
-            AddTree(new Vector3(-12, 1.6f, -14.6f), 2, 0.6f, false);
-
-            // ---------------------------------------------------------------- 게임 모드 포털
+            // ---------------------------------------------------------------- 미니게임 포털
             for (int i = 0; i < ModePortals.Length; i++)
             {
-                float ang = Mathf.Deg2Rad * (-60f + 30f * i);
-                Vector3 center = new Vector3(Mathf.Sin(ang) * 19f, 0, Mathf.Cos(ang) * 19f);
-                Color c = ModePortals[i].color;
-                Vector3 side = new Vector3(Mathf.Cos(ang), 0, -Mathf.Sin(ang)) * 2.2f;
-                Vector3 rot = new Vector3(0, ang * Mathf.Rad2Deg, 0);
-                // 충돌용 기둥 (위치·크기는 Godot 판과 같음)
-                AddBox(center + side + new Vector3(0, 1.75f, 0), new Vector3(0.5f, 3.5f, 0.5f), c, rot);
-                AddBox(center - side + new Vector3(0, 1.75f, 0), new Vector3(0.5f, 3.5f, 0.5f), c, rot);
-                BuildPortalVisual(center, ang, c);
-                AddLabel(center + new Vector3(0, 5.6f, 0), ModePortals[i].name, 84, Color.Lerp(c, Color.white, 0.55f));
-                TextMesh status = AddLabel(center + new Vector3(0, 4.85f, 0), "곧 열려요", 44, new Color(1, 1, 1, 0.9f));
-                Portals.Add(new Portal { Name = ModePortals[i].name, Color = c, Mode = ModePortals[i].mode, Center = G(center), Radius = 2f, Status = status });
+                var info = ModePortals[i];
+                float ang = PortalAngle(i);
+                AddPortal(info.name, info.color, info.mode, Dir(ang) * PortalRing, ang, 1f);
             }
+            // 쇼 포털 (크게)
+            AddPortal(ShowName, Gold, ShowMode, Dir(0f) * ShowDistance, 0f, 1.45f);
 
-            // ---------------------------------------------------------------- 나무 (줄기 충돌 위치 유지) & 벤치
-            Vector3[] trees = { new Vector3(18, 0, 6), new Vector3(-19, 0, 2), new Vector3(5, 0, -21), new Vector3(-5, 0, -22), new Vector3(22, 0, -6) };
-            int[] styles = { 0, 2, 1, 0, 2 };
-            for (int i = 0; i < trees.Length; i++) AddTree(trees[i], styles[i], 1f, true);
+            // ---------------------------------------------------------------- 막대사탕 나무 (줄기 충돌) & 벤치
+            float[] lolli = { 30f, 330f, 165f, 195f };
+            float[] lolliR = { 11f, 11f, 13f, 13f };
+            for (int i = 0; i < lolli.Length; i++) AddLollipop(Dir(lolli[i]) * lolliR[i], Candy[i % Candy.Length]);
             foreach (float angDeg in new[] { 45f, 135f, 225f, 315f })
             {
-                float a = angDeg * Mathf.Deg2Rad;
-                Vector3 bp = new Vector3(Mathf.Sin(a) * 9f, 0.25f, Mathf.Cos(a) * 9f);
+                Vector3 bp = Dir(angDeg) * 9f + new Vector3(0, 0.25f, 0);
                 AddBox(bp, new Vector3(2.4f, 0.5f, 0.7f), Wood, new Vector3(0, angDeg, 0));
             }
 
-            // ---------------------------------------------------------------- 시각 장식
-            foreach (Vector3 p in new[] { new Vector3(-24, 0, -10), new Vector3(25, 0, 3), new Vector3(-10, 0, -24), new Vector3(14, 0, -22) })
+            Decorate();
+        }
+
+        /// <summary>포털: 충돌 기둥 2개 + 모습 + 이름·상태 글자. size 1 = 보통 (쇼는 1.45)</summary>
+        void AddPortal(string name, Color c, string mode, Vector3 center, float angDeg, float size)
+        {
+            float ang = angDeg * Mathf.Deg2Rad;
+            Vector3 side = new Vector3(Mathf.Cos(ang), 0, -Mathf.Sin(ang)) * 2.2f * size;
+            Vector3 rot = new Vector3(0, angDeg, 0);
+            float h = 3.5f * size;
+            AddBox(center + side + new Vector3(0, h * 0.5f, 0), new Vector3(0.5f * size, h, 0.5f * size), c, rot);
+            AddBox(center - side + new Vector3(0, h * 0.5f, 0), new Vector3(0.5f * size, h, 0.5f * size), c, rot);
+            BuildPortalVisual(center, ang, c, size, mode == ShowMode);
+            AddLabel(center + new Vector3(0, 5.6f * size, 0), name, size > 1f ? 120 : 84, Color.Lerp(c, Color.white, 0.55f));
+            TextMesh status = AddLabel(center + new Vector3(0, 5.6f * size - 0.75f, 0), "곧 열려요", 44, new Color(1, 1, 1, 0.9f));
+            if (mode == ShowMode) AddLabel(center + new Vector3(0, 5.6f * size + 1.1f, 0), "4라운드 · 판마다 다른 게임 · 마지막 한 명이 우승", 40, Cream);
+            Portals.Add(new Portal { Name = name, Color = c, Mode = mode, Center = G(center), Radius = 2f * size, Status = status });
+        }
+
+        /// <summary>막대사탕 나무: 줄기 충돌(원기둥) + 둥근 사탕</summary>
+        void AddLollipop(Vector3 pos, Color c)
+        {
+            var root = new GameObject("LollipopStick");
+            root.transform.SetParent(transform, false);
+            root.transform.localPosition = G(pos + new Vector3(0, 1.6f, 0));
+            var mc = root.AddComponent<MeshCollider>();
+            mc.sharedMesh = CylinderMesh(0.25f, 0.25f, 3.2f, 12);
+            mc.convex = true;
+            if (Headless) return;
+            AddCone(pos + new Vector3(0, 1.6f, 0), 0.16f, 0.16f, 3.2f, Color.white, 10);
+            Transform candy = new GameObject("Candy").transform;
+            candy.SetParent(transform, false);
+            candy.localPosition = G(pos + new Vector3(0, 4f, 0));
+            AddSphere(Vector3.zero, 1.25f, c, new Vector3(1f, 1f, 0.45f), candy);
+            AddSphere(Vector3.zero, 0.85f, Color.white, new Vector3(1.02f, 1.02f, 0.5f), candy);
+            AddSphere(Vector3.zero, 0.5f, c, new Vector3(1.04f, 1.04f, 0.55f), candy);
+            candy.gameObject.AddComponent<Spin>().Speed = 25f;
+        }
+
+        // ---------------------------------------------------------------- 장식 (그래픽이 있을 때만)
+
+        void Decorate()
+        {
+            if (Headless) return;
+
+            // 케이크 장식: 크림 방울, 꼭대기의 도는 별
+            for (int t = 0; t < 3; t++)
             {
-                AddTree(p, 1, 0.85f, false);
+                float r = new[] { 3.2f, 2.1f, 1.1f }[t], y = new[] { 1f, 1.6f, 2.2f }[t];
+                int n = new[] { 22, 15, 9 }[t];
+                for (int k = 0; k < n; k++)
+                {
+                    float a = Mathf.PI * 2f * k / n;
+                    AddSphere(new Vector3(Mathf.Sin(a) * r, y, Mathf.Cos(a) * r), 0.22f, t == 1 ? Cream : Candy[k % Candy.Length]);
+                }
             }
+            Transform star = new GameObject("TopStar").transform;
+            star.SetParent(transform, false);
+            star.localPosition = G(0, 3.6f, 0);
+            for (int k = 0; k < 5; k++)
+            {
+                float a = Mathf.PI * 2f * k / 5f;
+                AddSphere(new Vector3(Mathf.Sin(a) * 0.45f, Mathf.Cos(a) * 0.45f, 0), 0.32f, Gold, new Vector3(1f, 1f, 0.5f), star);
+            }
+            AddSphere(Vector3.zero, 0.42f, new Color(1f, 0.9f, 0.45f), new Vector3(1f, 1f, 0.6f), star);
+            star.gameObject.AddComponent<Spin>().Speed = 60f;
+            star.gameObject.AddComponent<Bob>().Height = 0.15f;
+
+            // 쿠션 벽 위 깃발
+            for (int i = 0; i < 12; i++) AddFlag(Dir(i * 30f + 15f) * (IslandRadius - 0.5f) + new Vector3(0, 0.7f, 0), Candy[i % Candy.Length], 2.4f);
+
+            // 풍선: 섬 둘레에 둥실
+            for (int i = 0; i < 14; i++)
+            {
+                float a = i * 360f / 14f + 7f;
+                Vector3 p = Dir(a) * (IslandRadius + 3f + (i % 3) * 2f) + new Vector3(0, 3f + (i % 4) * 1.6f, 0);
+                Transform b = new GameObject("Balloon").transform;
+                b.SetParent(transform, false);
+                b.localPosition = G(p);
+                AddSphere(Vector3.zero, 0.9f, Candy[i % Candy.Length], new Vector3(1f, 1.2f, 1f), b);
+                AddSphere(new Vector3(-0.3f, 0.4f, 0.55f), 0.18f, Color.white, default, b);
+                var str = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Destroy(str.GetComponent<Collider>());
+                str.transform.SetParent(b, false);
+                str.transform.localPosition = new Vector3(0, -2f, 0);
+                str.transform.localScale = new Vector3(0.04f, 2.4f, 0.04f);
+                str.GetComponent<Renderer>().sharedMaterial = Mat(Color.white);
+                Bob bob = b.gameObject.AddComponent<Bob>();
+                bob.Height = 0.5f;
+                bob.Phase = i * 0.7f;
+            }
+
+            // 관중석: 섬 뒤편 하늘에 떠 있는 계단식 관중석과 동글동글 관중
+            foreach (float a in new[] { 150f, 210f })
+            {
+                Vector3 c = Dir(a) * 38f;
+                for (int row = 0; row < 3; row++)
+                {
+                    Vector3 rp = c + Dir(a) * row * 1.6f + new Vector3(0, row * 1.2f, 0);
+                    AddBox(rp, new Vector3(12f, 1f, 1.6f), row % 2 == 0 ? Cream : new Color(0.85f, 0.82f, 1f), new Vector3(0, a, 0), false);
+                    Vector3 across = new Vector3(Mathf.Cos(a * Mathf.Deg2Rad), 0, -Mathf.Sin(a * Mathf.Deg2Rad));
+                    for (int k = 0; k < 7; k++)
+                    {
+                        Vector3 fan = rp + across * (-5f + k * 1.65f) + new Vector3(0, 1.1f, 0);
+                        Transform f = new GameObject("Fan").transform;
+                        f.SetParent(transform, false);
+                        f.localPosition = G(fan);
+                        AddSphere(Vector3.zero, 0.5f, Color.HSVToRGB((k * 0.17f + row * 0.31f + a * 0.01f) % 1f, 0.45f, 1f), new Vector3(1f, 1.25f, 1f), f);
+                        Bob fb = f.gameObject.AddComponent<Bob>();
+                        fb.Height = 0.25f;
+                        fb.Speed = 5f;
+                        fb.Phase = k + row * 2f;
+                    }
+                }
+                AddCone(c + new Vector3(0, -2.5f, 0), 6f, 2f, 4f, Rock, 24);
+            }
+
+            // 떠 있는 작은 섬과 구름
             for (int i = 0; i < 6; i++)
             {
                 float a = Mathf.PI * 2f * i / 6f + 0.4f;
-                Vector3 p = new Vector3(Mathf.Sin(a) * 45f, -6f + (i % 3) * 4f, Mathf.Cos(a) * 45f);
-                AddCone(p, 4f, 4f, 1.5f, Grass, 32);
+                Vector3 p = new Vector3(Mathf.Sin(a) * 52f, -6f + (i % 3) * 4f, Mathf.Cos(a) * 52f);
+                AddCone(p, 4f, 4f, 1.5f, Floor, 32);
                 AddCone(p + new Vector3(0, -3.5f, 0), 3.9f, 0.8f, 5.5f, Rock, 24);
-                AddTree(p + new Vector3(0.8f, 0.75f, -0.5f), i % 3, 0.75f, false);
+                AddLollipopDeco(p + new Vector3(0.8f, 0.75f, -0.5f), Candy[i % Candy.Length]);
             }
             for (int i = 0; i < 12; i++)
             {
                 float a = Mathf.PI * 2f * i / 12f + 0.2f;
-                float r = 62f + (i % 3) * 10f;
+                float r = 64f + (i % 3) * 10f;
                 AddCloud(new Vector3(Mathf.Sin(a) * r, 4f + (i % 4) * 4f, Mathf.Cos(a) * r), 1f + (i % 3) * 0.3f);
             }
+
+            BuildConfetti();
+        }
+
+        void AddLollipopDeco(Vector3 pos, Color c)
+        {
+            AddCone(pos + new Vector3(0, 1.2f, 0), 0.12f, 0.12f, 2.4f, Color.white, 8);
+            AddSphere(pos + new Vector3(0, 2.9f, 0), 0.9f, c, new Vector3(1f, 1f, 0.45f));
         }
 
         void AddCloud(Vector3 p, float s)
@@ -157,34 +279,116 @@ namespace PartyWorld.Maps
             AddSphere(p + new Vector3(-2f * s, -0.4f * s, 0.4f * s), 1.5f * s, white, new Vector3(1.3f, 0.7f, 1f));
         }
 
-        /// <summary>포털 모습: 받침 + 빛나는 원판 + 둥근 아치(구슬 고리)</summary>
-        void BuildPortalVisual(Vector3 center, float ang, Color c)
+        /// <summary>포털 모습: 받침 + 빛나는 원판 + 둥근 아치(구슬 고리). 쇼 포털은 꼬마전구 아치·별·조명 기둥</summary>
+        void BuildPortalVisual(Vector3 center, float ang, Color c, float size, bool show)
         {
             if (Headless) return;
             var root = new GameObject("Portal").transform;
             root.SetParent(transform, false);
             root.localPosition = G(center);
             root.localRotation = GRot(new Vector3(0, ang * Mathf.Rad2Deg, 0));
-            AddCone(new Vector3(0, 0.1f, 0), 2.6f, 2.8f, 0.25f, Stone, 40, root);
+            root.localScale = Vector3.one * size;
+            AddCone(new Vector3(0, 0.1f, 0), 2.6f, 2.8f, 0.25f, Cream, 40, root);
             AddCone(new Vector3(0, 0.25f, 0), 2.05f, 2.05f, 0.06f, Color.Lerp(c, Color.white, 0.25f), 40, root);
-            for (int k = 0; k < 28; k++)
+            int beads = show ? 36 : 28;
+            for (int k = 0; k < beads; k++)
             {
-                float t = Mathf.PI * 2f * k / 28f;
-                AddSphere(new Vector3(Mathf.Cos(t) * 2.28f, 2.1f + Mathf.Sin(t) * 2.28f, 0f), 0.26f, c, default, root);
+                float t = Mathf.PI * 2f * k / beads;
+                Color bead = show ? (k % 2 == 0 ? new Color(1f, 0.97f, 0.7f) : c) : c;
+                AddSphere(new Vector3(Mathf.Cos(t) * 2.28f, 2.1f + Mathf.Sin(t) * 2.28f, 0f), show ? 0.2f : 0.26f, bead, default, root);
             }
             AddSphere(new Vector3(0f, 2.1f, 0f), 1.9f, new Color(c.r, c.g, c.b, 0.35f), new Vector3(1f, 1f, 0.05f), root);
+            if (!show) return;
+            // 쇼 포털: 줄무늬 기둥, 꼭대기 별, 양옆 조명 빛기둥
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                for (int k = 0; k < 4; k++) AddCone(new Vector3(sx * 2.2f, 0.45f + k * 0.85f, 0), 0.3f, 0.3f, 0.3f, k % 2 == 0 ? Pink : Color.white, 16, root);
+                AddCone(new Vector3(sx * 3.4f, 4f, 0.6f), 0.25f, 1.6f, 8f, new Color(1f, 0.95f, 0.7f, 0.18f), 20, root);
+            }
+            Transform star = new GameObject("ShowStar").transform;
+            star.SetParent(root, false);
+            star.localPosition = new Vector3(0, 4.9f, 0);
+            for (int k = 0; k < 5; k++)
+            {
+                float a = Mathf.PI * 2f * k / 5f;
+                AddSphere(new Vector3(Mathf.Sin(a) * 0.4f, Mathf.Cos(a) * 0.4f, 0), 0.28f, Gold, new Vector3(1f, 1f, 0.5f), star);
+            }
+            star.gameObject.AddComponent<Spin>().Speed = 45f;
+        }
+
+        void BuildConfetti()
+        {
+            var go = new GameObject("Confetti");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = new Vector3(0, 14f, 0);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.loop = true;
+            main.startLifetime = 9f;
+            main.startSpeed = 0.4f;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.12f, 0.22f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.gravityModifier = 0.05f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 260;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(Candy[0], 0f), new GradientColorKey(Candy[1], 0.33f), new GradientColorKey(Candy[2], 0.66f), new GradientColorKey(Candy[3], 1f) },
+                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) });
+            main.startColor = new ParticleSystem.MinMaxGradient(grad) { mode = ParticleSystemGradientMode.RandomColor };
+            var em = ps.emission;
+            em.rateOverTime = 26f;
+            var sh = ps.shape;
+            sh.shapeType = ParticleSystemShapeType.Circle;
+            sh.radius = IslandRadius - 4f;
+            sh.rotation = new Vector3(90f, 0f, 0f);
+            var rot = ps.rotationOverLifetime;
+            rot.enabled = true;
+            rot.z = new ParticleSystem.MinMaxCurve(-3f, 3f);
+            var noise = ps.noise;
+            noise.enabled = true;
+            noise.strength = 0.6f;
+            noise.frequency = 0.3f;
+            go.GetComponent<ParticleSystemRenderer>().sharedMaterial = Mat(Color.white);
+            ps.Play();
         }
 
         /// <summary>서버가 열어 둔 게임은 "들어가기", 아니면 "곧 열려요"</summary>
-        public override void ApplyModeState(System.Collections.Generic.Dictionary<string, object> state)
+        public override void ApplyModeState(Dictionary<string, object> state)
         {
             var extra = PartyWorld.Auth.MiniJson.Obj(state, "extra");
-            var open = extra != null && extra.TryGetValue("open_modes", out object o) ? o as System.Collections.Generic.List<object> : null;
+            var open = extra != null && extra.TryGetValue("open_modes", out object o) ? o as List<object> : null;
             foreach (Portal p in Portals)
             {
                 if (p.Status == null) continue;
                 p.Status.text = open != null && open.Contains(p.Mode) ? "서 있으면 들어가요" : "곧 열려요";
             }
+        }
+    }
+
+    /// <summary>장식: 제자리에서 Y축으로 돈다 (그리기 전용)</summary>
+    public class Spin : MonoBehaviour
+    {
+        public float Speed = 30f;
+        void Update() => transform.Rotate(0f, Speed * Time.deltaTime, 0f, Space.World);
+    }
+
+    /// <summary>장식: 위아래로 둥실 (그리기 전용)</summary>
+    public class Bob : MonoBehaviour
+    {
+        public float Height = 0.3f, Speed = 1.6f, Phase;
+        Vector3 _base;
+        bool _init;
+
+        void Update()
+        {
+            if (!_init)
+            {
+                _base = transform.localPosition;
+                _init = true;
+            }
+            transform.localPosition = _base + Vector3.up * Mathf.Sin(Time.time * Speed + Phase) * Height;
         }
     }
 }

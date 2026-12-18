@@ -18,11 +18,16 @@ namespace PartyWorld.Game
 
         static readonly GameCard[] GameCards =
         {
+            new GameCard { Mode = "show_race", Name = "파티 쇼", Hint = "4라운드 탈락전", Color = new Color(0.98f, 0.66f, 0.16f) },
             new GameCard { Mode = "obstacle_race", Name = "장애물 레이스", Hint = "피하고 뛰어넘기", Color = new Color(0.3f, 0.66f, 0.98f) },
             new GameCard { Mode = "survival", Name = "최후의 생존자", Hint = "끝까지 버티기", Color = new Color(0.62f, 0.47f, 0.95f) },
             new GameCard { Mode = "racing", Name = "레이싱", Hint = "트랙 달리기", Color = new Color(1f, 0.56f, 0.32f) },
             new GameCard { Mode = "coop", Name = "협동 미션", Hint = "함께 발판 밟기", Color = new Color(0.26f, 0.74f, 0.56f) },
             new GameCard { Mode = "party", Name = "보물 수집", Hint = "금화 많이 모으기", Color = new Color(0.96f, 0.45f, 0.62f) },
+            new GameCard { Mode = "color_floor", Name = "색깔 발판", Hint = "부르는 색으로", Color = new Color(0.95f, 0.5f, 0.78f) },
+            new GameCard { Mode = "memory_tiles", Name = "기억 타일", Hint = "색 자리 기억하기", Color = new Color(0.45f, 0.52f, 0.95f) },
+            new GameCard { Mode = "ribbon_tag", Name = "리본 뺏기", Hint = "밀쳐서 뺏기", Color = new Color(0.98f, 0.42f, 0.55f) },
+            new GameCard { Mode = "team_ball", Name = "팀 공놀이", Hint = "골대에 넣기", Color = new Color(0.32f, 0.72f, 0.45f) },
         };
 
         static readonly Color Pink = new Color(1f, 0.45f, 0.6f);
@@ -144,11 +149,24 @@ namespace PartyWorld.Game
             if (Event.current.type == EventType.Repaint)
             {
                 bool hover = GUI.enabled && r.Contains(Event.current.mousePosition);
-                float text = 50 * s, icon = Mathf.Min(r.height - text - 14 * s, r.width * 0.6f) * (hover ? 1.08f : 1f);
-                var center = new Vector2(r.center.x, r.y + 6 * s + (r.height - text - 8 * s) * 0.5f);
-                GUI.DrawTexture(new Rect(center.x - icon * 0.5f, center.y - icon * 0.5f, icon, icon), MenuArt.Icon(card.Mode));
-                UiStyle.Text(new Rect(r.x, r.yMax - 56 * s, r.width, 26 * s), card.Name, Px(19, s), Color.white, TextAnchor.MiddleCenter);
-                UiStyle.Text(new Rect(r.x, r.yMax - 31 * s, r.width, 20 * s), card.Hint, Px(14, s), new Color(1f, 1f, 1f, 0.95f), TextAnchor.MiddleCenter);
+                float grow = hover ? 1.08f : 1f;
+                if (r.width >= r.height * 1.8f)
+                {
+                    // 가로로 긴 카드: 그림 왼쪽, 이름·설명 오른쪽
+                    float icon = (r.height - 10 * s) * grow;
+                    GUI.DrawTexture(new Rect(r.x + 6 * s + (r.height - 10 * s - icon) * 0.5f, r.center.y - icon * 0.5f, icon, icon), MenuArt.Icon(card.Mode));
+                    float tx = r.x + r.height, tw = r.xMax - tx - 4 * s;
+                    UiStyle.Text(new Rect(tx, r.center.y - 25 * s, tw, 26 * s), card.Name, Px(18, s), Color.white, TextAnchor.MiddleLeft);
+                    UiStyle.Text(new Rect(tx, r.center.y + 2 * s, tw, 20 * s), card.Hint, Px(13, s), new Color(1f, 1f, 1f, 0.95f), TextAnchor.MiddleLeft);
+                }
+                else
+                {
+                    // 좁은 카드: 그림 위, 이름 아래
+                    float text = 24 * s, icon = Mathf.Min(r.height - text - 8 * s, r.width * 0.7f) * grow;
+                    var center = new Vector2(r.center.x, r.y + 4 * s + (r.height - text - 4 * s) * 0.5f);
+                    GUI.DrawTexture(new Rect(center.x - icon * 0.5f, center.y - icon * 0.5f, icon, icon), MenuArt.Icon(card.Mode));
+                    UiStyle.Text(new Rect(r.x, r.yMax - text - 2 * s, r.width, text), card.Name, Px(r.width < 100 * s ? 13 : 15, s), Color.white, TextAnchor.MiddleCenter);
+                }
             }
             return pressed;
         }

@@ -118,8 +118,10 @@ namespace PartyWorld.Tests
             var startTicks = servers.Select(s => s.TotalTicks).ToArray();
             var startSect = servers.Select(s => (double[])s.SectionMs.Clone()).ToArray();
             var startSnaps = clients.Select(c => c.SnapshotsReceived).ToArray();
+            long startOut = servers.Sum(s => s.SentSnapshotBytes + s.SentStateBytes + s.SentOtherBytes);
             foreach (GameServer s in servers) s.ResetPeakTick();
             yield return new WaitForSecondsRealtime(seconds);
+            double outKBps = (servers.Sum(s => s.SentSnapshotBytes + s.SentStateBytes + s.SentOtherBytes) - startOut) / 1024.0 / seconds;
 
             double totalCpu = 0;
             var parts = new List<string>();
@@ -133,13 +135,13 @@ namespace PartyWorld.Tests
             }
             float[] rate = clients.Select((c, i) => (c.SnapshotsReceived - startSnaps[i]) / seconds).ToArray();
             int dropped = clients.Count(c => c.Disconnected);
-            Debug.Log($"[LOAD] whole_container players={clients.Count} total_cpu={totalCpu * 100:0.0}%core | {string.Join(" ", parts)} | snapshots/s min={rate.Min():0.0} dropped={dropped}");
+            Debug.Log($"[LOAD] whole_container players={clients.Count} total_cpu={totalCpu * 100:0.0}%core total_out={outKBps:0}KB/s | {string.Join(" ", parts)} | snapshots/s min={rate.Min():0.0} dropped={dropped}");
             Assert.AreEqual(0, dropped, "끊긴 사람 없음");
         }
 
         [UnityTest, Explicit("부하 테스트 (모드마다 약 40초)"), Timeout(180000)]
         public IEnumerator FullServer(
-            [Values("lobby:24", "lobby:24:idle", "obstacle_race:8", "survival:8", "racing:8", "coop:8", "party:8")] string spec)
+            [Values("lobby:24", "lobby:24:idle", "obstacle_race:8", "survival:8", "racing:8", "coop:8", "party:8", "color_floor:8", "ribbon_tag:8", "team_ball:8")] string spec)
         {
             string mode = spec.Split(':')[0];
             int players = int.Parse(spec.Split(':')[1]);
@@ -182,6 +184,7 @@ namespace PartyWorld.Tests
             int startTick = server.Tick;
             var startSnaps = clients.Select(c => c.SnapshotsReceived).ToArray();
             int startReconnects = clients.Sum(c => c.Reconnects);
+            long startSnapBytes = server.SentSnapshotBytes, startStateBytes = server.SentStateBytes, startOtherBytes = server.SentOtherBytes;
             double worstAvg = 0, worstMax = 0;
             float end = Time.realtimeSinceStartup + seconds;
             double last = server.LastTickAvgMs;
@@ -204,11 +207,14 @@ namespace PartyWorld.Tests
             int slow = int.Parse(Regex.Match(report, @"slow_disconnects=(\d+)").Groups[1].Value);
             int starved = Regex.Matches(report, @"starved=(\d+)").Cast<Match>().Sum(m => int.Parse(m.Groups[1].Value));
             int expectedHz = NetConfig.TickRate / (players > NetConfig.BusyRoomPlayers ? NetConfig.SnapshotEveryNTicksBusy : NetConfig.SnapshotEveryNTicks);
-            int snapshotBytes = SnapshotCodec.HeaderBytes + players * SnapshotCodec.BytesPerPlayer;
             double cpu = worstAvg * NetConfig.TickRate / 1000.0;
+            double snapKBps = (server.SentSnapshotBytes - startSnapBytes) / 1024.0 / seconds;
+            double stateKBps = (server.SentStateBytes - startStateBytes) / 1024.0 / seconds;
+            double otherKBps = (server.SentOtherBytes - startOtherBytes) / 1024.0 / seconds;
             Debug.Log($"[LOAD] mode={spec} players={players} tick_avg_worst={worstAvg:0.00}ms tick_max={worstMax:0.0}ms cpu_per_server={cpu * 100:0.0}%core " +
                       $"ticks/s={ticksPerSec:0.0} snapshots/s min={snapRate.Min():0.0} avg={snapRate.Average():0.0} (expect {expectedHz}) " +
-                      $"out≈{snapshotBytes * expectedHz * players / 1024}KB/s skipped={skipped} slow_disconnects={slow} reconnects={reconnects} dropped={dropped} starved_inputs={starved}");
+                      $"out={snapKBps + stateKBps + otherKBps:0}KB/s (snapshots {snapKBps:0} + mode_state {stateKBps:0} + other {otherKBps:0}, last snapshot {server.LastSnapshotBytes}B) " +
+                      $"skipped={skipped} slow_disconnects={slow} reconnects={reconnects} dropped={dropped} starved_inputs={starved}");
 
             Assert.AreEqual(0, dropped, mode + ": 끊긴 사람 없음");
             Assert.AreEqual(0, slow, mode + ": 느려서 끊긴 연결 없음");

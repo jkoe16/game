@@ -148,7 +148,7 @@ namespace PartyWorld.Tests
 
         /// <summary>균형 확인용: 가만히 있는 사람 1명 + 봇 3으로 한 판을 빠르게 돌려 결과를 적는다</summary>
         [UnityTest, Explicit, Timeout(400000)]
-        public IEnumerator BalanceReport([Values("obstacle_race", "survival", "racing", "coop", "party")] string id)
+        public IEnumerator BalanceReport([Values("obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball")] string id)
         {
             for (int round = 0; round < 2; round++)
             {

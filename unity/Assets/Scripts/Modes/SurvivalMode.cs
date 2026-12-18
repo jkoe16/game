@@ -32,18 +32,24 @@ namespace PartyWorld.Modes
 
         public override string ModeId => "survival";
         public override string Title => "최후의 생존자";
-        public override string RulesText => "폭탄을 들면 밀쳐서(E) 남에게 넘겨요! 터지면 멀리 날아가요. 흔들리는 타일은 피하고, 돌풍엔 반대로 걸어요. 빨간 막대는 점프·파란 막대는 점프 금지! 목숨 2개";
+        public override string RulesText => "폭탄을 들면 밀쳐서(E) 남에게 넘겨요! 터지면 멀리 날아가요. 흔들리는 타일은 피하고, 돌풍엔 반대로 걸어요. 빨간 막대는 점프·파란 막대는 점프 금지! 목숨 " + StartLives + "개";
 
         SurvivalArenaMap Arena => (SurvivalArenaMap)Map;
 
         /// <summary>섬이 좁아서 조금 약하게 (그래도 가장자리 쪽이면 떨어진다)</summary>
         protected override float ShovePower => 10.5f;
 
+        /// <summary>쇼 결승은 목숨 하나</summary>
+        int StartLives => Show != null && Show.Final ? 1 : Lives;
+
         protected override void InitEntry(Entry e)
         {
             e.Data["out_tick"] = 0;
-            e.Data["lives"] = Lives;
+            e.Data["lives"] = StartLives;
         }
+
+        /// <summary>쇼: 남은 사람이 통과 인원 이하가 되면 끝 (모두 통과)</summary>
+        protected override bool ShowDecided() => ShowQualify > 0 && _startedWith > ShowQualify && Alive() <= ShowQualify;
 
         protected override void OnRoundStart()
         {

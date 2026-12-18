@@ -39,7 +39,9 @@ $U = "C:\Program Files\Unity\Hub\Editor\6000.7.1f1\Editor\Unity.exe"
 & $U -batchmode -projectPath unity -runTests -testPlatform EditMode -testResults editmode.xml -logFile -
 & $U -batchmode -projectPath unity -runTests -testPlatform PlayMode -testResults playmode.xml -logFile -
 ```
-게이트웨이 API 테스트 (Unity 불필요): `node tests/integration/gateway_api_test.js`
+부하 테스트 (평소에는 건너뜀, 약 5분): `-testPlatform PlayMode -testFilter PartyWorld.Tests.LoadPlayTests` → 로그의 `[LOAD]` 줄 (틱 시간·CPU·보내는 양)
+
+게이트웨이 API 테스트 (Unity 불필요, Node.js): `node tests/integration/gateway_api_test.js`
 
 ## 프로젝트 구조 (`unity/Assets`)
 | 폴더 | 내용 |
@@ -69,8 +71,8 @@ $U = "C:\Program Files\Unity\Hub\Editor\6000.7.1f1\Editor\Unity.exe"
 | 2 | 캐릭터·이동·점프·애니메이션·3인칭 카메라 | 🟡 Unity 이식 완료 (Blender 모델 교체 필요) |
 | 3 | PC·모바일 입력 (가상 조이스틱, 터치 카메라, 반응형 UI) | 🟡 PC·웹 터치 완료 / 모바일 앱 빌드·실기기 ⬜ |
 | 4 | 전용 서버 (서버 권한 이동·예측/보정·보간·재접속) | ✅ Unity 전용 서버 · 많은 인원 최적화 · 부하 테스트 |
-| 5 | 3D 로비 (광장, 방 코드, 파티 호스트) | 🟡 그레이박스 광장 |
-| 6 | 미니게임 5종 (장애물 레이스·생존·레이싱·협동·파티 코인) | 🟡 규칙·맵·아이템·협동 8인 / 아트·밸런스 ⬜ |
+| 5 | 3D 로비 (파티 쇼 광장, 방 코드, 파티 호스트) | 🟡 쇼 무대 광장 · 포털 10개 |
+| 6 | 미니게임 9종 (장애물 레이스·생존·레이싱·협동·보물 수집·색깔 발판·기억 타일·리본 뺏기·팀 공놀이) + 파티 쇼 (4라운드, 라운드마다 무작위, [GDD §7-1](docs/GDD.md)) | 🟡 규칙·맵·봇·쇼 / 아트·밸런스 ⬜ |
 | 7 | 계정·성장 (Firebase Auth ✅ / Firestore 프로필 ✅, 경험치·아이템 ⬜) | 🟡 |
 | 8 | 최적화·QA | 🟡 서버 성능 측정·최적화 진행 중 |
 | 9 | 출시 (배포·빌드·모니터링) | 🟡 웹 · Unity 서버(Docker) 배포 / 모바일 ⬜ |

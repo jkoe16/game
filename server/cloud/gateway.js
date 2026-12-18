@@ -3,10 +3,12 @@
 //
 // 한 개의 공개 포트(PORT, 기본 8080)로 WebSocket 접속을 받아 경로별로 내부 Godot 서버에 넘긴다.
 //   wss://주소/                  → 공개 광장 (로비)
-//   wss://주소/obstacle_race     → 공개 미니게임 (survival, racing, coop, party 도 같음)
+//   wss://주소/obstacle_race     → 공개 미니게임 (survival, racing, coop, party, color_floor, memory_tiles, ribbon_tag, team_ball 도 같음)
 //   wss://주소/r/K7QP            → 방 K7QP 전용 광장
 //   wss://주소/r/K7QP/racing     → 방 K7QP 전용 미니게임
 //   wss://주소/p/2               → 공개 광장 2번 (빠른 매칭이 1번 광장이 꽉 차면 안내, /p/2/racing 도 같음)
+//   wss://주소/show_race         → 쇼 1라운드 (공개). 통과한 사람은 /s/코드/show_color … (라운드마다 무작위) 로 그 쇼만의 서버에 간다
+//   wss://주소/s/AB3CD/show_final → 쇼 방 AB3CD 의 결승 (2라운드부터만 있음, 탈락하면 공개 광장)
 // HTTP API (메뉴가 접속 전에 사용, CORS 허용)
 //   GET /api/room/K7QP   → { ok, code, exists, players, max_players, full, can_create }
 //   GET /api/quickmatch  → { ok, path, players, max_players }  자리가 남은 공개 광장 경로 ("/" 또는 "/p/2" ...)
@@ -35,21 +37,41 @@ const MAX_SERVERS = parseInt(process.env.MAX_SERVERS || "8", 10);
 const IDLE_SEC = parseFloat(process.env.IDLE_SEC || "60");
 const PORT_BASE = parseInt(process.env.PORT_BASE || "20000", 10);
 const START_TIMEOUT_MS = 30000;
-// scripts/modes/mode_registry.gd 의 모드 ID와 같아야 한다
-const MODES = ["lobby", "obstacle_race", "survival", "racing", "coop", "party"];
+// unity/Assets/Scripts/Modes/ModeRegistry.cs 의 모드 ID와 같아야 한다
+// 쇼 단계 (ShowPlan.cs 와 같아야 한다): 모드 ID → 라운드 번호. 통과한 사람은 다음 라운드의 무작위 단계로, 탈락하면 광장으로
+const SHOW_ROUNDS = 4;
+const SHOW_STAGES = {
+  show_race: 0,
+  show_survival: 1, show_color: 1, show_ribbon: 1,
+  show_party: 2, show_memory: 2, show_ball: 2,
+  show_final: 3, show_final_color: 3,
+};
+const MINIGAMES = ["obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball"];
+const MODES = ["lobby", ...MINIGAMES, ...Object.keys(SHOW_STAGES)];
 const ROOM_RE = /^[A-Z0-9]{4,8}$/;
 const LOBBY_MAX = parseInt(process.env.LOBBY_MAX || "24", 10);
 const MAX_PUBLIC_LOBBIES = Math.max(1, parseInt(process.env.MAX_PUBLIC_LOBBIES || "4", 10));
 
-// room 키: "" = 공개 광장 1, "#2" = 공개 광장 2, "K7QP" = 친구 방
+// room 키: "" = 공개 광장 1, "#2" = 공개 광장 2, "K7QP" = 친구 방, "~AB3CD" = 공개 쇼 한 판 (2라운드부터 그 쇼만의 서버)
 function roomPrefix(room) {
   if (!room) return "";
   if (room[0] === "#") return `/p/${room.slice(1)}`;
+  if (room[0] === "~") return `/s/${room.slice(1)}`;
   return `/r/${room}`;
 }
 
 function roomTag(room) {
-  return !room ? "public" : room[0] === "#" ? `public${room.slice(1)}` : room;
+  return !room ? "public" : room[0] === "#" ? `public${room.slice(1)}` : room[0] === "~" ? `show${room.slice(1)}` : room;
+}
+
+/**
+ * 쇼 단계 서버가 통과자를 보낼 다음 단계 경로 틀. "{next}" 는 서버가 다음 라운드에서 무작위로 고른 단계 ID 로 채운다.
+ * 공개 1라운드는 쇼마다 새 방("{code}"도 서버가 채움)으로, 친구 방·쇼 방은 같은 방의 다음 단계로. 결승이면 "none".
+ */
+function showNextRoute(room, mode) {
+  if (SHOW_STAGES[mode] >= SHOW_ROUNDS - 1) return "none";
+  if (!room || room[0] === "#") return "/s/{code}/{next}";
+  return `${roomPrefix(room)}/{next}`;
 }
 
 /** 경로 → { room, mode } 또는 null.  room "" = 공개 */
@@ -60,6 +82,12 @@ function parsePath(url) {
     if (!parts[1]) return null;
     room = parts[1].toUpperCase();
     if (!ROOM_RE.test(room)) return null;
+    parts.splice(0, 2);
+  } else if (parts[0] === "s") {
+    // 쇼 방: 2라운드부터의 쇼 단계만 (광장·일반 미니게임은 없음)
+    const code = (parts[1] || "").toUpperCase();
+    if (!ROOM_RE.test(code) || parts.length !== 3 || !(SHOW_STAGES[parts[2]] >= 1)) return null;
+    room = `~${code}`;
     parts.splice(0, 2);
   } else if (parts[0] === "p") {
     const n = parseInt(parts[1], 10);
@@ -110,10 +138,15 @@ function startServer(room, mode) {
     ? ["-batchmode", "-nographics", "-logFile", "-", "--server", `--mode=${mode}`, `--port=${port}`]
     : ["--headless", "--path", process.env.GAME_DIR || ".", "--", "--server", "--transport=ws", `--mode=${mode}`, `--port=${port}`];
   if (mode === "lobby") args.push("--routes=gateway", `--route-prefix=${prefix}`);
-  else args.push(`--lobby=${prefix}/lobby`);
+  // 쇼 방에는 광장이 없다 → 탈락하면 공개 광장으로
+  else args.push(`--lobby=${room[0] === "~" ? "" : prefix}/lobby`);
+  if (mode in SHOW_STAGES) args.push(`--show-next=${showNextRoute(room, mode)}`);
   if (process.env.AUTH_MODE) args.push(`--auth=${process.env.AUTH_MODE}`);
   if (mode !== "lobby" && process.env.MINIGAME_ARGS) args.push(...process.env.MINIGAME_ARGS.split(/\s+/).filter(Boolean));
-  const child = spawn(SERVER_BIN, args, { stdio: ["ignore", "pipe", "pipe"] });
+  // .js (테스트용 가짜 서버)는 Node로 실행한다 (Windows는 .js 파일을 바로 실행하지 못한다)
+  const child = SERVER_BIN.endsWith(".js")
+    ? spawn(process.execPath, [SERVER_BIN, ...args], { stdio: ["ignore", "pipe", "pipe"] })
+    : spawn(SERVER_BIN, args, { stdio: ["ignore", "pipe", "pipe"] });
   const entry = { room, mode, port, child, conns: 0, idleTimer: null, started: new Date().toISOString() };
   servers.set(key, entry);
   const tag = `[${roomTag(room)}/${mode}] `;
@@ -275,6 +308,10 @@ server.on("upgrade", async (req, client, head) => {
   });
   upstream.on("close", close);
   client.on("close", close);
+  // 한쪽이 연결을 끝내면(FIN) 바로 양쪽을 정리한다. WebSocket 은 반쯤 열린 연결을 쓰지 않는다.
+  // (기다리면 뒤쪽 서버가 닫아 줄 때까지 접속 인원이 줄지 않아 빈 서버가 꺼지지 않는다)
+  upstream.on("end", close);
+  client.on("end", close);
 });
 
 server.listen(PORT, () => console.log(`GATEWAY_READY port=${PORT} max_servers=${MAX_SERVERS} idle=${IDLE_SEC}s`));

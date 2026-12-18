@@ -3,8 +3,11 @@ namespace PartyWorld.Net
     /// <summary>네트워크 공용 상수 (Godot NetConfig 이식). 서버와 클라이언트가 반드시 같은 값을 써야 한다.</summary>
     public static class NetConfig
     {
-        /// <summary>Unity 판 프로토콜. Godot 판(3)과는 메시지 형식이 달라 서로 접속할 수 없으므로 100번대를 쓴다.</summary>
-        public const int ProtocolVersion = 100;
+        /// <summary>
+        /// Unity 판 프로토콜. Godot 판(3)과는 메시지 형식이 달라 서로 접속할 수 없으므로 100번대를 쓴다.
+        /// 101: 스냅샷이 0인 값을 싣지 않는 형식으로 바뀜, 광장에 쇼 포털(충돌 기둥)이 생김
+        /// </summary>
+        public const int ProtocolVersion = 101;
         public const int DefaultPort = 7777;
         /// <summary>클라우드 게이트웨이 (Render, Unity 판 서비스). https 웹 페이지(Firebase Hosting)는 여기에 접속한다</summary>
         public const string CloudUrl = "wss://threed-party-world-unity.onrender.com/";

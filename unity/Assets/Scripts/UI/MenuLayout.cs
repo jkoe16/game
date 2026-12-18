@@ -4,11 +4,13 @@ namespace PartyWorld.UI
 {
     /// <summary>
     /// 시작 메뉴·꾸미기 화면의 배치. 화면 크기만으로 정해지므로 그리지 않고도 검사할 수 있다.
-    /// 가로 화면: 왼쪽 캐릭터, 오른쪽 큰 버튼, 아래 게임 카드 5장. 세로 화면: 위에서 아래로 쌓고 카드는 3 + 2장.
+    /// 가로 화면: 왼쪽 캐릭터, 오른쪽 큰 버튼, 아래 게임 카드 10장 (5장 × 2줄, 그림 왼쪽·이름 오른쪽).
+    /// 세로 화면: 위에서 아래로 쌓고 카드는 5장 × 2줄 (그림 위·이름 아래).
     /// </summary>
     public struct MenuLayout
     {
-        public const int CardCount = 5;
+        public const int CardCount = 10;
+        public const int CardsPerRow = 5;
 
         public float S; // 배율 (이 값 × 설계 크기 = 픽셀)
         public bool Wide;
@@ -36,8 +38,8 @@ namespace PartyWorld.UI
             Settings = new Rect(x + cw - 110f, 18f, 110f, 44f);
 
             // 화면이 길면 가운데 영역이 커지고, 그래도 남으면 위아래로 나눈다
-            float hero = Mathf.Min(h - 308f, 460f);
-            float y = 72f + (h - 308f - hero) * 0.5f;
+            float hero = Mathf.Min(h - 324f, 460f);
+            float y = 72f + (h - 324f - hero) * 0.5f;
             float left = cw * 0.4f, gap = 24f;
             Character = new Rect(x, y, left, hero - 54f);
             Dress = new Rect(x + left * 0.5f - 90f, y + hero - 48f, 180f, 46f);
@@ -52,8 +54,8 @@ namespace PartyWorld.UI
             CardsLabel = new Rect(x, y, cw - 170f, 34f);
             Plaza = new Rect(x + cw - 160f, y - 2f, 160f, 36f);
             y += 40f;
-            float card = (cw - 4f * 12f) / 5f;
-            for (int i = 0; i < CardCount; i++) Cards[i] = new Rect(x + i * (card + 12f), y, card, 144f);
+            float card = (cw - 4f * 12f) / CardsPerRow;
+            for (int i = 0; i < CardCount; i++) Cards[i] = new Rect(x + i % CardsPerRow * (card + 12f), y + i / CardsPerRow * 84f, card, 76f);
             Footer = new Rect(x, h - 40f, cw, 28f);
 
             float panel = Mathf.Min(560f, cw * 0.56f), total = Mathf.Min(cw, panel + 460f), dx = (w - total) * 0.5f;
@@ -67,7 +69,7 @@ namespace PartyWorld.UI
             Profile = new Rect(x, 12f, cw - 120f, 52f);
             Settings = new Rect(x + cw - 108f, 16f, 108f, 44f);
 
-            float cardH = Mathf.Clamp(h * 0.13f, 98f, 146f);
+            float cardH = Mathf.Clamp(h * 0.1f, 76f, 112f);
             float fixedH = 72f + 78f + 88f + 60f + 46f + 40f + cardH * 2f + 10f + 48f;
             float hero = Mathf.Clamp(h - fixedH, 100f, 440f);
             float y = 72f + Mathf.Max(0f, h - fixedH - hero) * 0.5f;
@@ -85,13 +87,8 @@ namespace PartyWorld.UI
             CardsLabel = new Rect(x, y, cw - 140f, 34f);
             Plaza = new Rect(x + cw - 130f, y - 1f, 130f, 36f);
             y += 40f;
-            float three = (cw - 20f) / 3f, two = (cw - 10f) / 2f;
-            for (int i = 0; i < CardCount; i++)
-            {
-                Cards[i] = i < 3
-                    ? new Rect(x + i * (three + 10f), y, three, cardH)
-                    : new Rect(x + (i - 3) * (two + 10f), y + cardH + 10f, two, cardH);
-            }
+            float five = (cw - 4f * 8f) / CardsPerRow;
+            for (int i = 0; i < CardCount; i++) Cards[i] = new Rect(x + i % CardsPerRow * (five + 8f), y + i / CardsPerRow * (cardH + 10f), five, cardH);
             Footer = new Rect(x, h - 40f, cw, 28f);
 
             float panelW = Mathf.Min(cw, 560f), top = Mathf.Max(0f, h - 600f - 24f);

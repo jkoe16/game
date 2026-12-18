@@ -99,42 +99,84 @@ namespace PartyWorld.Net
     }
 
     /// <summary>
-    /// 서버 상태 스냅샷 (Godot SnapshotCodec 이식, 앞에 메시지 종류 1바이트).
-    /// 형식: [MsgSnapshot:u8][tick:u32][count:u8] + count * 62바이트
+    /// 서버 상태 스냅샷 (앞에 메시지 종류 1바이트). 값은 그대로(float 32비트) 보내되, 0인 값은 싣지 않는다 (손실 없음).
+    /// 형식: [MsgSnapshot:u8][tick:u32][count:u8] + count × 항목
+    /// 항목: [id:u32][mask:u8][pos:3×f32][yaw:f32][flags:u8][mover:i8] + mask가 켠 것만 순서대로
+    ///   [vel:3×f32] [air] [stun] [boost] [jumpBoost] [shield] (각 f32) [ack:u32][ackTick:u32]
+    /// 가만히 선 봇 23바이트, 가만히 선 사람 31바이트(입력 확인 번호), 걷는 사람 43~47바이트 (예전 형식은 늘 62바이트).
     /// </summary>
     public static class SnapshotCodec
     {
         public const int HeaderBytes = 6;
-        public const int BytesPerPlayer = 62;
+        /// <summary>항목 하나의 최소 크기 (모든 선택 값이 0)</summary>
+        public const int MinBytesPerPlayer = 4 + 1 + 12 + 4 + 2;
+        /// <summary>항목 하나의 최대 크기 (모든 값이 실림)</summary>
+        public const int MaxBytesPerPlayer = MinBytesPerPlayer + 12 + 5 * 4 + 8;
         public const int MaxPlayersPerSnapshot = 64;
+
+        const byte HasVel = 1, HasAir = 2, HasStun = 4, HasBoost = 8, HasJumpBoost = 16, HasShield = 32, HasAck = 64;
+        const byte KnownMask = 127;
+
+        static byte MaskOf(in SnapshotEntry e)
+        {
+            byte m = 0;
+            if (e.Vel != Vector3.zero) m |= HasVel;
+            if (e.Air != 0f) m |= HasAir;
+            if (e.Stun != 0f) m |= HasStun;
+            if (e.Boost != 0f) m |= HasBoost;
+            if (e.JumpBoost != 0f) m |= HasJumpBoost;
+            if (e.Shield != 0f) m |= HasShield;
+            if (e.Ack != 0 || e.AckTick != 0) m |= HasAck;
+            return m;
+        }
+
+        static int SizeOf(byte m)
+        {
+            int n = MinBytesPerPlayer;
+            if ((m & HasVel) != 0) n += 12;
+            for (byte bit = HasAir; bit <= HasShield; bit <<= 1)
+            {
+                if ((m & bit) != 0) n += 4;
+            }
+            if ((m & HasAck) != 0) n += 8;
+            return n;
+        }
 
         public static byte[] Encode(int tick, IReadOnlyList<SnapshotEntry> entries)
         {
-            var b = new byte[HeaderBytes + entries.Count * BytesPerPlayer];
+            int size = HeaderBytes;
+            for (int i = 0; i < entries.Count; i++) size += SizeOf(MaskOf(entries[i]));
+            var b = new byte[size];
             b[0] = NetConfig.MsgSnapshot;
             InputCodec.PutU32(b, 1, (uint)tick);
             b[5] = (byte)entries.Count;
             int o = HeaderBytes;
-            foreach (SnapshotEntry e in entries)
+            for (int i = 0; i < entries.Count; i++)
             {
+                SnapshotEntry e = entries[i];
+                byte m = MaskOf(e);
                 InputCodec.PutU32(b, o, (uint)e.Id); o += 4;
+                b[o++] = m;
                 o = PutVec(b, o, e.Pos);
-                o = PutVec(b, o, e.Vel);
                 o = PutF(b, o, e.Yaw);
-                o = PutF(b, o, e.Air);
-                o = PutF(b, o, e.Stun);
-                o = PutF(b, o, e.Boost);
-                o = PutF(b, o, e.JumpBoost);
-                o = PutF(b, o, e.Shield);
                 b[o++] = e.Flags;
                 b[o++] = (byte)e.Mover;
-                InputCodec.PutU32(b, o, (uint)e.Ack); o += 4;
-                InputCodec.PutU32(b, o, (uint)e.AckTick); o += 4;
+                if ((m & HasVel) != 0) o = PutVec(b, o, e.Vel);
+                if ((m & HasAir) != 0) o = PutF(b, o, e.Air);
+                if ((m & HasStun) != 0) o = PutF(b, o, e.Stun);
+                if ((m & HasBoost) != 0) o = PutF(b, o, e.Boost);
+                if ((m & HasJumpBoost) != 0) o = PutF(b, o, e.JumpBoost);
+                if ((m & HasShield) != 0) o = PutF(b, o, e.Shield);
+                if ((m & HasAck) != 0)
+                {
+                    InputCodec.PutU32(b, o, (uint)e.Ack); o += 4;
+                    InputCodec.PutU32(b, o, (uint)e.AckTick); o += 4;
+                }
             }
             return b;
         }
 
-        /// <summary>실패 시 false</summary>
+        /// <summary>실패 시 false (모르는 표시·길이 불일치)</summary>
         public static bool Decode(byte[] b, out int tick, List<SnapshotEntry> players)
         {
             tick = 0;
@@ -142,28 +184,34 @@ namespace PartyWorld.Net
             if (b == null || b.Length < HeaderBytes || b[0] != NetConfig.MsgSnapshot) return false;
             tick = (int)InputCodec.GetU32(b, 1);
             int count = b[5];
-            if (count > MaxPlayersPerSnapshot || b.Length != HeaderBytes + count * BytesPerPlayer) return false;
+            if (count > MaxPlayersPerSnapshot) return false;
             int o = HeaderBytes;
             for (int i = 0; i < count; i++)
             {
+                if (o + MinBytesPerPlayer > b.Length) return false;
+                byte m = b[o + 4];
+                if ((m & ~KnownMask) != 0 || o + SizeOf(m) > b.Length) return false;
                 var e = new SnapshotEntry();
-                e.Id = (int)InputCodec.GetU32(b, o); o += 4;
+                e.Id = (int)InputCodec.GetU32(b, o); o += 5;
                 e.Pos = GetVec(b, ref o);
-                e.Vel = GetVec(b, ref o);
                 e.Yaw = GetF(b, ref o);
-                e.Air = GetF(b, ref o);
-                e.Stun = GetF(b, ref o);
-                e.Boost = GetF(b, ref o);
-                e.JumpBoost = GetF(b, ref o);
-                e.Shield = GetF(b, ref o);
                 e.Flags = b[o++];
                 e.Mover = (sbyte)b[o++];
-                e.Ack = (int)InputCodec.GetU32(b, o); o += 4;
-                e.AckTick = (int)InputCodec.GetU32(b, o); o += 4;
+                if ((m & HasVel) != 0) e.Vel = GetVec(b, ref o);
+                if ((m & HasAir) != 0) e.Air = GetF(b, ref o);
+                if ((m & HasStun) != 0) e.Stun = GetF(b, ref o);
+                if ((m & HasBoost) != 0) e.Boost = GetF(b, ref o);
+                if ((m & HasJumpBoost) != 0) e.JumpBoost = GetF(b, ref o);
+                if ((m & HasShield) != 0) e.Shield = GetF(b, ref o);
+                if ((m & HasAck) != 0)
+                {
+                    e.Ack = (int)InputCodec.GetU32(b, o); o += 4;
+                    e.AckTick = (int)InputCodec.GetU32(b, o); o += 4;
+                }
                 e.Tick = tick;
                 players.Add(e);
             }
-            return true;
+            return o == b.Length;
         }
 
         static int PutF(byte[] b, int o, float v)

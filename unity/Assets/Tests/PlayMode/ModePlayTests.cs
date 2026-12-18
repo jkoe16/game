@@ -77,9 +77,13 @@ namespace PartyWorld.Tests
             }
             public readonly List<string> Hits = new List<string>();
             public void ShowHit(string kind, int from, List<int> targets) => Hits.Add(kind);
-            public void NotifyPlayer(int id, string text) { }
-            public void TransferPlayer(int id, string route, string target) { }
+            public readonly List<(int id, string text)> Notices = new List<(int, string)>();
+            public void NotifyPlayer(int id, string text) => Notices.Add((id, text));
+            public readonly List<(int id, string route, string target)> Transfers = new List<(int, string, string)>();
+            public void TransferPlayer(int id, string route, string target) => Transfers.Add((id, route, target));
             public void TransferAll(string route, string target) { }
+            public readonly List<(List<int> ids, string route, string target)> Groups = new List<(List<int>, string, string)>();
+            public void TransferGroup(List<int> ids, string route, string target) => Groups.Add((new List<int>(ids), route, target));
         }
 
         static Maps.GameMap MakeMap(string id) => ModeRegistry.CreateMap(id, new GameObject("root").transform);

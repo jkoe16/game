@@ -75,18 +75,18 @@ namespace PartyWorld.Player
             return Color.HSVToRGB(hue, 0.55f, 0.95f);
         }
 
-        /// <summary>머리 위 표시: 폭탄(터질 때까지 남은 초, 없으면 음수)과 1등 왕관</summary>
-        public void SetHeadProp(float bombSeconds, bool crown)
+        /// <summary>머리 위 표시: 폭탄(터질 때까지 남은 초, 없으면 음수), 1등 왕관, 리본·팀 표시(HeadProp.Mark…)</summary>
+        public void SetHeadProp(float bombSeconds, bool crown, int mark = HeadProp.MarkNone)
         {
-            if (_model == null || (_prop == null && bombSeconds < 0f && !crown)) return;
+            if (_model == null || (_prop == null && bombSeconds < 0f && !crown && mark == HeadProp.MarkNone)) return;
             if (_prop == null)
             {
                 _prop = new GameObject("HeadProp").AddComponent<HeadProp>();
                 _prop.transform.SetParent(transform, false);
                 _prop.transform.localPosition = new Vector3(0f, 1.95f, 0f);
             }
-            _prop.Show(bombSeconds, crown);
-            if (_nameTag != null) _nameTag.localPosition = new Vector3(0f, bombSeconds >= 0f ? 3.3f : crown ? 2.6f : 2.2f, 0f);
+            _prop.Show(bombSeconds, crown, mark);
+            if (_nameTag != null) _nameTag.localPosition = new Vector3(0f, bombSeconds >= 0f ? 3.3f : crown || mark != HeadProp.MarkNone ? 2.6f : 2.2f, 0f);
         }
 
         public void PlayShove()

@@ -131,6 +131,11 @@ namespace PartyWorld.Game
         public static readonly string[] SectionNames = { "net", "world", "move", "mode", "send" };
         public readonly double[] SectionMs = new double[5];
         readonly double[] _perfSection = new double[5];
+        /// <summary>점검·부하 테스트용: 보낸 바이트 누적 (스냅샷 / 모드 상태 JSON / 그 밖의 알림). 받는 사람 수만큼 곱한 값</summary>
+        public long SentSnapshotBytes { get; private set; }
+        public long SentStateBytes { get; private set; }
+        public long SentOtherBytes { get; private set; }
+        long _perfSnapBytes, _perfStateBytes, _perfOtherBytes;
 
         void Section(int i, long ticks)
         {
@@ -158,6 +163,7 @@ namespace PartyWorld.Game
             Mode = ModeRegistry.CreateMode(ModeId);
             Mode.Setup(this, Map, ModeCfg);
             Mode.Party = ModeCfg.Party;
+            Mode.ShowNext = ModeCfg.ShowNext ?? "";
             if (Mode is LobbyMode lobby) lobby.Routes = new Dictionary<string, string>(ModeCfg.Routes);
             Mode.RoundFinished += OnRoundFinished;
             _playersRoot = new GameObject("Players (server)").transform;
@@ -233,12 +239,17 @@ namespace PartyWorld.Game
             Debug.Log($"[PERF] mode={ModeId} players={HumanCount}+{BotCount}bots tick_avg={LastTickAvgMs:0.00}ms tick_max={_perfMaxMs:0.0}ms " +
                       $"over_budget={_perfOverBudget}/{_perfTicks} gap_max={_perfMaxGapMs:0}ms gc={gc - _perfStartGc} heap={memMb}MB " +
                       $"skipped_snapshots={_net.SkippedFrames} slow_disconnects={_net.SlowDisconnects} | " +
-                      SectionSummary(_perfSection, _perfTicks));
+                      SectionSummary(_perfSection, _perfTicks) +
+                      $" | out_kbps snap={KBps(_perfSnapBytes)} state={KBps(_perfStateBytes)} other={KBps(_perfOtherBytes)}");
+            _perfSnapBytes = _perfStateBytes = _perfOtherBytes = 0;
             System.Array.Clear(_perfSection, 0, _perfSection.Length);
             _perfSumMs = _perfMaxMs = _perfMaxGapMs = 0;
             _perfTicks = _perfOverBudget = 0;
             _perfStartGc = gc;
         }
+
+        /// <summary>이번 [PERF] 구간에 보낸 바이트 → 초당 KB</summary>
+        string KBps(long bytes) => (bytes / 1024.0 / System.Math.Max(1.0, _perfTicks / (double)NetConfig.TickRate)).ToString("0.0");
 
         void ServerTickBody()
         {
@@ -934,11 +945,18 @@ namespace PartyWorld.Game
             }
             // 프레임은 한 번만 만들어 모두에게 같은 배열을 넘긴다. 밀린 연결에서는 건너뛰어도 되는 메시지(droppable)
             byte[] frame = WsServer.BinaryFrame(SnapshotCodec.Encode(Tick, _entries));
+            LastSnapshotBytes = frame.Length;
             foreach (ServerPlayer sp in _players.Values)
             {
-                if (Reachable(sp)) _net.SendFrame(sp.Conn, frame, true);
+                if (!Reachable(sp)) continue;
+                _net.SendFrame(sp.Conn, frame, true);
+                SentSnapshotBytes += frame.Length;
+                _perfSnapBytes += frame.Length;
             }
         }
+
+        /// <summary>점검용: 마지막 스냅샷 한 개의 크기 (바이트)</summary>
+        public int LastSnapshotBytes { get; private set; }
 
         void OnEmote(int peerId, int emoteId)
         {
@@ -958,7 +976,7 @@ namespace PartyWorld.Game
         static bool Reachable(ServerPlayer sp) => sp.Bot == null && !sp.Kicked && sp.AwaySinceMs == 0;
 
         /// <summary>접속 중인 모두에게 같은 메시지: 인코딩·프레임은 한 번만 만든다 (예전에는 사람마다 새로 만들었다)</summary>
-        void BroadcastText(string json, int exceptConn = -1)
+        void BroadcastText(string json, int exceptConn = -1, bool modeState = false)
         {
             byte[] frame = null;
             foreach (ServerPlayer sp in _players.Values)
@@ -966,6 +984,16 @@ namespace PartyWorld.Game
                 if (!Reachable(sp) || sp.Conn == exceptConn) continue;
                 frame ??= WsServer.TextFrame(json);
                 _net.SendFrame(sp.Conn, frame, false);
+                if (modeState)
+                {
+                    SentStateBytes += frame.Length;
+                    _perfStateBytes += frame.Length;
+                }
+                else
+                {
+                    SentOtherBytes += frame.Length;
+                    _perfOtherBytes += frame.Length;
+                }
             }
         }
 
@@ -1027,6 +1055,27 @@ namespace PartyWorld.Game
             }.ToJson());
         }
 
+        public void TransferGroup(List<int> peerIds, string route, string target)
+        {
+            var reachable = new List<int>();
+            foreach (int id in peerIds)
+            {
+                if (_players.TryGetValue(id, out ServerPlayer sp) && Reachable(sp)) reachable.Add(id);
+            }
+            if (reachable.Count == 0) return;
+            // 첫 사람이 다음 서버의 방장 (일행 인원을 실어 감) → 다 모이면 바로 시작
+            for (int i = 0; i < reachable.Count; i++)
+            {
+                ServerPlayer sp = _players[reachable[i]];
+                Count("transfers");
+                Debug.Log($"[SERVER] transfer {sp.PeerId} ({sp.Nickname}) -> {route} [{target}]{(i == 0 ? $" (group lead, {reachable.Count})" : "")}");
+                _net.SendText(sp.Conn, new ControlMessage
+                {
+                    t = "transfer", route = route, target = target, host = i == 0, party_size = i == 0 ? reachable.Count : 0,
+                }.ToJson());
+            }
+        }
+
         public void TransferAll(string route, string target)
         {
             int humans = 0;
@@ -1043,7 +1092,7 @@ namespace PartyWorld.Game
         {
             Mode.Dirty = false;
             _lastStateTick = Tick;
-            BroadcastText(ModeStateJson());
+            BroadcastText(ModeStateJson(), -1, true);
         }
 
         /// <summary>라운드 끝: 결과 로그 + Firestore 기록 (경기 수, 승리, 경험치, 모드별 플레이 수)</summary>

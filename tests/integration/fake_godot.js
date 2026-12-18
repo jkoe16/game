@@ -5,6 +5,8 @@
 const net = require("net");
 const arg = process.argv.find((a) => a.startsWith("--port="));
 const port = parseInt(arg ? arg.slice(7) : "0", 10);
+// 게이트웨이가 어떤 인자로 켰는지 테스트가 로그에서 확인한다
+console.log("ARGS " + process.argv.slice(2).join(" "));
 const srv = net.createServer((s) => s.on("error", () => {}));
 srv.listen(port, "127.0.0.1");
 process.on("SIGTERM", () => process.exit(0));

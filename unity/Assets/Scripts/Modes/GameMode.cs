@@ -19,6 +19,8 @@ namespace PartyWorld.Modes
         void ShowHit(string kind, int from, List<int> targets);
         void TransferPlayer(int peerId, string route, string target);
         void TransferAll(string route, string target);
+        /// <summary>여러 명을 한 일행으로 보낸다: 첫 사람이 방장, 일행 인원 = peerIds 중 사람 수 (도착한 서버가 다 모이면 바로 시작)</summary>
+        void TransferGroup(List<int> peerIds, string route, string target);
     }
 
     /// <summary>참가자 한 명의 라운드 상태. 모드별 값은 Data에 (공개 상태에 그대로 실린다).</summary>
@@ -92,6 +94,17 @@ namespace PartyWorld.Modes
         public string Event = "";
         protected System.Random Rng = new System.Random();
 
+        // ---- 쇼 (ShowPlan): 판이 끝나면 상위 몇 명만 다음 단계로, 나머지는 광장으로
+        /// <summary>쇼의 한 단계로 도는 서버면 그 단계 (아니면 null)</summary>
+        public ShowPlan.Stage Show;
+        /// <summary>통과한 사람이 갈 다음 단계 경로 틀 ("{code}" = 새 쇼 방 코드, "{next}"/"{port}" = 고른 단계). 결승이면 ""</summary>
+        public string ShowNext = "";
+        /// <summary>이번 판 통과 인원 (판이 시작될 때 정한다)</summary>
+        public int ShowQualify { get; private set; }
+        readonly HashSet<int> _qualified = new HashSet<int>();
+        /// <summary>이번 판 통과자가 갈 다음 라운드 단계 (판이 끝날 때 무작위로 고른다)</summary>
+        public ShowPlan.Stage ShowNextStage { get; private set; }
+
         public void Setup(IModeHost server, GameMap map, ModeConfig cfg)
         {
             Server = server;
@@ -142,6 +155,12 @@ namespace PartyWorld.Modes
             { "황금 러시", "황금 별이 10초마다 나타나요!" },
             { BrawlEvent, "밀치기가 더 세고 두 배 자주 나가요!" },
         };
+
+        /// <summary>쇼: 통과자가 다 정해져서 판을 일찍 끝내도 되는지 (레이스 = 통과 인원만큼 완주, 생존 = 남은 사람이 통과 인원 이하)</summary>
+        protected virtual bool ShowDecided() => false;
+
+        /// <summary>쇼: 순위 안에 들어도 통과할 자격이 있는지 (레이스는 완주해야 통과)</summary>
+        protected virtual bool CanQualify(Entry e) => true;
 
         /// <summary>떨어졌을 때 돌아갈 곳 (Unity 좌표). null = 탈락(관전석으로)</summary>
         public virtual Vector3? OnFell(int peerId) => Map.GetSpawnPoint(0);
@@ -384,6 +403,7 @@ namespace PartyWorld.Modes
                         Phase = "playing";
                         RoundStartTick = t;
                         PhaseEndTick = t + RoundTicks;
+                        ShowQualify = Show != null ? ShowPlan.QualifyCount(Show, PlayingEntries().Count) : 0;
                         OnRoundStart();
                         StartExtras();
                         Dirty = true;
@@ -394,7 +414,7 @@ namespace PartyWorld.Modes
                     BowlingTick();
                     RaceTick();
                     ModeTick();
-                    if (IsOver() || t >= PhaseEndTick) EndRound();
+                    if (IsOver() || t >= PhaseEndTick || (Show != null && ShowDecided())) EndRound();
                     break;
                 case "results":
                     if (t >= PhaseEndTick) AfterResults();
@@ -520,6 +540,8 @@ namespace PartyWorld.Modes
         public string HostStart(int peerId)
         {
             if (!Party || IsLobby) return "방장 기능이 없는 방이에요";
+            // 쇼 2라운드부터는 통과한 사람이 모두 도착하면 저절로 시작한다 (먼저 시작하면 늦게 온 사람이 구경만 하게 된다)
+            if (Show != null && Show.Index > 0) return "쇼는 모두 도착하면 저절로 시작해요";
             if (peerId != HostId) return "방장만 시작할 수 있어요";
             if (Phase != "waiting") return "";
             if (Entries.Count < MinPlayers) return $"인원이 모자라요 (최소 {MinPlayers}명)";
@@ -551,16 +573,27 @@ namespace PartyWorld.Modes
             List<Entry> ranked = Ranked().Where(e => e.Status != "late").ToList();
             var results = new List<Dictionary<string, object>>();
             int n = ranked.Count;
+            PickQualified(ranked);
             for (int i = 0; i < n; i++)
             {
                 Entry e = ranked[i];
                 int rank = i + 1;
                 bool win = IsWin(e, rank);
-                results.Add(new Dictionary<string, object>
+                var r = new Dictionary<string, object>
                 {
                     { "peer_id", e.PeerId }, { "nickname", e.Nickname }, { "rank", rank },
                     { "score", ScoreText(e) }, { "win", win }, { "xp", XpForRank(rank, n, win) },
-                });
+                };
+                if (Show != null)
+                {
+                    bool q = _qualified.Contains(e.PeerId);
+                    r["qualified"] = q;
+                    // 통과 보너스, 결승 우승은 크게
+                    if (q) r["xp"] = (int)r["xp"] + (Show.Final ? 60 : 15);
+                    Server.NotifyPlayer(e.PeerId, !q ? "!탈락… 결과 발표 뒤 광장으로 돌아가요"
+                        : Show.Final ? "!우승! 쇼의 최종 우승자예요" : $"!통과! 다음은 {ShowNextStage.Name}");
+                }
+                results.Add(r);
             }
             LastResults = results;
             Phase = "results";
@@ -574,9 +607,39 @@ namespace PartyWorld.Modes
 
         protected virtual int XpForRank(int rank, int n, bool win) => XpFor(rank, n, win);
 
+        /// <summary>쇼: 순위 위에서부터 자격이 있는 사람을 통과 인원만큼</summary>
+        void PickQualified(List<Entry> ranked)
+        {
+            _qualified.Clear();
+            if (Show == null) return;
+            ShowNextStage = ShowPlan.PickNext(Show, Rng);
+            foreach (Entry e in ranked)
+            {
+                if (_qualified.Count >= ShowQualify) break;
+                if (CanQualify(e)) _qualified.Add(e.PeerId);
+            }
+        }
+
+        public bool IsQualified(int peerId) => _qualified.Contains(peerId);
+
+        /// <summary>쇼: 통과한 사람은 한 일행으로 다음 단계에, 나머지(결승은 모두)는 광장으로</summary>
+        void SendShowOnward()
+        {
+            var onward = new List<int>();
+            foreach (Entry e in Entries.Values)
+            {
+                if (Game.BotBrain.IsBot(e.PeerId)) continue;
+                if (!Show.Final && ShowNext != "" && _qualified.Contains(e.PeerId)) onward.Add(e.PeerId);
+                else if (LobbyRoute != "") Server.TransferPlayer(e.PeerId, LobbyRoute, "show_over");
+            }
+            if (onward.Count > 0) Server.TransferGroup(onward, ShowPlan.ResolveNext(ShowNext, ShowNextStage, Rng), ShowNextStage.Id);
+        }
+
         void AfterResults()
         {
-            if (LobbyRoute != "") Server.TransferAll(LobbyRoute, "round_over");
+            if (Show != null) SendShowOnward();
+            else if (LobbyRoute != "") Server.TransferAll(LobbyRoute, "round_over");
+            _qualified.Clear();
             Phase = "waiting";
             PhaseEndTick = 0;
             _allHereAnnounced = false;
@@ -609,9 +672,21 @@ namespace PartyWorld.Modes
             extra["items"] = Items.Select(it => (object)it.Select(v => (object)(double)v).ToList()).ToList();
             extra["event"] = Event;
             AddRaceState(extra);
+            string title = Title, rules = RulesText;
+            if (Show != null)
+            {
+                // 판이 시작되기 전에는 지금 인원으로 예상한 통과 인원
+                int q = Phase == "playing" || Phase == "results" ? ShowQualify : ShowPlan.QualifyCount(Show, Entries.Count);
+                title = "쇼 " + Show.Name;
+                rules = (Show.Final ? "결승! 마지막까지 살아남은 한 명이 우승해요." : $"상위 {q}명만 다음 라운드로 가요!") + " " + rules;
+                extra["show"] = new Dictionary<string, object>
+                {
+                    { "stage", Show.Index + 1 }, { "stages", Show.Count }, { "qualify", q }, { "final", Show.Final },
+                };
+            }
             return new Dictionary<string, object>
             {
-                { "mode", ModeId }, { "title", Title }, { "rules", RulesText }, { "phase", Phase },
+                { "mode", ModeId }, { "title", title }, { "rules", rules }, { "phase", Phase },
                 { "phase_end_tick", PhaseEndTick }, { "round_start_tick", RoundStartTick }, { "tick", Tick },
                 { "min_players", MinPlayers }, { "board", BoardLines() }, { "players", plist },
                 { "party", Party }, { "host", HostId },
@@ -646,5 +721,7 @@ namespace PartyWorld.Modes
         public bool Party;
         /// <summary>로비용: 모드 → 서버 주소 (예: ":7781")</summary>
         public Dictionary<string, string> Routes = new Dictionary<string, string>();
+        /// <summary>쇼 단계: 통과한 사람이 갈 다음 단계 경로 틀 (예: ":{port}", "/s/{code}/{next}", ShowPlan.ResolveNext)</summary>
+        public string ShowNext = "";
     }
 }

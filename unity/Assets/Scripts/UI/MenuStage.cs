@@ -47,9 +47,22 @@ namespace PartyWorld.UI
             // 햇빛이 얼굴 쪽에서 비스듬히 오도록 무대를 돌린다 (캐릭터는 무대의 +Z 를 본다)
             transform.rotation = Quaternion.Euler(0f, sun.transform.eulerAngles.y + 180f + 30f, 0f);
 
-            // 밑에 깔린 동그란 발판 (발밑 그림자가 여기에 맺힌다)
-            Disc(1.05f, 1.2f, 0.16f, -0.08f, new Color(1f, 0.93f, 0.78f));
-            Disc(1.22f, 1.3f, 0.12f, -0.2f, new Color(1f, 0.6f, 0.72f));
+            // 쇼 무대 같은 둥근 발판 (발밑 그림자가 여기에 맺힌다): 크림색 윗판, 분홍·금색 띠, 둘레의 꼬마전구
+            Disc(1.05f, 1.12f, 0.16f, -0.08f, new Color(1f, 0.94f, 0.82f));
+            Disc(1.18f, 1.24f, 0.1f, -0.2f, new Color(1f, 0.78f, 0.3f));
+            Disc(1.26f, 1.36f, 0.2f, -0.35f, new Color(1f, 0.55f, 0.72f));
+            for (int i = 0; i < 14; i++)
+            {
+                float a = Mathf.PI * 2f * i / 14f;
+                var bulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                Collider bc = bulb.GetComponent<Collider>();
+                bc.enabled = false;
+                Destroy(bc);
+                bulb.transform.SetParent(transform, false);
+                bulb.transform.localPosition = new Vector3(Mathf.Sin(a) * 1.33f, -0.33f, Mathf.Cos(a) * 1.33f);
+                bulb.transform.localScale = Vector3.one * 0.11f;
+                bulb.GetComponent<Renderer>().sharedMaterial = GameMap.NewLit(i % 2 == 0 ? new Color(1f, 0.95f, 0.6f) : Color.white);
+            }
             var floor = gameObject.AddComponent<BoxCollider>();
             floor.size = new Vector3(3f, 0.2f, 3f);
             floor.center = new Vector3(0f, -0.1f, 0f);

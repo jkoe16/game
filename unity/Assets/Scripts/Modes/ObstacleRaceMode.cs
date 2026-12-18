@@ -59,6 +59,11 @@ namespace PartyWorld.Modes
 
         int FinishedCount() => Entries.Values.Count(e => e.Status == "finished");
 
+        /// <summary>쇼: 통과 인원만큼 들어오면 바로 끝 (나머지는 탈락)</summary>
+        protected override bool ShowDecided() => ShowQualify > 0 && FinishedCount() >= ShowQualify;
+
+        protected override bool CanQualify(Entry e) => e.Status == "finished";
+
         protected override bool IsOver()
         {
             List<Entry> active = PlayingEntries();

@@ -143,9 +143,18 @@ namespace PartyWorld.Game
             if (float.TryParse(ArgValue("--countdown"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float cd)) c.CountdownSec = cd;
             if (float.TryParse(ArgValue("--round"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float r)) c.RoundSec = r;
             if (float.TryParse(ArgValue("--results"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float rs)) c.ResultsSec = rs;
-            c.FillTo = int.TryParse(ArgValue("--bots"), out int fill) ? Mathf.Clamp(fill, 0, 8) : modeId == "lobby" ? 0 : DefaultFill;
+            Modes.ShowPlan.Stage show = Modes.ShowPlan.Get(modeId);
+            // 쇼는 단계 인원까지 봇으로 채운다 (통과 인원 = 다음 단계 인원이 맞아떨어지게)
+            int defaultFill = modeId == "lobby" ? 0 : show != null ? show.Size : DefaultFill;
+            c.FillTo = int.TryParse(ArgValue("--bots"), out int fill) ? Mathf.Clamp(fill, 0, 8) : defaultFill;
             c.Lobby = ArgValue("--lobby") ?? (modeId == "lobby" ? "" : ":" + Net.NetConfig.DefaultPort);
             if (c.Lobby == "none") c.Lobby = "";
+            if (show != null)
+            {
+                // 다음 단계 주소 틀: 게이트웨이가 정해 주거나(--show-next=/s/{code}/{next}), 없으면 내 PC 서버의 고른 단계 포트
+                c.ShowNext = ArgValue("--show-next") ?? (show.Final ? "" : ":{port}");
+                if (c.ShowNext == "none") c.ShowNext = "";
+            }
             string routes = ArgValue("--routes") ?? "";
             if (routes == "all") c.Routes = Modes.ModeRegistry.DefaultRoutes();
             else if (routes == "gateway")
@@ -178,6 +187,9 @@ namespace PartyWorld.Game
             string arg = ArgValue("--party");
             if (arg == "on") return true;
             if (arg == "off") return false;
+            // 쇼 2라운드부터: 앞 단계에서 통과한 사람들이 한 일행으로 온다 (다 모이면 바로 시작)
+            Modes.ShowPlan.Stage show = Modes.ShowPlan.Get(modeId);
+            if (show != null && show.Index > 0) return true;
             if (modeId == "lobby") return routes == "all" || (ArgValue("--route-prefix") ?? "").StartsWith("/r/");
             return lobby.StartsWith("/r/") || lobby.StartsWith(":");
         }
@@ -539,7 +551,10 @@ namespace PartyWorld.Game
                 DrawInGame(UiStyle.HudScale);
                 return;
             }
-            PartyWorld.UI.MenuBackdrop.Draw(s);
+            // 시작 메뉴: 햇살이 캐릭터 뒤에서 퍼진다
+            Vector2? focus = null;
+            if (_screen == Screen.Menu) focus = MenuLayout.Compute(UnityEngine.Screen.width, UnityEngine.Screen.height).Character.center;
+            PartyWorld.UI.MenuBackdrop.Draw(s, focus);
             if (_screen == Screen.Menu || _screen == Screen.Profile || _screen == Screen.Settings)
             {
                 GUI.enabled = !_busy;
@@ -805,7 +820,15 @@ namespace PartyWorld.Game
                 UiStyle.Text(new Rect(12 * s, y, sw * 0.6f, 28 * s), "이벤트: " + ev, Mathf.RoundToInt(19 * s), new Color(0.8f, 0.94f, 1f));
                 y += 28 * s;
             }
-            if (phase == "waiting" && _client.PartyRoom)
+            // 쇼 2라운드부터는 방장 버튼 없이 통과한 사람이 다 오면 저절로 시작
+            var showInfo = MiniJson.Obj(MiniJson.Obj(st, "extra"), "show");
+            bool showLater = showInfo != null && MiniJson.Long(showInfo, "stage") > 1;
+            if (phase == "waiting" && showLater)
+            {
+                UiStyle.Text(new Rect(12 * s, y, sw * 0.6f, 28 * s), "통과한 사람이 모두 도착하면 바로 시작해요", Mathf.RoundToInt(19 * s), new Color(1f, 0.9f, 0.45f));
+                y += 28 * s;
+            }
+            else if (phase == "waiting" && _client.PartyRoom)
             {
                 if (_client.IsHost)
                 {
@@ -858,8 +881,11 @@ namespace PartyWorld.Game
                     bool me = MiniJson.Long(r, "peer_id") == _client.MyId;
                     bool win = r.TryGetValue("win", out object wv) && wv is bool wb && wb;
                     int rank = (int)MiniJson.Long(r, "rank");
+                    // 쇼: 통과(초록) / 탈락(회색)
+                    string show = !r.TryGetValue("qualified", out object qv) || !(qv is bool q) ? ""
+                        : q ? "  <color=#7CF08A>통과</color>" : "  <color=#9AA0B4>탈락</color>";
                     // Godot 처럼 1~3위는 메달 색, 나는 분홍
-                    string text = $"<color=#{ColorUtility.ToHtmlStringRGB(GameHud.MedalColor(rank))}>{rank}위</color>   {MiniJson.Str(r, "nickname")}{(me ? " (나)" : "")}   {MiniJson.Str(r, "score")} · +{MiniJson.Long(r, "xp")}XP{(win ? "  ★" : "")}";
+                    string text = $"<color=#{ColorUtility.ToHtmlStringRGB(GameHud.MedalColor(rank))}>{rank}위</color>   {MiniJson.Str(r, "nickname")}{(me ? " (나)" : "")}   {MiniJson.Str(r, "score")} · +{MiniJson.Long(r, "xp")}XP{(win ? "  ★" : "")}{show}";
                     var rs = new GUIStyle(UiStyle.Label(Mathf.RoundToInt(20 * s), me ? new Color(1f, 0.65f, 0.8f) : Color.white, TextAnchor.MiddleCenter)) { richText = true };
                     GUI.Label(new Rect(x, ry, w, 32 * s), text, rs);
                 }

@@ -80,7 +80,7 @@ namespace PartyWorld.Game
             Vector3 pos = body.transform.position;
             Vector3? goal = Goal(pos, map, mode, state, tick);
             if (mode is CoopMode jelly) ShoveJelly(ref inp, body, jelly, tick);
-            else Shove(ref inp, pos, mode, tick);
+            else if (!(mode is TeamBallMode ball && KickBall(ref inp, body, ball, tick))) Shove(ref inp, pos, mode, tick);
             if (mode.MysteryItems) UseItem(ref inp, body, mode, tick);
             if (goal == null) return inp;
 
@@ -142,7 +142,7 @@ namespace PartyWorld.Game
             if (tick < _nextPace) return _pace;
             _nextPace = tick + 30;
             _pace = Mathf.Lerp(0.86f, 1f, Skill);
-            if (mode is CoopMode || mode is SurvivalMode) _pace = 1f;
+            if (mode is CoopMode || mode is SurvivalMode || mode is TileFloorMode || mode is TeamBallMode) _pace = 1f;
             else if (Race(mode) && mode.IsAheadOfHumans(Id)) _pace *= 0.9f;
             return _pace;
         }
@@ -153,12 +153,119 @@ namespace PartyWorld.Game
         {
             if (mode is PartyCoinsMode party) return ChaseGoal(pos, mode, tick) ?? CoinGoal(pos, party, tick);
             if (mode is CoopMode coop) return JellyGoal(pos, coop, map, state, tick);
+            if (map is TileFloorMap floor) return TileGoal(pos, floor, mode, state, tick);
+            if (mode is RibbonTagMode ribbon) return RibbonGoal(pos, ribbon, (TagGardenMap)map, state, tick);
+            if (mode is TeamBallMode ballGame) return BallGoal(pos, ballGame);
             if (mode is SurvivalMode survival)
             {
                 Vector3? move = BombGoal(pos, survival, map, tick) ?? ChaseGoal(pos, mode, tick);
                 if (move != null) return move;
             }
             return map.GetBotTarget(pos, state, Id);
+        }
+
+        // ------------------------------------------------------------------ 새 미니게임
+
+        int _tileCall = -1, _tileSeen;
+        bool _tileRemember;
+
+        /// <summary>
+        /// 타일 바닥: 색을 부르면 조금 뒤(실력에 따라 0.2~0.8초) 그 색 타일로. 기억 타일은 실력에 따라 가끔 잘못 기억한다.
+        /// 부르기 전에는 가운데 근처에서 기다린다
+        /// </summary>
+        Vector3? TileGoal(Vector3 pos, TileFloorMap floor, GameMode mode, Dictionary<string, object> state, int tick)
+        {
+            TileFloorMap.Call c = floor.CallAt(tick);
+            if (c.Index != _tileCall && c.Step == TileFloorMap.Step.Warn)
+            {
+                _tileCall = c.Index;
+                _tileSeen = tick;
+                _tileRemember = Roll() < (mode is MemoryTilesMode ? Mathf.Lerp(0.6f, 0.95f, Skill) : Mathf.Lerp(0.9f, 0.99f, Skill));
+            }
+            bool called = c.Step == TileFloorMap.Step.Warn || c.Step == TileFloorMap.Step.Drop;
+            if (!called || tick - _tileSeen < Mathf.Lerp(48f, 12f, Skill)) return called ? (Vector3?)null : floor.GetBotTarget(pos, state, Id);
+            Vector3? tile = floor.BotTile(pos, tick, _tileRemember, Id);
+            if (tile == null) return null;
+            // 이미 맞는 타일 위면 가운데 쪽으로만 살짝 (가장자리에서 밀려 떨어지지 않게)
+            return tile.Value - Vector3.up * 0.5f;
+        }
+
+        /// <summary>리본 뺏기: 리본이 있으면 가까운 술래에게서 달아나고, 없으면 가까운 리본 주인을 쫓는다</summary>
+        Vector3? RibbonGoal(Vector3 pos, RibbonTagMode mode, TagGardenMap garden, Dictionary<string, object> state, int tick)
+        {
+            bool mine = mode.HasRibbon(Id);
+            Vector3? best = null;
+            float bestD = float.PositiveInfinity;
+            foreach (Entry e in mode.Entries.Values)
+            {
+                if (e.PeerId == Id || e.Status != "playing" || mode.HasRibbon(e.PeerId) == mine) continue;
+                Vector3 p = mode.Server.GetPlayerPos(e.PeerId);
+                float d = Flat(p - pos);
+                if (d >= bestD) continue;
+                bestD = d;
+                best = p;
+            }
+            if (!mine) return best ?? garden.GetBotTarget(pos, state, Id);
+            if (best == null || bestD > 7f) return garden.GetBotTarget(pos, state, Id);
+            Vector3 away = pos - best.Value;
+            away.y = 0f;
+            away = away.magnitude > 0.05f ? away.normalized : Vector3.forward;
+            Vector3 to = garden.ClampInside(pos + away * 4f);
+            // 벽에 몰리면 옆으로 돌아 빠져나간다
+            if (Flat(to - pos) < 2f) to = garden.ClampInside(pos + Quaternion.Euler(0f, Id % 2 == 0 ? 80f : -80f, 0f) * away * 4f);
+            return to;
+        }
+
+        /// <summary>
+        /// 팀 공놀이: 공 뒤(상대 골대 반대쪽)로 돌아가서 골대 쪽으로 민다. 팀에 봇이 둘 이상이면 번호가 큰 봇은 우리 진영에 공이 오면 지킨다
+        /// </summary>
+        Vector3? BallGoal(Vector3 pos, TeamBallMode mode)
+        {
+            int team = mode.TeamOf(Id), s = TeamBallMode.AttackSign(team);
+            var b = new Vector2(mode.BallPos.x, mode.BallPos.y);
+            var me = new Vector2(pos.x, pos.z);
+            var goal = new Vector2(0f, s * BallFieldMap.HalfLength);
+            Vector2 toGoal = (goal - b).normalized;
+            int mates = 0, higher = 0;
+            foreach (Entry e in mode.Entries.Values)
+            {
+                if (e.Status != "playing" || e.I("team") != team || !IsBot(e.PeerId)) continue;
+                mates++;
+                if (e.PeerId > Id) higher++;
+            }
+            if (mates >= 2 && higher == 0 && b.y * s < 2f)
+            {
+                var own = new Vector2(0f, -s * BallFieldMap.HalfLength);
+                Vector2 guard = own + (b - own) * 0.35f;
+                if (Vector2.Distance(me, b) > 3f) return new Vector3(guard.x, 0f, guard.y);
+            }
+            Vector2 behind = b - toGoal * 1.7f;
+            Vector2 rel = b - me;
+            bool lined = rel.magnitude < 4f && Vector2.Dot(rel.normalized, toGoal) > 0.75f;
+            Vector2 target = lined || Vector2.Distance(me, behind) < 0.9f ? b + toGoal * 1.5f : behind;
+            // 공을 돌아가는 길이면 공을 건드리지 않게 옆으로 비켜 간다
+            if (!lined && Vector2.Dot(rel, toGoal) < 0f && rel.magnitude < 2.6f)
+            {
+                Vector2 side = new Vector2(toGoal.y, -toGoal.x) * (Vector2.Dot(new Vector2(toGoal.y, -toGoal.x), -rel) >= 0f ? 1f : -1f);
+                target = b + side * 2.2f - toGoal * 1f;
+            }
+            return new Vector3(target.x, 0f, target.y);
+        }
+
+        /// <summary>공이 앞에 있고 골대 쪽을 보고 있으면 세게 찬다. 찼으면 true</summary>
+        bool KickBall(ref PlayerInputFrame inp, PlayerBody body, TeamBallMode mode, int tick)
+        {
+            if (tick < _nextShove) return false;
+            Vector3 pos = body.transform.position;
+            var d = new Vector2(mode.BallPos.x - pos.x, mode.BallPos.y - pos.z);
+            if (d.magnitude > 2.4f) return false;
+            Vector3 f3 = Quaternion.Euler(0f, body.FacingYaw, 0f) * Vector3.forward;
+            var f = new Vector2(f3.x, f3.z);
+            var toGoal = new Vector2(0f, TeamBallMode.AttackSign(mode.TeamOf(Id)) * BallFieldMap.HalfLength) - new Vector2(mode.BallPos.x, mode.BallPos.y);
+            if (Vector2.Dot(f, d.normalized) < 0.5f || Vector2.Dot(f, toGoal.normalized) < 0.4f) return false;
+            inp.Interact = true;
+            _nextShove = tick + GameMode.ShoveCooldownTicks + _rng.Next(10, 30 + (int)(60 * (1f - Skill)));
+            return true;
         }
 
         /// <summary>가치가 크고 가까운 보물. 봇마다 조금씩 다르게 골라 한곳에 몰리지 않는다</summary>
@@ -342,11 +449,14 @@ namespace PartyWorld.Game
             foreach (Entry e in mode.Entries.Values)
             {
                 if (e.PeerId == Id || e.Status != "playing") continue;
+                // 리본 뺏기: 리본이 없을 때 리본 주인만 민다
+                bool ribbon = mode is RibbonTagMode;
+                if (ribbon && (((RibbonTagMode)mode).HasRibbon(Id) || !((RibbonTagMode)mode).HasRibbon(e.PeerId))) continue;
                 Vector3 d = mode.Server.GetPlayerPos(e.PeerId) - pos;
                 if (Flat(d) > 2.4f || Mathf.Abs(d.y) > 1.5f) continue;
                 inp.Interact = true;
                 bool bomb = mode is SurvivalMode sm && sm.BombHolder == Id;
-                _nextShove = tick + (bomb ? GameMode.ShoveCooldownTicks + _rng.Next(5, 30) : _rng.Next(150, 420));
+                _nextShove = tick + (bomb || ribbon ? GameMode.ShoveCooldownTicks + _rng.Next(5, 30 + (int)(60 * (1f - Skill))) : _rng.Next(150, 420));
                 return;
             }
         }

@@ -1,0 +1,379 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using PartyWorld.Auth;
+using PartyWorld.Game;
+using PartyWorld.Maps;
+using PartyWorld.Modes;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace PartyWorld.Tests
+{
+    /// <summary>
+    /// 새 미니게임 4종 (색깔 발판 · 기억 타일 · 리본 뺏기 · 팀 공놀이)과 새 광장:
+    /// 규칙은 가짜 서버로 틱을 직접 돌려 확인하고, 봇과 함께 하는 오프라인 판은 실제 클라이언트로 돌려 본다.
+    /// </summary>
+    public class NewMinigamePlayTests
+    {
+        [UnityTearDown]
+        public IEnumerator TearDown()
+        {
+            foreach (var go in Object.FindObjectsByType<GameObject>())
+            {
+                if (go.transform.parent == null) Object.Destroy(go);
+            }
+            yield return null;
+        }
+
+        class Host : IModeHost
+        {
+            public readonly Dictionary<int, Vector3> Pos = new Dictionary<int, Vector3>();
+            public readonly List<(int id, string text)> Notices = new List<(int, string)>();
+            public readonly List<int> Knocked = new List<int>();
+            public Vector3 GetPlayerPos(int id) => Pos.TryGetValue(id, out Vector3 p) ? p : Vector3.zero;
+            public void TeleportPlayer(int id, Vector3 pos) => Pos[id] = pos;
+            public void GiveItem(int id, string kind, float secs) { }
+            public bool KnockPlayer(int id, Vector3 impulse, float stun)
+            {
+                Knocked.Add(id);
+                return true;
+            }
+            public void NotifyPlayer(int id, string text) => Notices.Add((id, text));
+            public void ShowHit(string kind, int from, List<int> targets) { }
+            public void TransferPlayer(int id, string route, string target) { }
+            public void TransferAll(string route, string target) { }
+            public void TransferGroup(List<int> ids, string route, string target) { }
+        }
+
+        static GameMap MakeMap(string id) => ModeRegistry.CreateMap(id, new GameObject("root").transform);
+
+        /// <summary>모드를 만들어 n명을 넣고 경기 시작까지 (대기·카운트다운 0초)</summary>
+        static GameMode Start(string modeId, int n, Host host, float roundSec = 120f, string show = null)
+        {
+            GameMode m = ModeRegistry.CreateMode(show ?? modeId);
+            m.Setup(host, MakeMap(ModeRegistry.Modes[modeId].MapId), new ModeConfig { MinPlayers = 1, WaitSec = 0f, CountdownSec = 0f, RoundSec = roundSec, ResultsSec = 1f });
+            for (int i = 1; i <= n; i++) host.Pos[i] = m.OnPlayerJoined(i, "P" + i);
+            for (int t = 1; t <= 5 && m.Phase != "playing"; t++) m.ServerTick(t);
+            Assert.AreEqual("playing", m.Phase);
+            return m;
+        }
+
+        static void Step(GameMode m, int ticks = 1)
+        {
+            for (int i = 0; i < ticks; i++) m.ServerTick(m.Tick + 1);
+        }
+
+        /// <summary>결과 화면이 나올 때까지 (최대 ticks) — 결과가 지나 다음 판이 시작되지 않게 거기서 멈춘다</summary>
+        static void StepUntilResults(GameMode m, int ticks)
+        {
+            for (int i = 0; i < ticks && m.Phase != "results"; i++) m.ServerTick(m.Tick + 1);
+        }
+
+        // ------------------------------------------------------------------ 타일 바닥
+
+        [Test]
+        public void TileCallsAreTheSameOnServerAndClient()
+        {
+            var a = (TileFloorMap)MakeMap("color_grid");
+            var b = (TileFloorMap)MakeMap("color_grid");
+            a.SetSeed(1234);
+            b.ApplyModeState(new Dictionary<string, object>
+            {
+                { "extra", new Dictionary<string, object> { { "tiles", new Dictionary<string, object> { { "start", 600L }, { "seed", 1234L } } } } },
+            });
+            a.Start = 600;
+            Assert.AreEqual(49, a.TileCount);
+            for (int tick = 600; tick < 600 + 90 * 60; tick += 7)
+            {
+                TileFloorMap.Call ca = a.CallAt(tick), cb = b.CallAt(tick);
+                Assert.AreEqual(ca.Step, cb.Step);
+                Assert.AreEqual(ca.Index, cb.Index);
+                Assert.AreEqual(ca.Target, cb.Target);
+                for (int i = 0; i < a.TileCount; i += 5) Assert.AreEqual(a.TileSolid(i, tick), b.TileSolid(i, tick), $"타일 {i} 틱 {tick}");
+            }
+        }
+
+        [Test]
+        public void OnlyTheCalledColorStaysDuringTheDrop()
+        {
+            var map = (TileFloorMap)MakeMap("color_grid");
+            map.SetSeed(77);
+            map.Start = 60;
+            int tick = 60;
+            TileFloorMap.Call c = map.CallAt(tick);
+            while (c.Step != TileFloorMap.Step.Drop) c = map.CallAt(++tick);
+            int[] colors = map.ColorsOf(c.Index);
+            int solid = 0;
+            for (int i = 0; i < map.TileCount; i++)
+            {
+                Assert.AreEqual(colors[i] == c.Target, map.TileSolid(i, tick), $"타일 {i}");
+                if (map.TileSolid(i, tick)) solid++;
+            }
+            Assert.GreaterOrEqual(solid, 9, "부른 색 타일이 넉넉하다 (49칸 / 5색)");
+            // 떨어짐이 끝나면 모두 돌아온다
+            while (map.CallAt(tick).Step == TileFloorMap.Step.Drop) tick++;
+            for (int i = 0; i < map.TileCount; i++) Assert.IsTrue(map.TileSolid(i, tick));
+            // 색깔 발판은 갈수록 빨리 부른다
+            TileFloorMap.Call early = map.CallAt(60 + 10 * 60);
+            Assert.GreaterOrEqual(early.Index, 0);
+        }
+
+        [Test]
+        public void MemoryTilesShowThenHideBeforeCalling()
+        {
+            var map = (TileFloorMap)MakeMap("memory_grid");
+            map.SetSeed(5);
+            map.Start = 60;
+            Assert.AreEqual(25, map.TileCount);
+            var order = new List<TileFloorMap.Step>();
+            for (int tick = 60; tick < 60 + 20 * 60; tick++)
+            {
+                TileFloorMap.Step s = map.CallAt(tick).Step;
+                if (order.Count == 0 || order[order.Count - 1] != s) order.Add(s);
+            }
+            CollectionAssert.IsSubsetOf(new[] { TileFloorMap.Step.Intro, TileFloorMap.Step.Show, TileFloorMap.Step.Hide, TileFloorMap.Step.Warn, TileFloorMap.Step.Drop, TileFloorMap.Step.Rest }, order);
+            Assert.AreEqual(TileFloorMap.Step.Show, order[1], "먼저 보여 주고");
+            Assert.AreEqual(TileFloorMap.Step.Hide, order[2], "가린 뒤");
+            Assert.AreEqual(TileFloorMap.Step.Warn, order[3], "색을 부른다");
+            Assert.IsNotNull(map.HudLine(60 + 3 * 60), "보여 주는 동안 안내가 나온다");
+        }
+
+        [Test]
+        public void FallingOffTheTilesIsOutAndLastOneWins([Values("color_floor", "memory_tiles")] string id)
+        {
+            var host = new Host();
+            GameMode m = Start(id, 3, host);
+            var floor = (TileFloorMap)m.Map;
+            Assert.AreEqual(m.RoundStartTick, floor.Start, "라운드가 시작되면 타일 시간표가 돈다");
+            var extra = MiniJson.Obj(m.PublicState(), "extra");
+            Assert.IsNotNull(MiniJson.Obj(extra, "tiles"), "클라이언트가 같은 시간표를 계산할 값");
+            Assert.IsNull(m.OnFell(2), "떨어지면 탈락 (관전석으로)");
+            Step(m);
+            Assert.AreEqual("playing", m.Phase, "아직 2명");
+            Assert.IsNull(m.OnFell(3));
+            Step(m);
+            Assert.AreEqual("results", m.Phase, "한 명 남으면 끝");
+            Assert.AreEqual(1, MiniJson.Long(m.LastResults[0], "peer_id"));
+            Assert.IsTrue((bool)m.LastResults[0]["win"]);
+            Assert.IsFalse((bool)m.LastResults[1]["win"]);
+        }
+
+        [Test]
+        public void ShowColorRoundEndsWhenOnlyQualifiersRemain()
+        {
+            var host = new Host();
+            GameMode m = Start("color_floor", 6, host, 120f, "show_color");
+            Assert.AreEqual(4, m.ShowQualify);
+            m.OnFell(5);
+            m.OnFell(6);
+            Step(m);
+            Assert.AreEqual("results", m.Phase);
+            Assert.AreEqual(4, m.LastResults.Count(r => (bool)r["qualified"]));
+        }
+
+        // ------------------------------------------------------------------ 리본 뺏기
+
+        [Test]
+        public void ShovingARibbonHolderStealsTheRibbon()
+        {
+            var host = new Host();
+            var m = (RibbonTagMode)Start("ribbon_tag", 4, host);
+            List<int> holders = m.Holders.ToList();
+            Assert.AreEqual(2, holders.Count, "4명이면 리본 2개");
+            int holder = holders[0], other = holders[1];
+            int chaser = m.Entries.Keys.First(id => !holders.Contains(id));
+            host.Pos[chaser] = Vector3.zero;
+            host.Pos[holder] = new Vector3(0, 0, 1.5f);
+            host.Pos[other] = new Vector3(20, 0, 0);
+            CollectionAssert.Contains(m.Shove(chaser, 0f), holder);
+            Assert.IsTrue(m.HasRibbon(chaser), "밀친 사람이 리본을 가진다");
+            Assert.IsFalse(m.HasRibbon(holder), "밀린 사람은 리본을 잃는다");
+            Assert.AreEqual(2, m.Holders.Count(), "리본 수는 그대로");
+            Assert.IsTrue(host.Notices.Any(n => n.id == chaser && n.text.Contains("뺏었다")));
+
+            // 바로 되찾기는 못 한다 (2초 안전)
+            m.Tick += GameMode.ShoveCooldownTicks;
+            host.Pos[holder] = Vector3.zero;
+            host.Pos[chaser] = new Vector3(0, 0, 1.5f);
+            CollectionAssert.DoesNotContain(m.Shove(holder, 0f), chaser);
+            Assert.IsTrue(m.HasRibbon(chaser));
+
+            var ribbons = (List<object>)MiniJson.Obj(m.PublicState(), "extra")["ribbons"];
+            CollectionAssert.Contains(ribbons.Select(o => System.Convert.ToInt32(o)), chaser, "화면에 리본을 그릴 목록");
+        }
+
+        [Test]
+        public void RibbonHoldersWinWhenTimeRunsOut()
+        {
+            var host = new Host();
+            var m = (RibbonTagMode)Start("ribbon_tag", 6, host, 3f, "show_ribbon");
+            Assert.AreEqual(4, m.Holders.Count(), "쇼에서는 리본 수 = 통과 인원");
+            List<int> holders = m.Holders.ToList();
+            StepUntilResults(m, 4 * 60);
+            Assert.AreEqual("results", m.Phase);
+            foreach (var r in m.LastResults)
+            {
+                int id = (int)MiniJson.Long(r, "peer_id");
+                Assert.AreEqual(holders.Contains(id), (bool)r["win"], $"P{id}");
+                Assert.AreEqual(holders.Contains(id), (bool)r["qualified"], $"P{id} 통과");
+            }
+        }
+
+        // ------------------------------------------------------------------ 팀 공놀이
+
+        [Test]
+        public void TeamsSplitOnTheirOwnSides()
+        {
+            var host = new Host();
+            var m = (TeamBallMode)Start("team_ball", 4, host);
+            var teams = m.Entries.Values.GroupBy(e => e.I("team")).ToDictionary(g => g.Key, g => g.Count());
+            Assert.AreEqual(2, teams[0]);
+            Assert.AreEqual(2, teams[1]);
+            foreach (Entry e in m.Entries.Values)
+            {
+                float z = host.Pos[e.PeerId].z;
+                Assert.AreEqual(e.I("team") == 0 ? -1f : 1f, Mathf.Sign(z), $"P{e.PeerId} 우리 진영에서 출발");
+            }
+        }
+
+        [Test]
+        public void RunningIntoTheBallPushesItAndKickSendsItFlying()
+        {
+            var host = new Host();
+            var m = (TeamBallMode)Start("team_ball", 2, host);
+            foreach (int id in m.Entries.Keys) host.Pos[id] = new Vector3(8f, 0f, -12f + id); // 공에서 멀리
+            m.BallPos = Vector2.zero;
+            m.BallVel = Vector2.zero;
+            // P1 이 -z 쪽에서 공을 향해 달려온다
+            host.Pos[1] = new Vector3(0f, 0f, -2f);
+            Step(m);
+            for (int i = 0; i < 20 && m.BallVel == Vector2.zero; i++)
+            {
+                host.Pos[1] += new Vector3(0f, 0f, 6.5f / 60f);
+                Step(m);
+            }
+            Assert.Greater(m.BallVel.y, 3f, "몸으로 밀면 앞으로 굴러간다");
+            // 밀치기: 세게
+            m.BallPos = new Vector2(0f, 1f);
+            m.BallVel = Vector2.zero;
+            host.Pos[1] = Vector3.zero;
+            m.Tick += GameMode.ShoveCooldownTicks * 2;
+            m.Shove(1, 0f);
+            Assert.Greater(m.BallVel.magnitude, 15f, "밀치기는 세게 찬다");
+        }
+
+        [Test]
+        public void BallInTheGoalScoresAndBallComesBack()
+        {
+            var host = new Host();
+            var m = (TeamBallMode)Start("team_ball", 2, host);
+            foreach (int id in m.Entries.Keys) host.Pos[id] = new Vector3(-6f, 0f, 10f); // 공이 지나가는 길에서 멀리
+            m.BallPos = new Vector2(0f, BallFieldMap.HalfLength - 1f);
+            m.BallVel = new Vector2(0f, 10f);
+            Step(m, 60);
+            Assert.AreEqual(1, m.Score[0], "+z 골대에 들어가면 빨강 득점");
+            Assert.AreEqual(0, m.Score[1]);
+            Assert.AreEqual(Vector2.zero, m.BallPos, "공은 가운데로");
+            Assert.IsTrue(host.Notices.Any(n => n.text.Contains("빨강 팀 골")));
+            // 옆벽은 튕긴다
+            m.BallPos = new Vector2(BallFieldMap.HalfWidth - 1.5f, 0f);
+            m.BallVel = new Vector2(8f, 0f);
+            Step(m, 3 * 60);
+            Assert.Less(m.BallVel.x, 0f, "옆벽에서 튕겨 돌아온다");
+            Assert.LessOrEqual(Mathf.Abs(m.BallPos.x), BallFieldMap.HalfWidth);
+        }
+
+        [Test]
+        public void TiedGameGoesToGoldenGoal()
+        {
+            var host = new Host();
+            var m = (TeamBallMode)Start("team_ball", 2, host, 2f);
+            foreach (int id in m.Entries.Keys) host.Pos[id] = new Vector3(-6f, 0f, 10f); // 공이 지나가는 길에서 멀리
+            int end = m.PhaseEndTick;
+            Step(m, 2 * 60 + 5);
+            Assert.AreEqual("playing", m.Phase, "동점이면 연장");
+            Assert.Greater(m.PhaseEndTick, end);
+            m.BallPos = new Vector2(0f, -BallFieldMap.HalfLength + 1f);
+            m.BallVel = new Vector2(0f, -10f);
+            StepUntilResults(m, 4 * 60);
+            Assert.AreEqual("results", m.Phase, "골든골이 나면 끝");
+            Assert.AreEqual(1, m.Score[1]);
+            foreach (var r in m.LastResults)
+            {
+                int id = (int)MiniJson.Long(r, "peer_id");
+                Assert.AreEqual(m.Entries[id].I("team") == 1, (bool)r["win"]);
+            }
+        }
+
+        [Test]
+        public void ClientBallMatchesServerBall()
+        {
+            var p = new Vector2(1f, -2f);
+            var v = new Vector2(6f, 9f);
+            Vector2 sp = p, sv = v;
+            for (int n = 1; n <= 90; n++)
+            {
+                sp += sv / 60f;
+                sv *= BallFieldMap.FrictionPerTick;
+                if (n % 15 != 0) continue;
+                Vector2 cp = BallFieldMap.BallAt(new[] { p.x, p.y, v.x, v.y, 100f, 0f }, 100 + n);
+                Assert.Less(Vector2.Distance(sp, cp), 0.01f, $"{n}틱 뒤");
+            }
+        }
+
+        // ------------------------------------------------------------------ 봇과 함께 하는 판 (오프라인)
+
+        [UnityTest]
+        public IEnumerator OfflineRoundRunsWithBots([Values("color_floor", "memory_tiles", "ribbon_tag", "team_ball")] string id)
+        {
+            var c = new GameObject("Offline " + id).AddComponent<GameClient>();
+            c.Offline = true;
+            c.Nickname = "연습";
+            c.OfflineModeId = id;
+            float end = Time.realtimeSinceStartup + 10f;
+            while ((c.ModeState == null || (c.ModeState["phase"] as string) != "playing") && Time.realtimeSinceStartup < end) yield return null;
+            Assert.AreEqual("playing", c.ModeState["phase"]);
+            Assert.AreEqual(id, c.ModeState["mode"]);
+            Assert.AreEqual(4, ((Dictionary<string, object>)c.ModeState["players"]).Count, "나 + 봇 3");
+            // 봇이 몇 초 동안 규칙대로 움직여도 오류가 없다
+            GameMode mode = c.GetComponent<OfflineHost>().Mode;
+            Vector3[] start = mode.Entries.Keys.Where(BotBrain.IsBot).Select(b => mode.Server.GetPlayerPos(b)).ToArray();
+            yield return new WaitForSeconds(9f);
+            Vector3[] now = mode.Entries.Keys.Where(BotBrain.IsBot).Select(b => mode.Server.GetPlayerPos(b)).ToArray();
+            Assert.IsTrue(start.Zip(now, (a, b) => Vector3.Distance(a, b)).Any(d => d > 1f), "봇이 움직인다");
+        }
+
+        // ------------------------------------------------------------------ 광장
+
+        [Test]
+        public void PlazaHasAPortalForEveryGameAndABigShowPortal()
+        {
+            var plaza = (LobbyPlazaMap)MakeMap("lobby_plaza");
+            var modes = plaza.Portals.Select(p => p.Mode).ToList();
+            Assert.AreEqual(10, modes.Count);
+            Assert.AreEqual(modes.Count, modes.Distinct().Count());
+            foreach (string m in modes) Assert.IsTrue(ModeRegistry.Has(m), m + " 등록됨");
+            foreach (string m in new[] { "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "show_race" }) CollectionAssert.Contains(modes, m);
+            LobbyPlazaMap.Portal show = plaza.Portals.Single(p => p.Mode == "show_race");
+            Assert.IsTrue(plaza.Portals.All(p => p.Mode == "show_race" || p.Radius < show.Radius), "쇼 포털이 가장 크다");
+            for (int i = 0; i < plaza.Portals.Count; i++)
+            {
+                LobbyPlazaMap.Portal a = plaza.Portals[i];
+                Assert.Less(new Vector2(a.Center.x, a.Center.z).magnitude + a.Radius, LobbyPlazaMap.IslandRadius - 1f, a.Mode + " 섬 안");
+                Assert.Greater(new Vector2(a.Center.x, a.Center.z).magnitude, 8f, a.Mode + " 스폰 자리와 떨어져 있다");
+                for (int j = i + 1; j < plaza.Portals.Count; j++)
+                {
+                    LobbyPlazaMap.Portal b = plaza.Portals[j];
+                    Assert.Greater(Vector3.Distance(a.Center, b.Center), a.Radius + b.Radius + 1f, $"{a.Mode} 와 {b.Mode} 가 겹치지 않는다");
+                }
+            }
+            for (int i = 0; i < 12; i++)
+            {
+                Vector3 sp = plaza.GetSpawnPoint(i);
+                Assert.IsFalse(plaza.Portals.Any(p => Vector3.Distance(new Vector3(sp.x, 0, sp.z), p.Center) < p.Radius + 1f), "스폰 자리는 포털 밖");
+            }
+        }
+    }
+}

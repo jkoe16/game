@@ -17,7 +17,7 @@ namespace PartyWorld.Modes
         readonly Dictionary<int, (string mode, int ticks)> _hold = new Dictionary<int, (string, int)>();
 
         public override string ModeId => "lobby";
-        public override string Title => "하늘 위의 광장";
+        public override string Title => "파티 쇼 광장";
         public override bool AllowShove => false;
         public override string RulesText => "포털 위에 서 있으면 게임에 입장해요";
         public override bool IsLobby => true;

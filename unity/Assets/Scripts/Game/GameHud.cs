@@ -116,6 +116,7 @@ namespace PartyWorld.Game
             UpdateScore(c, now);
             DrawPops(s, sw, sh, now);
             DrawBomb(s, sw, sh, c);
+            DrawModeLine(s, sw, sh, c);
             DrawItem(s, sw, sh, c, now);
             DrawLevelUp(s, sw, sh, now);
 
@@ -261,6 +262,14 @@ namespace PartyWorld.Game
             float icon = size * 0.8f * pop;
             GUI.DrawTexture(new Rect(box.center.x - icon * 0.5f, box.center.y - icon * 0.5f, icon, icon), UI.MenuArt.Icon(item));
             DrawShadowed(new Rect(box.x - 150 * s, box.y - 34 * s, size + 300 * s, 32 * s), $"Q  {Modes.GameMode.ItemName(item)} 쓰기", Mathf.RoundToInt(21 * s), new Color(1f, 0.92f, 0.5f));
+        }
+
+        /// <summary>미니게임 안내 한 줄 (부른 색, 팀 점수, 리본): 화면 위쪽 가운데</summary>
+        void DrawModeLine(float s, float sw, float sh, GameClient c)
+        {
+            string line = c.HudLine(out Color color);
+            if (string.IsNullOrEmpty(line)) return;
+            DrawShadowed(new Rect(0, sh * 0.15f, sw, 50 * s), line, Mathf.RoundToInt(34 * s), color);
         }
 
         /// <summary>폭탄 돌리기: 내가 들었으면 크게, 아니면 누가 들었는지</summary>

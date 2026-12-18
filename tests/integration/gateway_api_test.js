@@ -41,6 +41,20 @@ function hold(p) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** 업그레이드 요청을 보내고 게이트웨이가 바로 돌려준 첫 줄 (받아들였으면 짧은 시간 안에 아무 답이 없다 → "") */
+function upgradeAnswer(p) {
+  return new Promise((resolve) => {
+    let got = "";
+    const s = net.connect(PORT, "127.0.0.1", () => {
+      s.write(`GET ${p} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+        `Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+    });
+    s.on("data", (d) => (got += d));
+    s.on("error", () => {});
+    setTimeout(() => { s.destroy(); resolve(got.split("\r\n")[0]); }, 300);
+  });
+}
+
 async function main() {
   const gw = spawn(process.execPath, [path.join(ROOT, "server/cloud/gateway.js")], {
     env: { ...process.env, PORT: String(PORT), PORT_BASE: "28000", GODOT_BIN: path.join(__dirname, "fake_godot.js"),
@@ -84,6 +98,32 @@ async function main() {
 
     r = await get("/healthz");
     check(r.json.ok && r.json.servers.some((s) => s.room === "public2"), "healthz lists plaza 2", JSON.stringify(r.json.servers));
+
+    // ---- 쇼: 모두 나가서 서버가 비면 (빈 서버는 새 서버에 자리를 내준다)
+    socks.splice(0).forEach((s) => s.destroy());
+    await sleep(300);
+    r = await get("/healthz");
+    check(r.json.servers.every((s) => s.players === 0), "players leaving are released at once (empty servers can stop)", JSON.stringify(r.json.servers));
+    socks.push(await hold("/show_race"));
+    await sleep(300);
+    check(/\[public\/show_race\] ARGS .*--lobby=\/lobby.*--show-next=\/s\/\{code\}\/\{next\}/.test(log),
+      "public show round 1 → winners go to a new show room, losers to the public plaza");
+    socks.push(await hold("/s/ab3cd/show_color"));
+    await sleep(300);
+    check(/\[showAB3CD\/show_color\] ARGS .*--mode=show_color.*--lobby=\/lobby.*--show-next=\/s\/AB3CD\/\{next\}/.test(log),
+      "show room round 2 → next round in the same show room, losers to the public plaza");
+    socks.push(await hold("/r/ABCD/show_final_color"));
+    await sleep(300);
+    check(/\[ABCD\/show_final_color\] ARGS .*--lobby=\/r\/ABCD\/lobby.*--show-next=none/.test(log),
+      "friend room final → everyone back to the friend room plaza");
+    check(/404/.test(await upgradeAnswer("/s/AB3CD/show_race")), "show rooms have no round 1");
+    check(/404/.test(await upgradeAnswer("/s/AB3CD/lobby")), "show rooms have no plaza");
+    check(/404/.test(await upgradeAnswer("/s/AB3CD/team_ball")), "show rooms have no plain minigames");
+    socks.splice(0).forEach((s) => s.destroy());
+    await sleep(300);
+    socks.push(await hold("/team_ball"));
+    await sleep(300);
+    check(/\[public\/team_ball\] ARGS .*--mode=team_ball/.test(log), "new minigame (team ball) runs on its own public server");
   } finally {
     socks.forEach((s) => s.destroy());
     gw.kill("SIGTERM");

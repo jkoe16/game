@@ -14,20 +14,42 @@ namespace PartyWorld.Modes
             public int MaxPlayers;
         }
 
-        public static readonly Dictionary<string, Info> Modes = new Dictionary<string, Info>
+        public static readonly Dictionary<string, Info> Modes = BuildModes();
+
+        static Dictionary<string, Info> BuildModes()
         {
-            { "lobby", new Info { MapId = "lobby_plaza", Port = 7777, MaxPlayers = 24 } },
-            { "obstacle_race", new Info { MapId = "race_course", Port = 7781, MaxPlayers = 8 } },
-            { "survival", new Info { MapId = "survival_arena", Port = 7782, MaxPlayers = 8 } },
-            { "racing", new Info { MapId = "race_track", Port = 7783, MaxPlayers = 8 } },
-            { "coop", new Info { MapId = "coop_rooms", Port = 7784, MaxPlayers = 8 } },
-            { "party", new Info { MapId = "coin_arena", Port = 7785, MaxPlayers = 8 } },
-        };
+            var m = new Dictionary<string, Info>
+            {
+                { "lobby", new Info { MapId = "lobby_plaza", Port = 7777, MaxPlayers = 24 } },
+                { "obstacle_race", new Info { MapId = "race_course", Port = 7781, MaxPlayers = 8 } },
+                { "survival", new Info { MapId = "survival_arena", Port = 7782, MaxPlayers = 8 } },
+                { "racing", new Info { MapId = "race_track", Port = 7783, MaxPlayers = 8 } },
+                { "coop", new Info { MapId = "coop_rooms", Port = 7784, MaxPlayers = 8 } },
+                { "party", new Info { MapId = "coin_arena", Port = 7785, MaxPlayers = 8 } },
+                { "color_floor", new Info { MapId = "color_grid", Port = 7786, MaxPlayers = 8 } },
+                { "memory_tiles", new Info { MapId = "memory_grid", Port = 7787, MaxPlayers = 8 } },
+                { "ribbon_tag", new Info { MapId = "tag_garden", Port = 7788, MaxPlayers = 8 } },
+                { "team_ball", new Info { MapId = "ball_field", Port = 7789, MaxPlayers = 8 } },
+            };
+            // 쇼 단계: 빌려 온 미니게임의 맵을 쓰고 포트만 따로 (7791~7799)
+            foreach (ShowPlan.Stage s in ShowPlan.Stages)
+            {
+                m[s.Id] = new Info { MapId = m[s.BaseMode].MapId, Port = s.Port, MaxPlayers = 8 };
+            }
+            return m;
+        }
 
         public static bool Has(string modeId) => Modes.ContainsKey(modeId);
 
         public static GameMode CreateMode(string modeId)
         {
+            ShowPlan.Stage stage = ShowPlan.Get(modeId);
+            if (stage != null)
+            {
+                GameMode mode = CreateMode(stage.BaseMode);
+                mode.Show = stage;
+                return mode;
+            }
             switch (modeId)
             {
                 case "lobby": return new LobbyMode();
@@ -36,6 +58,10 @@ namespace PartyWorld.Modes
                 case "racing": return new RacingMode();
                 case "coop": return new CoopMode();
                 case "party": return new PartyCoinsMode();
+                case "color_floor": return new ColorFloorMode();
+                case "memory_tiles": return new MemoryTilesMode();
+                case "ribbon_tag": return new RibbonTagMode();
+                case "team_ball": return new TeamBallMode();
                 default: return null;
             }
         }
@@ -54,6 +80,10 @@ namespace PartyWorld.Modes
                 case "race_track": map = go.AddComponent<RaceTrackMap>(); break;
                 case "coop_rooms": map = go.AddComponent<CoopRoomsMap>(); break;
                 case "coin_arena": map = go.AddComponent<CoinArenaMap>(); break;
+                case "color_grid": map = go.AddComponent<ColorGridMap>(); break;
+                case "memory_grid": map = go.AddComponent<MemoryGridMap>(); break;
+                case "tag_garden": map = go.AddComponent<TagGardenMap>(); break;
+                case "ball_field": map = go.AddComponent<BallFieldMap>(); break;
                 default:
                     Object.Destroy(go);
                     return null;

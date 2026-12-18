@@ -36,7 +36,10 @@
 
 ### 패킷 형식
 - 입력: `[count:u8] + count × [seq:u32, move_x:s8, move_z:s8, flags:u8]` (입력당 7바이트)
-- 스냅샷: `[tick:u32, count:u8] + count × [id:s32, pos:3×f32, vel:3×f32, yaw:f32, air:f32, flags:u8, ack:u32]` (플레이어당 41바이트)
+- 스냅샷 (Godot 판): `[tick:u32, count:u8] + count × [id:s32, pos:3×f32, vel:3×f32, yaw:f32, air:f32, flags:u8, ack:u32]` (플레이어당 41바이트)
+- 스냅샷 (Unity 판, 프로토콜 101): `[type:u8, tick:u32, count:u8] + count × [id:u32, mask:u8, pos:3×f32, yaw:f32, flags:u8, mover:i8]` 뒤에
+  mask가 켠 값만 `[vel:3×f32][air][stun][boost][jumpBoost][shield][ack:u32, ackTick:u32]`. 0인 값은 싣지 않는다 (손실 없음).
+  가만히 선 봇 23바이트, 가만히 선 사람 31바이트, 걷는 사람 43~47바이트 (프로토콜 100은 늘 62바이트). 구현: `unity/Assets/Scripts/Net/NetCodec.cs`
 - 8인 기준 스냅샷 ≈ 333B × 30Hz ≈ 10 KB/s/클라이언트. ⬜ 추후 위치 16비트 양자화·델타 압축으로 1/3 수준 목표.
 
 ## 4. 입장 절차 ✅

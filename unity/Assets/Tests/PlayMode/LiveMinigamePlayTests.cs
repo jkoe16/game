@@ -52,7 +52,7 @@ namespace PartyWorld.Tests
         }
 
         [UnityTest, Timeout(600000)] // 판 끝까지 보면 레이싱·협동은 3분을 넘는다
-        public IEnumerator TwoPlayersStartMinigamesOnLiveServer([Values("obstacle_race", "survival", "racing", "coop", "party")] string mode)
+        public IEnumerator TwoPlayersStartMinigamesOnLiveServer([Values("obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball")] string mode)
         {
             if (!FirebaseConfig.Default.IsReady) Assert.Ignore("Firebase 설정 없음");
             if (!Selected(mode)) Assert.Ignore("LIVE_MODES 에 없음");
@@ -103,7 +103,7 @@ namespace PartyWorld.Tests
             Task<AuthResult> login = auth.SignInAnonymous();
             yield return Await(login);
             var problems = new List<string>();
-            foreach (string mode in new[] { "obstacle_race", "survival", "racing", "coop", "party" })
+            foreach (string mode in new[] { "obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball" })
             {
                 Task<GatewayApi.Answer> room = GatewayApi.CreateRoom(NetConfig.CloudUrl, new System.Random());
                 yield return WaitUntil(() => room.IsCompleted, 30f);

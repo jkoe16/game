@@ -664,6 +664,30 @@ namespace PartyWorld.Game
             RaceProps.Apply(st);
         }
 
+        /// <summary>
+        /// 화면 위쪽 안내 한 줄 (경기 중에만): 맵이 정하는 것(부른 색, 팀 점수) 또는 리본 뺏기의 내 할 일. null = 없음
+        /// </summary>
+        public string HudLine(out Color color)
+        {
+            color = new Color(1f, 0.92f, 0.5f);
+            if (_map == null || ModeState == null || Auth.MiniJson.Str(ModeState, "phase") != "playing") return null;
+            int tick = Mathf.RoundToInt(_serverTickEst);
+            string line = _map.HudLine(tick);
+            if (line != null)
+            {
+                color = _map.HudColor(tick);
+                return line;
+            }
+            Dictionary<string, object> extra = Auth.MiniJson.Obj(ModeState, "extra");
+            if (extra == null || !(extra.TryGetValue("ribbons", out object ro) && ro is List<object> ribbons)) return null;
+            if (ribbons.Exists(o => Convert.ToInt32(o) == MyId))
+            {
+                color = new Color(1f, 0.55f, 0.75f);
+                return "리본을 지켜요! 끝날 때 가지고 있으면 승리";
+            }
+            return "리본 단 사람을 밀쳐서(E) 뺏어요!";
+        }
+
         public JellyProps Jellies { get; private set; }
 
         void ApplyJellies(Dictionary<string, object> st)
@@ -703,9 +727,19 @@ namespace PartyWorld.Game
             BombHolder = extra != null ? (int)Auth.MiniJson.Long(extra, "bomb") : 0;
             int leader = extra != null ? (int)Auth.MiniJson.Long(extra, "leader") : 0;
             BombLeft = BombHolder != 0 ? Mathf.Max(0f, (Auth.MiniJson.Long(extra, "bomb_end") - LatestTick) / 60f) : -1f;
-            if (_localVisual != null) _localVisual.SetHeadProp(BombHolder == MyId ? BombLeft : -1f, leader == MyId);
+            List<object> ribbons = extra != null && extra.TryGetValue("ribbons", out object ro) ? ro as List<object> : null;
+            bool teams = extra != null && extra.ContainsKey("ball");
+            Dictionary<string, object> players = teams ? Auth.MiniJson.Obj(ModeState, "players") : null;
+            int Mark(int id)
+            {
+                if (ribbons != null && ribbons.Exists(o => Convert.ToInt32(o) == id)) return HeadProp.MarkRibbon;
+                if (players == null) return HeadProp.MarkNone;
+                Dictionary<string, object> p = Auth.MiniJson.Obj(players, id.ToString());
+                return p == null ? HeadProp.MarkNone : Auth.MiniJson.Long(p, "team") == 0 ? HeadProp.MarkRed : HeadProp.MarkBlue;
+            }
+            if (_localVisual != null) _localVisual.SetHeadProp(BombHolder == MyId ? BombLeft : -1f, leader == MyId, Mark(MyId));
             foreach (RemotePlayer r in _remotes.Values)
-                if (r.Visual != null) r.Visual.SetHeadProp(BombHolder == r.PeerId ? BombLeft : -1f, leader == r.PeerId);
+                if (r.Visual != null) r.Visual.SetHeadProp(BombHolder == r.PeerId ? BombLeft : -1f, leader == r.PeerId, Mark(r.PeerId));
             // 내가 들고 있으면 1초마다, 3초 남으면 누구 것이든 빠르게 째깍
             int beat = BombHolder == 0 ? 0 : Mathf.CeilToInt(BombLeft * (BombLeft <= 3f ? 3f : 1f));
             if (beat != _bombTick && beat > 0 && (BombHolder == MyId || BombLeft <= 3f)) Sound.GameAudio.Play(Sound.Sfx.Tick, BombHolder == MyId ? 0.9f : 0.35f);

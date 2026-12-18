@@ -133,7 +133,7 @@ namespace PartyWorld.Modes
         protected virtual bool IsWin(Entry e, int rank) => rank == 1;
         /// <summary>모드 고유 공개 상태 (문, 코인 등)</summary>
         protected virtual Dictionary<string, object> ExtraState() => new Dictionary<string, object>();
-        protected virtual string[] EventPool => new[] { "아이템 폭풍", "부스트 출발", "보호막 출발", BrawlEvent };
+        public virtual string[] EventPool => new[] { "아이템 폭풍", "부스트 출발", "보호막 출발", BrawlEvent, ChaosRules.LowGravity, ChaosRules.Slippery, ChaosRules.Gust, ChaosRules.BigHead };
         protected virtual void InitEntry(Entry e) { }
         protected virtual void OnReset() { }
 
@@ -154,6 +154,10 @@ namespace PartyWorld.Modes
             { "보호막 출발", "모두 6초 보호막으로 출발!" },
             { "황금 러시", "황금 별이 10초마다 나타나요!" },
             { BrawlEvent, "밀치기가 더 세고 두 배 자주 나가요!" },
+            { ChaosRules.LowGravity, "중력이 약해져요! 붕붕 높이 뛰어요" },
+            { ChaosRules.Slippery, "바닥이 빙판처럼 미끄러워요!" },
+            { ChaosRules.Gust, "예고 뒤 센 바람이 불어요!" },
+            { ChaosRules.BigHead, "모두 머리가 두 배!" },
         };
 
         /// <summary>쇼: 통과자가 다 정해져서 판을 일찍 끝내도 되는지 (레이스 = 통과 인원만큼 완주, 생존 = 남은 사람이 통과 인원 이하)</summary>
@@ -195,7 +199,8 @@ namespace PartyWorld.Modes
         public bool CanShove(int peerId) =>
             AllowShove && (Phase == "playing" || Phase == "waiting")
             && Entries.TryGetValue(peerId, out Entry me) && me.Status == ShoveStatus
-            && (!_shoveReady.TryGetValue(peerId, out int ready) || Tick >= ready - ShoveGrace);
+            && (!_shoveReady.TryGetValue(peerId, out int ready) || Tick >= ready - ShoveGrace)
+            && Map.ShoveOpen(Tick);
 
         protected bool IsShoveSafe(int peerId) => _shoveSafe.TryGetValue(peerId, out int safe) && Tick < safe;
 
@@ -436,6 +441,7 @@ namespace PartyWorld.Modes
             foreach (Vector3 p in Map.ItemSpawns) Items.Add(new[] { p.x, p.y, p.z, 1f, BoxKind() });
             string[] pool = EventPool;
             Event = pool.Length > 0 ? pool[Rng.Next(pool.Length)] : "";
+            ChaosRules.Apply(Map, Event);
             if (Event != "")
             {
                 ApplyEvent(Event);
@@ -650,6 +656,7 @@ namespace PartyWorld.Modes
             Items.Clear();
             ClearRaceProps();
             Event = "";
+            ChaosRules.Apply(Map, Event);
             foreach (Entry e in Entries.Values)
             {
                 e.Status = "waiting";

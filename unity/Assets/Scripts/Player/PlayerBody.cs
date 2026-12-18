@@ -95,8 +95,8 @@ namespace PartyWorld.Player
             bool onFloor = OnFloor;
 
             Vector2 horiz = MovementMath.StepHorizontal(new Vector2(Velocity.x, Velocity.z), move, onFloor,
-                StunTime > 0f, BoostTime > 0f, delta);
-            float vy = MovementMath.StepVertical(Velocity.y, onFloor, wantJump, JumpBoostTime > 0f, ref AirTime, delta);
+                StunTime > 0f, BoostTime > 0f, delta, World != null ? World.GroundGrip : 1f);
+            float vy = MovementMath.StepVertical(Velocity.y, onFloor, wantJump, JumpBoostTime > 0f, ref AirTime, delta, World != null ? World.GravityScale : 1f);
             FacingYaw = MovementMath.FacingYaw(move, FacingYaw);
 
             Vector3 start = transform.position;

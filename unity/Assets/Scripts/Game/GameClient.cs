@@ -457,6 +457,7 @@ namespace PartyWorld.Game
             if (before != "countdown" && Auth.MiniJson.Str(st, "phase") == "countdown") FaceStart(); // 출발선에 다시 세워졌다
             _map.RoundStartTick = (int)Auth.MiniJson.Long(st, "round_start_tick");
             _map.ApplyModeState(st);
+            ChaosRules.Apply(_map, Auth.MiniJson.Str(Auth.MiniJson.Obj(st, "extra"), "event"));
             var items = new List<float[]>();
             Dictionary<string, object> extra = Auth.MiniJson.Obj(st, "extra");
             if (extra != null && extra.TryGetValue("items", out object io) && io is List<object> list)
@@ -532,7 +533,8 @@ namespace PartyWorld.Game
                 if (mode == "" || mode == "lobby") return false;
                 string phase = Auth.MiniJson.Str(ModeState, "phase");
                 Dictionary<string, object> me = MyState;
-                return (phase == "playing" || phase == "waiting") && Auth.MiniJson.Str(me, "status") == phase;
+                return (phase == "playing" || phase == "waiting") && Auth.MiniJson.Str(me, "status") == phase
+                    && (_map == null || _map.ShoveOpen(Mathf.RoundToInt(_serverTickEst)));
             }
         }
 

@@ -32,7 +32,7 @@ namespace PartyWorld.Modes
         public override string ModeId => "coop";
         public override string Title => "협동 미션";
         public override string RulesText => $"빛나는 발판 {Required}개를 동시에 밟고 버텨요! 몰려오는 젤리 몬스터는 밀치기(E)로 날려요. 2·3번 방은 빛나는 발판이 바뀌고, 막대는 점프로 넘어요. 빨리 깰수록 보너스";
-        protected override string[] EventPool => new[] { "부스트 출발", "보호막 출발" };
+        public override string[] EventPool => new[] { "부스트 출발", "보호막 출발", ChaosRules.LowGravity, ChaosRules.BigHead };
 
         CoopRoomsMap Rooms => (CoopRoomsMap)Map;
 

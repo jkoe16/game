@@ -285,6 +285,9 @@ namespace PartyWorld.Maps
             return c.Target >= 0 && (c.Step == Step.Warn || c.Step == Step.Drop) ? Colors[c.Target] : base.HudColor(tick);
         }
 
+        /// <summary>첫 색을 부르기 전(소개)에는 밀치기 없음: 시작하자마자 밀려 떨어지지 않게</summary>
+        public override bool ShoveOpen(int tick) => CallAt(tick).Step != Step.Intro;
+
         public override Vector3? GetBotTarget(Vector3 pos, Dictionary<string, object> state, int myId)
         {
             float a = (((myId % 8) + 8) % 8) / 8f * Mathf.PI * 2f;

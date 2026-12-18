@@ -285,6 +285,69 @@ namespace PartyWorld.Tests
             Assert.LessOrEqual(Mathf.Abs(m.BallPos.x), BallFieldMap.HalfWidth);
         }
 
+        // ------------------------------------------------------------------ 대소동 규칙 · 타일 소개 시간
+
+        [Test]
+        public void TileGamesHaveNoShovingDuringTheIntro()
+        {
+            // 판 시작 직후 봇끼리 밀어 소개 중에 떨어지던 문제: 첫 색을 부르기 전에는 밀치기가 없다
+            var host = new Host();
+            GameMode m = Start("color_floor", 2, host);
+            host.Pos[1] = new Vector3(0f, 0.5f, 0f);
+            host.Pos[2] = new Vector3(0f, 0.5f, 0.5f);
+            Assert.IsNull(m.Shove(1, 0f), "소개 중에는 밀치기 없음");
+            Step(m, 160);
+            Assert.IsNotNull(m.Shove(1, 0f), "소개가 끝나면 밀칠 수 있다");
+        }
+
+        [Test]
+        public void ChaosRulesSetAndResetTheMap()
+        {
+            GameMap map = MakeMap("race_course");
+            ChaosRules.Apply(map, ChaosRules.LowGravity);
+            Assert.AreEqual(0.45f, map.GravityScale, 0.0001f);
+            ChaosRules.Apply(map, ChaosRules.Slippery);
+            Assert.AreEqual(1f, map.GravityScale, 0.0001f, "다른 이벤트로 바뀌면 저중력은 꺼진다");
+            Assert.AreEqual(0.12f, map.GroundGrip, 0.0001f);
+            ChaosRules.Apply(map, ChaosRules.Gust);
+            Assert.IsTrue(map.Gusts);
+            ChaosRules.Apply(map, ChaosRules.BigHead);
+            Assert.IsTrue(map.BigHeads);
+            Assert.IsFalse(map.Gusts);
+            ChaosRules.Apply(map, "");
+            Assert.AreEqual(1f, map.GravityScale);
+            Assert.AreEqual(1f, map.GroundGrip);
+            Assert.IsFalse(map.BigHeads);
+        }
+
+        [Test]
+        public void ChaosResetsWhenTheRoundEnds()
+        {
+            var host = new Host();
+            GameMode m = Start("survival", 2, host, 1f);
+            m.Event = ChaosRules.LowGravity;
+            ChaosRules.Apply(m.Map, m.Event);
+            Assert.AreEqual(0.45f, m.Map.GravityScale, 0.0001f);
+            for (int i = 0; i < 10 * 60 && m.Map.GravityScale != 1f; i++) Step(m);
+            Assert.AreEqual(1f, m.Map.GravityScale, "판이 끝나면 배율이 돌아온다");
+        }
+
+        [Test]
+        public void EventPoolsLeaveOutChaosThatBreaksTheGame()
+        {
+            foreach (string id in new[] { "color_floor", "memory_tiles", "coop" })
+            {
+                string[] pool = ModeRegistry.CreateMode(id).EventPool;
+                CollectionAssert.DoesNotContain(pool, ChaosRules.Slippery, id);
+                CollectionAssert.DoesNotContain(pool, ChaosRules.Gust, id);
+            }
+            CollectionAssert.DoesNotContain(ModeRegistry.CreateMode("survival").EventPool, ChaosRules.Gust, "생존전은 자체 돌풍");
+            foreach (string ev in new[] { ChaosRules.LowGravity, ChaosRules.Slippery, ChaosRules.Gust, ChaosRules.BigHead })
+            {
+                CollectionAssert.Contains(ModeRegistry.CreateMode("obstacle_race").EventPool, ev);
+            }
+        }
+
         [Test]
         public void ShowBallLetsTheBestLoserThroughLikeOtherThirdRoundGames()
         {

@@ -32,7 +32,7 @@ namespace PartyWorld.Modes
         public override string ModeId => "team_ball";
         public override string Title => "팀 공놀이";
         public override string RulesText => "커다란 공을 상대 골대에 넣어요! 몸으로 밀면 굴러가고, 밀치기(E)는 세게 차요. 골이 많은 팀이 이겨요.";
-        protected override string[] EventPool => new[] { "부스트 출발", BrawlEvent };
+        public override string[] EventPool => new[] { "부스트 출발", BrawlEvent, ChaosRules.LowGravity, ChaosRules.Slippery, ChaosRules.BigHead };
 
         BallFieldMap Field => (BallFieldMap)Map;
 

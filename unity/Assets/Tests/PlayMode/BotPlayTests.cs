@@ -146,6 +146,21 @@ namespace PartyWorld.Tests
             Assert.Less(bot.Score, 10, "밀치면 보물을 쏟는다");
         }
 
+        [UnityTest]
+        public IEnumerator ClientTurnsChaosOnFromModeState()
+        {
+            // 늦게 들어온 사람도 상태 메시지 하나로 서버와 같은 배율로 예측한다
+            GameClient c = Offline("obstacle_race");
+            yield return WaitUntil(() => c.GetComponent<OfflineHost>() != null && c.LocalBody != null && c.LocalBody.World != null, 5f);
+            Dictionary<string, object> st = c.GetComponent<OfflineHost>().Mode.PublicState();
+            ((Dictionary<string, object>)st["extra"])["event"] = ChaosRules.LowGravity;
+            c.ApplyModeState(st);
+            Assert.AreEqual(0.45f, c.LocalBody.World.GravityScale, 0.0001f);
+            ((Dictionary<string, object>)st["extra"])["event"] = "";
+            c.ApplyModeState(st);
+            Assert.AreEqual(1f, c.LocalBody.World.GravityScale, 0.0001f);
+        }
+
         /// <summary>균형 확인용: 가만히 있는 사람 1명 + 봇 3으로 한 판을 빠르게 돌려 결과를 적는다</summary>
         [UnityTest, Explicit, Timeout(400000)]
         public IEnumerator BalanceReport([Values("obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball")] string id)

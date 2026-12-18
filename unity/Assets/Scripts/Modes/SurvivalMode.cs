@@ -31,6 +31,8 @@ namespace PartyWorld.Modes
         public SurvivalMode() { RoundTicks = 100 * 60; }
 
         public override string ModeId => "survival";
+        /// <summary>돌풍은 이 경기장이 이미 따로 분다 (겹치지 않게 뺀다)</summary>
+        public override string[] EventPool => new[] { "아이템 폭풍", "부스트 출발", "보호막 출발", BrawlEvent, ChaosRules.LowGravity, ChaosRules.Slippery, ChaosRules.BigHead };
         public override string Title => "최후의 생존자";
         public override string RulesText => "폭탄을 들면 밀쳐서(E) 남에게 넘겨요! 터지면 멀리 날아가요. 흔들리는 타일은 피하고, 돌풍엔 반대로 걸어요. 빨간 막대는 점프·파란 막대는 점프 금지! 목숨 " + StartLives + "개";
 

@@ -37,7 +37,7 @@ namespace PartyWorld.Modes
         public override string ModeId => "party";
         public override string Title => "보물 수집";
         public override string RulesText => "금화 1 · 보석 3 · 가운데 별 5 · 숨은 전설 상자 10점! 이어서 주우면 5콤보마다 +3점. 상대를 밀치면(E) 보물을 쏟아요! 왕관 쓴 1등은 절반이나 쏟아요. 높은 발판과 마지막 20초는 2배!";
-        protected override string[] EventPool => new[] { "아이템 폭풍", "부스트 출발", "보호막 출발", "황금 러시", BrawlEvent };
+        public override string[] EventPool => new[] { "아이템 폭풍", "부스트 출발", "보호막 출발", "황금 러시", BrawlEvent, ChaosRules.LowGravity, ChaosRules.Slippery, ChaosRules.Gust, ChaosRules.BigHead };
 
         CoinArenaMap Arena => (CoinArenaMap)Map;
 

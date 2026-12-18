@@ -21,7 +21,7 @@ namespace PartyWorld.Modes
 
         /// <summary>좁은 타일 위라 조금 약하게 (그래도 떨어뜨릴 수는 있다)</summary>
         protected override float ShovePower => 9f;
-        protected override string[] EventPool => new[] { "부스트 출발", "보호막 출발", BrawlEvent };
+        public override string[] EventPool => new[] { "부스트 출발", "보호막 출발", BrawlEvent, ChaosRules.LowGravity, ChaosRules.BigHead };
 
         protected override void InitEntry(Entry e) => e.Data["out_tick"] = 0;
 

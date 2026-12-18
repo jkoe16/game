@@ -92,6 +92,45 @@ namespace PartyWorld.Tests
             Assert.AreEqual(1.92f, apex, 0.1f);
         }
 
+        static float JumpApex(float gravityScale)
+        {
+            float air = 0f;
+            float vy = MovementMath.StepVertical(0f, true, true, false, ref air, Dt, gravityScale);
+            float y = vy * Dt, apex = y;
+            for (int i = 0; i < 400 && vy > -1f; i++)
+            {
+                vy = MovementMath.StepVertical(vy, false, false, false, ref air, Dt, gravityScale);
+                y += vy * Dt;
+                apex = Mathf.Max(apex, y);
+            }
+            return apex;
+        }
+
+        [Test]
+        public void LowGravityJumpsHigher()
+        {
+            Assert.Greater(JumpApex(0.45f) / JumpApex(1f), 1.8f, "저중력: 같은 점프로 훨씬 높이");
+            Assert.AreEqual(1.92f, JumpApex(1f), 0.1f, "기본 배율은 그대로");
+        }
+
+        [Test]
+        public void SlipperyFloorKeepsSliding()
+        {
+            float Slide(float grip)
+            {
+                var v = new Vector2(MovementMath.WalkSpeed, 0f);
+                float d = 0f;
+                for (int i = 0; i < 30; i++)
+                {
+                    v = MovementMath.StepHorizontal(v, Vector2.zero, true, false, false, Dt, grip);
+                    d += v.magnitude * Dt;
+                }
+                return d;
+            }
+            Assert.Greater(Slide(0.12f), 1f, "미끄러운 바닥: 키를 떼도 0.5초에 1m 넘게 미끄러진다");
+            Assert.Less(Slide(1f), 0.1f, "기본 바닥은 바로 선다");
+        }
+
         [Test]
         public void CoyoteJumpOnlyJustAfterLeavingGround()
         {

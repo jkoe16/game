@@ -21,7 +21,7 @@ namespace PartyWorld.Modes
         public override string ModeId => "ribbon_tag";
         public override string Title => "리본 뺏기";
         public override string RulesText => "리본 단 사람을 밀쳐서(E) 리본을 뺏어요! 끝날 때 리본을 가진 사람이 이겨요. 뺏은 뒤 2초는 안전해요.";
-        protected override string[] EventPool => new[] { "부스트 출발", "아이템 폭풍", BrawlEvent };
+        public override string[] EventPool => new[] { "부스트 출발", "아이템 폭풍", BrawlEvent, ChaosRules.LowGravity, ChaosRules.Slippery, ChaosRules.Gust, ChaosRules.BigHead };
         /// <summary>정원 안에서는 잘 밀리게</summary>
         protected override float ShovePower => 11f;
 

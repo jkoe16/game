@@ -31,15 +31,17 @@ namespace PartyWorld.Player
         public const float FloorMaxAngle = 46f;
 
         /// <summary>수평 속도 한 틱 계산. horiz/move의 x = 월드 X, y = 월드 Z.</summary>
-        public static Vector2 StepHorizontal(Vector2 horiz, Vector2 move, bool onFloor, bool stunned, bool boosted, float delta)
+        public static Vector2 StepHorizontal(Vector2 horiz, Vector2 move, bool onFloor, bool stunned, bool boosted, float delta, float grip = 1f)
         {
             bool moving = move.sqrMagnitude > 0.0001f;
+            // 미끄러운 바닥: 가속은 grip 배, 브레이크는 그 절반 (빙판처럼 서기가 더 어렵다)
+            float brake = grip < 1f ? grip * 0.5f : 1f;
             float topSpeed = WalkSpeed * (boosted ? BoostMult : 1f);
             // 최고 속도를 넘은 경우(부스트 끝 등)에만 최고 속도까지 감속. 0.05 여유가 없으면 부동소수 오차로
             // 이 분기에 걸려 키를 떼도 계속 미끄러진다. 키를 뗐으면 아래 정지 감속을 쓴다.
             if (horiz.magnitude > topSpeed + 0.05f && !stunned && onFloor && moving)
             {
-                return Vector2.ClampMagnitude(horiz, Mathf.Max(topSpeed, horiz.magnitude - DecelGround * delta));
+                return Vector2.ClampMagnitude(horiz, Mathf.Max(topSpeed, horiz.magnitude - DecelGround * brake * delta));
             }
             if (stunned)
             {
@@ -51,15 +53,15 @@ namespace PartyWorld.Player
                 // 입력 방향으로는 가속 → 90° 꺾을 때도 비스듬히 미끄러지거나 속도가 푹 꺼지지 않는다.
                 Vector2 dir = move.normalized;
                 float along = Vector2.Dot(horiz, dir);
-                Vector2 side = Vector2.MoveTowards(horiz - dir * along, Vector2.zero, DecelGround * delta);
-                along = Mathf.MoveTowards(along, move.magnitude * topSpeed, (along >= 0f ? AccelGround : DecelGround) * delta);
+                Vector2 side = Vector2.MoveTowards(horiz - dir * along, Vector2.zero, DecelGround * brake * delta);
+                along = Mathf.MoveTowards(along, move.magnitude * topSpeed, (along >= 0f ? AccelGround * grip : DecelGround * brake) * delta);
                 return dir * along + side;
             }
-            return Vector2.MoveTowards(horiz, move * topSpeed, (onFloor ? DecelStop : AccelAir) * delta);
+            return Vector2.MoveTowards(horiz, move * topSpeed, (onFloor ? DecelStop * brake : AccelAir) * delta);
         }
 
         /// <summary>세로 속도와 공중 시간 한 틱 계산 (중력, 코요테 점프).</summary>
-        public static float StepVertical(float vy, bool onFloor, bool wantJump, bool jumpBoosted, ref float airTime, float delta)
+        public static float StepVertical(float vy, bool onFloor, bool wantJump, bool jumpBoosted, ref float airTime, float delta, float gravityScale = 1f)
         {
             if (onFloor)
             {
@@ -69,7 +71,7 @@ namespace PartyWorld.Player
             else
             {
                 airTime += delta;
-                vy = Mathf.Max(vy - Gravity * delta, -MaxFallSpeed);
+                vy = Mathf.Max(vy - Gravity * gravityScale * delta, -MaxFallSpeed * gravityScale);
             }
             if (wantJump && airTime <= CoyoteTime)
             {

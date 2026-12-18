@@ -79,7 +79,10 @@ namespace PartyWorld.CameraRig
         float _lastStun;
 
         /// <summary>화면 흔들림 (0.1 약함 ~ 0.4 셈). 금방 잦아든다.</summary>
-        public void Shake(float amount) => _shake = Mathf.Max(_shake, amount);
+        public void Shake(float amount)
+        {
+            if (Game.Options.CameraShake) _shake = Mathf.Max(_shake, amount);
+        }
 
         /// <summary>맞으면 흔들리고, 속도 UP 동안은 시야가 넓어져 빠르게 느껴진다</summary>
         void UpdateFeel(float delta)

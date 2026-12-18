@@ -9,10 +9,12 @@ namespace PartyWorld.Game
     public static class Options
     {
         public const int MinLookSpeed = 1, MaxLookSpeed = 10, DefaultLookSpeed = 5;
-        const string LookKey = "look_speed", QualityKey = "graphics_quality";
+        const string LookKey = "look_speed", QualityKey = "graphics_quality", ShakeKey = "camera_shake";
 
         public static int LookSpeed { get; private set; } = DefaultLookSpeed;
         public static GraphicsQuality Quality { get; private set; } = GraphicsQuality.Auto;
+        /// <summary>넘어지거나 부딪힐 때 화면 흔들림 (어지러운 사람은 끈다)</summary>
+        public static bool CameraShake { get; private set; } = true;
 
         /// <summary>시점 회전에 곱할 값: 기본 5 = 1배, 한 칸에 1.25배씩</summary>
         public static float LookFactor(int speed) => Mathf.Pow(1.25f, speed - DefaultLookSpeed);
@@ -22,12 +24,20 @@ namespace PartyWorld.Game
             LookSpeed = Mathf.Clamp(PlayerPrefs.GetInt(LookKey, DefaultLookSpeed), MinLookSpeed, MaxLookSpeed);
             int q = PlayerPrefs.GetInt(QualityKey, 0);
             Quality = q == (int)GraphicsQuality.Light || q == (int)GraphicsQuality.Sharp ? (GraphicsQuality)q : GraphicsQuality.Auto;
+            CameraShake = PlayerPrefs.GetInt(ShakeKey, 1) != 0;
         }
 
         public static void SetLookSpeed(int speed)
         {
             LookSpeed = Mathf.Clamp(speed, MinLookSpeed, MaxLookSpeed);
             PlayerPrefs.SetInt(LookKey, LookSpeed);
+            PlayerPrefs.Save();
+        }
+
+        public static void SetCameraShake(bool on)
+        {
+            CameraShake = on;
+            PlayerPrefs.SetInt(ShakeKey, on ? 1 : 0);
             PlayerPrefs.Save();
         }
 

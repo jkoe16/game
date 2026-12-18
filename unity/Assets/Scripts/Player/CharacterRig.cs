@@ -303,6 +303,60 @@ namespace PartyWorld.Player
         /// <summary>넘어진 동안인지. 공중에서는 날아가는 쪽으로 데굴데굴 구르고, 땅에서는 뒤로 누웠다가 일어난다</summary>
         public void SetStunned(bool stunned) => _stunned = stunned;
 
+        // 넘어짐 연출: 찌그러졌다 늘어나는 출렁임(0.35초)과 머리 위를 도는 별 3개 (넘어진 동안만)
+        const float SquashSeconds = 0.35f;
+        float _squashTime = -1f, _squashAmount = 1f, _starAngle;
+        Transform _stars;
+
+        /// <summary>넘어지기 시작: 크게 출렁이고 별이 돈다</summary>
+        public void OnKnocked()
+        {
+            _squashTime = 0f;
+            _squashAmount = 1f;
+        }
+
+        /// <summary>넘어진 채 땅에 닿음: 한 번 더 작게 출렁</summary>
+        public void OnLanded()
+        {
+            _squashTime = 0f;
+            _squashAmount = 0.6f;
+        }
+
+        void ApplySquash(float dt)
+        {
+            if (_squashTime >= 0f)
+            {
+                _squashTime += dt;
+                float t = _squashTime / SquashSeconds;
+                Vector3 flat = new Vector3(1.25f, 0.7f, 1.25f), tall = new Vector3(0.85f, 1.2f, 0.85f), k;
+                if (t < 0.3f) k = Vector3.Lerp(Vector3.one, flat, t / 0.3f);
+                else if (t < 0.65f) k = Vector3.Lerp(flat, tall, (t - 0.3f) / 0.35f);
+                else k = Vector3.Lerp(tall, Vector3.one, Mathf.Clamp01((t - 0.65f) / 0.35f));
+                k = Vector3.LerpUnclamped(Vector3.one, k, _squashAmount);
+                _parts[Rig].localScale = Vector3.Scale(_parts[Rig].localScale, k);
+                if (t >= 1f) _squashTime = -1f;
+            }
+            if (_stunned && _stars == null) BuildStars();
+            if (_stars == null) return;
+            _stars.gameObject.SetActive(_stunned);
+            if (!_stunned) return;
+            _starAngle = (_starAngle + 360f * 1.5f * dt) % 360f;
+            _stars.localRotation = Quaternion.Euler(0f, _starAngle, 0f);
+        }
+
+        void BuildStars()
+        {
+            _stars = new GameObject("DizzyStars").transform;
+            _stars.SetParent(_parts[Head], false);
+            _stars.localPosition = new Vector3(0f, 0.55f, 0f);
+            Material gold = Mat(new Color(1f, 0.86f, 0.25f));
+            for (int i = 0; i < 3; i++)
+            {
+                float a = i * Mathf.PI * 2f / 3f;
+                Sphere(_stars, 0.07f, new Vector3(Mathf.Cos(a) * 0.35f, 0f, Mathf.Sin(a) * 0.35f), Vector3.one, gold);
+            }
+        }
+
         void ApplyTumble(float dt)
         {
             if (_stunned && !_grounded)
@@ -405,6 +459,7 @@ namespace PartyWorld.Player
             _parts[Head].localScale *= _headScale;
             ApplyShove(dt);
             ApplyTumble(dt);
+            ApplySquash(dt);
             UpdateBlink(dt);
             UpdateShadow();
         }

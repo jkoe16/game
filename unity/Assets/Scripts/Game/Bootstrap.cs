@@ -627,6 +627,12 @@ namespace PartyWorld.Game
                 bool on = (int)Options.Quality == i;
                 if (Button(new Rect(left + i * (each + gap), y, each, 42 * s), QualityNames[i], s, 16, on) && !on) Options.SetQuality((GraphicsQuality)i);
             }
+            y += 54 * s;
+
+            GUI.Label(new Rect(x, y, LabelWidth * s, 42 * s), "화면 흔들림", UiStyle.Label(Mathf.RoundToInt(18 * s), Color.white, TextAnchor.MiddleLeft));
+            float half = (x + w - left - gap) / 2f;
+            if (Button(new Rect(left, y, half, 42 * s), "켬", s, 16, Options.CameraShake) && !Options.CameraShake) Options.SetCameraShake(true);
+            if (Button(new Rect(left + half + gap, y, half, 42 * s), "끔", s, 16, !Options.CameraShake) && Options.CameraShake) Options.SetCameraShake(false);
             return y + 54 * s;
         }
 

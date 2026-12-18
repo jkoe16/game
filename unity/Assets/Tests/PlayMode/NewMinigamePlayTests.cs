@@ -385,6 +385,7 @@ namespace PartyWorld.Tests
                 CollectionAssert.DoesNotContain(pool, ChaosRules.Gust, id);
             }
             CollectionAssert.DoesNotContain(ModeRegistry.CreateMode("survival").EventPool, ChaosRules.Gust, "생존전은 자체 돌풍");
+            CollectionAssert.DoesNotContain(ModeRegistry.CreateMode("coop").EventPool, ChaosRules.LowGravity, "협동: 저중력이면 봇이 1단계에서 멈춘다");
             foreach (string ev in new[] { ChaosRules.LowGravity, ChaosRules.Slippery, ChaosRules.Gust, ChaosRules.BigHead })
             {
                 CollectionAssert.Contains(ModeRegistry.CreateMode("obstacle_race").EventPool, ev);

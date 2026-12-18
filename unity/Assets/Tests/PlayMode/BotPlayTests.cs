@@ -105,7 +105,9 @@ namespace PartyWorld.Tests
             AddClient(s, "혼자온사람");
             yield return WaitUntil(() => s.Mode.Phase == "playing", 12f);
             Assert.AreEqual(3, ((CoopMode)s.Mode).Required, "한 명은 젤리를 막는다");
+            string ev = s.Mode.Event;
             yield return WaitUntil(() => s.Mode.Phase == "results", 150f);
+            Debug.Log($"[BALANCE] coop event={ev} success={((CoopMode)s.Mode).Success} stage={((CoopMode)s.Mode).Stage}");
             Assert.IsTrue(((CoopMode)s.Mode).Success, "사람 1명 + 봇 3으로 세 방을 깬다");
             Debug.Log($"[BALANCE] coop with a moving human: {(s.Mode.Tick - s.Mode.RoundStartTick) / 60f:0}s");
         }

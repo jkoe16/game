@@ -115,6 +115,42 @@ namespace PartyWorld.Player
             Game.Fx.Dust(pos, 2);
         }
 
+        bool _wasStunned, _knockGrounded = true;
+        float _yelpIn = -1f, _knockDust;
+
+        /// <summary>넘어짐 연출: 시작에 찌그러짐 + 퍽(남) + 0.05초 뒤 비명, 날아가는 동안 먼지, 넘어진 채 착지하면 철퍽</summary>
+        void UpdateKnock(Vector3 pos, bool stunned, bool grounded, float dt)
+        {
+            if (_rig == null) return;
+            float near = Nearness(pos);
+            if (stunned && !_wasStunned)
+            {
+                _rig.OnKnocked();
+                if (Body == null) Sound.GameAudio.Play(Sound.Sfx.Hit, 0.7f * near); // 내 것은 GameAudio 가 이미 낸다
+                _yelpIn = 0.05f;
+            }
+            if (_yelpIn >= 0f && (_yelpIn -= dt) < 0f) Sound.GameAudio.Play(Sound.Sfx.Yelp, 0.8f * near);
+            if (stunned && grounded && !_knockGrounded)
+            {
+                _rig.OnLanded();
+                Sound.GameAudio.Play(Sound.Sfx.Splat, near);
+            }
+            if (stunned && !grounded && (_knockDust += dt) >= 0.08f)
+            {
+                _knockDust = 0f;
+                Game.Fx.Dust(pos, 2);
+            }
+            _wasStunned = stunned;
+            _knockGrounded = grounded;
+        }
+
+        /// <summary>화면(카메라)에서 가까울수록 1, 25m 넘게 멀면 조용히</summary>
+        static float Nearness(Vector3 at)
+        {
+            Camera cam = Camera.main;
+            return cam == null ? 1f : Mathf.Clamp01(1.2f - Vector3.Distance(at, cam.transform.position) / 25f);
+        }
+
         public void PlayEmote(int id)
         {
             if (id < 0 || id >= Net.NetConfig.Emotes.Length) return;
@@ -152,6 +188,8 @@ namespace PartyWorld.Player
             }
             if (_rig != null) _rig.SetHeadScale(HeadScale);
             if (_nameTag != null) _nameTag.localPosition = new Vector3(0f, _tagHeight + (HeadScale - 1f) * 0.8f, 0f);
+            bool stunned = Body != null ? Body.StunTime > 0f : TargetStun > 0f;
+            UpdateKnock(pos, stunned, Body != null ? Body.OnFloor : TargetGrounded, dt);
             transform.position = pos;
             UpdateDust(pos, Body != null ? Body.Velocity : TargetVelocity, Body != null ? Body.OnFloor : TargetGrounded, dt);
             _yaw = Mathf.LerpAngle(_yaw, targetYaw, 1f - Mathf.Exp(-TurnRate * dt));

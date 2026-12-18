@@ -10,6 +10,7 @@ namespace PartyWorld.Tests
     {
         int _look;
         GraphicsQuality _quality;
+        bool _shake;
 
         [SetUp]
         public void Remember()
@@ -17,6 +18,7 @@ namespace PartyWorld.Tests
             Options.Load();
             _look = Options.LookSpeed;
             _quality = Options.Quality;
+            _shake = Options.CameraShake;
         }
 
         [TearDown]
@@ -24,6 +26,18 @@ namespace PartyWorld.Tests
         {
             Options.SetLookSpeed(_look);
             Options.SetQuality(_quality);
+            Options.SetCameraShake(_shake);
+        }
+
+        [Test]
+        public void ShakeOptionPersists()
+        {
+            Options.SetCameraShake(false);
+            Options.Load();
+            Assert.IsFalse(Options.CameraShake, "끈 화면 흔들림은 다시 켜도 꺼져 있다");
+            Options.SetCameraShake(true);
+            Options.Load();
+            Assert.IsTrue(Options.CameraShake);
         }
 
         [Test]

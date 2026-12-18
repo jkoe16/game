@@ -67,7 +67,7 @@ namespace PartyWorld.Tests
             _played.Clear();
             c.LocalBody.Knock(new Vector3(3f, 7f, 0f), 0.7f);
             yield return Run(audio, c, 0.4f);
-            CollectionAssert.AreEqual(new[] { Sfx.Hit }, _played, "맞으면 부딪힘 소리만 (점프 소리 아님)");
+            CollectionAssert.AreEqual(new[] { Sfx.Hit, Sfx.Yelp }, _played, "맞으면 퍽 + 비명만 (점프 소리 아님)");
         }
     }
 }

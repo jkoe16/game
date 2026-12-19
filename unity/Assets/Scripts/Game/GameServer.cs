@@ -892,6 +892,7 @@ namespace PartyWorld.Game
             if (input.Interact && (!Mode.CanShove(sp.PeerId) || !PlayerBody.CanShoveNow(sp.Body))) input.Interact = false; // 쿨다운 중에는 돌진도 없다
             sp.Body.Simulate(input, dt, Tick);
             Vector3 after = sp.Body.transform.position;
+            Mode.TrackPlayer(sp.PeerId, after, sp.Body.StunTime > 0f, sp.Body.OnFloor, sp.Body.DiveTime);
             PlayerBody b = sp.Body;
             // 속도 기록은 깨끗한 걸음만 (넉백·부스트·발판·보호막 중에는 6.5m/s를 넘을 수 있다)
             if (wasOnFloor && b.OnFloor && b.StunTime <= 0f && b.BoostTime <= 0f && b.FloorMover < 0 && b.ShieldTime <= 0f)

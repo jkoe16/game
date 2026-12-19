@@ -566,6 +566,7 @@ namespace PartyWorld.Modes
             PhaseEndTick = Tick + CountdownTicks + (CountdownTicks > 0 ? Rng.Next(0, 12) : 0);
             // 라운드 시작 틱을 미리 공개 → 클라이언트가 가속 장애물을 처음부터 정확히 예측
             RoundStartTick = PhaseEndTick;
+            _highlights.Reset();
             int i = 0;
             foreach (Entry e in Entries.Values)
             {
@@ -577,6 +578,15 @@ namespace PartyWorld.Modes
             }
             Dirty = true;
         }
+
+        /// <summary>결과 화면 하이라이트용: 서버가 매 틱 플레이어 몸 상태를 알려 준다 (판 진행 중에만 센다)</summary>
+        public void TrackPlayer(int peerId, Vector3 pos, bool stunned, bool onFloor, float dive)
+        {
+            if (Phase == "playing" && Entries.ContainsKey(peerId)) _highlights.Track(peerId, pos, stunned, onFloor, dive);
+        }
+
+        readonly RoundHighlights _highlights = new RoundHighlights();
+        List<string> _lastHighlights = new List<string>();
 
         void EndRound()
         {
@@ -606,6 +616,7 @@ namespace PartyWorld.Modes
                 results.Add(r);
             }
             LastResults = results;
+            _lastHighlights = _highlights.Build(id => Entries.TryGetValue(id, out Entry he) ? he.Nickname : "?");
             Phase = "results";
             PhaseEndTick = Tick + ResultsTicks;
             Dirty = true;
@@ -682,6 +693,7 @@ namespace PartyWorld.Modes
             Dictionary<string, object> extra = ExtraState();
             extra["items"] = Items.Select(it => (object)it.Select(v => (object)(double)v).ToList()).ToList();
             extra["event"] = Event;
+            if (Phase == "results" && _lastHighlights.Count > 0) extra["highlights"] = _lastHighlights.Cast<object>().ToList();
             AddRaceState(extra);
             string title = Title, rules = RulesText;
             if (Show != null)

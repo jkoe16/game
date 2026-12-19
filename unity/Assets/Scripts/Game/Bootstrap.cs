@@ -908,6 +908,19 @@ namespace PartyWorld.Game
                     var rs = new GUIStyle(UiStyle.Label(Mathf.RoundToInt(20 * s), me ? new Color(1f, 0.65f, 0.8f) : Color.white, TextAnchor.MiddleCenter)) { richText = true };
                     GUI.Label(new Rect(x, ry, w, 32 * s), text, rs);
                 }
+                // 이번 판 하이라이트: 가장 멀리 날아간 사람 등 (서버가 보여 줄 만한 것만 보낸다)
+                Dictionary<string, object> ex = MiniJson.Obj(st, "extra");
+                if (ex != null && ex.TryGetValue("highlights", out object ho) && ho is List<object> hl && hl.Count > 0)
+                {
+                    float hy = ry + 34 * s + 28 * s;
+                    UiStyle.Panel(new Rect(x - 16 * s, hy - 12 * s, w + 32 * s, (hl.Count + 1) * 30 * s + 24 * s), new Color(0.32f, 0.2f, 0.45f, 0.85f));
+                    GUI.Label(new Rect(x, hy, w, 30 * s), "이번 판 하이라이트", UiStyle.Label(Mathf.RoundToInt(22 * s), new Color(1f, 0.85f, 0.4f), TextAnchor.MiddleCenter));
+                    foreach (object hline in hl)
+                    {
+                        hy += 30 * s;
+                        GUI.Label(new Rect(x, hy, w, 30 * s), hline as string ?? "", UiStyle.Label(Mathf.RoundToInt(19 * s), Color.white, TextAnchor.MiddleCenter));
+                    }
+                }
             }
         }
 

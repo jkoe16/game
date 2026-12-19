@@ -80,6 +80,8 @@ namespace PartyWorld.Game
             _client.SetOfflineTick(tick);
             _mode.ServerTick(tick);
             _client.LocalBody.Frozen = _mode.IsFrozen(_peerId);
+            PlayerBody me = _client.LocalBody;
+            _mode.TrackPlayer(_peerId, me.transform.position, me.StunTime > 0f, me.OnFloor, me.DiveTime);
             StepBots(tick);
             if (_mode.Dirty || tick % 30 == 0) Push();
         }
@@ -114,6 +116,7 @@ namespace PartyWorld.Game
                 PlayerInputFrame input = b.Brain.Think(b.Body, _map, _mode, _state, tick);
                 if (input.Interact && (!_mode.CanShove(id) || !PlayerBody.CanShoveNow(b.Body))) input.Interact = false;
                 b.Body.Simulate(input, Time.fixedDeltaTime, tick);
+                _mode.TrackPlayer(id, b.Body.transform.position, b.Body.StunTime > 0f, b.Body.OnFloor, b.Body.DiveTime);
                 if (b.Body.transform.position.y < _map.KillHeight) b.Body.Teleport(_mode.OnFell(id) ?? _mode.SpectatorPoint());
                 else if (b.Body.StunTime <= 0f)
                 {

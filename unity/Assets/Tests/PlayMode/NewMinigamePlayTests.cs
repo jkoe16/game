@@ -403,6 +403,20 @@ namespace PartyWorld.Tests
         }
 
         [Test]
+        public void ResultsCarryTheRoundHighlights()
+        {
+            GameMode m = Start("obstacle_race", 2, new Host(), roundSec: 1f);
+            Assert.IsFalse(((Dictionary<string, object>)m.PublicState()["extra"]).ContainsKey("highlights"), "판 중에는 없다");
+            m.TrackPlayer(1, Vector3.zero, false, true, 0f);
+            for (int i = 1; i <= 5; i++) m.TrackPlayer(1, new Vector3(i, 1f, 0f), true, false, 0f);
+            m.TrackPlayer(1, new Vector3(6f, 0f, 0f), true, true, 0f);
+            for (int t = 0; t < 400 && m.Phase != "results"; t++) Step(m);
+            Assert.AreEqual("results", m.Phase);
+            var lines = (List<object>)((Dictionary<string, object>)m.PublicState()["extra"])["highlights"];
+            CollectionAssert.Contains(lines, "가장 멀리 날아간 사람: P1 (6.0m)");
+        }
+
+        [Test]
         public void GustIsTheSameOnServerAndClient()
         {
             GameMap a = MakeMap("race_course"), b = MakeMap("race_course");

@@ -37,7 +37,7 @@ namespace PartyWorld.Game
         string _url;
         string _roomCode = "";
         string _inviteNote = ""; // 초대 링크(?room=코드)로 들어왔을 때 안내
-        bool _inviteJoinPending; // 초대 링크로 왔으면 로그인(과 첫 프로필) 뒤 그 방에 한 번 바로 들어간다
+        InviteJoin _invite = new InviteJoin(""); // 초대 링크로 왔으면 로그인(과 첫 프로필) 뒤 그 방에 한 번 바로 들어간다
         readonly GameHud _hud = new GameHud();
         readonly ServerWake _wake = new ServerWake();
         GameAudio _audio;
@@ -74,7 +74,7 @@ namespace PartyWorld.Game
             {
                 _roomCode = invited;
                 _inviteNote = $"초대받은 방: {invited}";
-                _inviteJoinPending = true;
+                _invite = new InviteJoin(invited);
             }
             if (ArgValue("--connect") != null)
             {
@@ -283,9 +283,7 @@ namespace PartyWorld.Game
         /// <summary>초대 링크로 들어왔으면 메뉴에 도착하자마자 그 방으로 (한 번만. 실패하면 메뉴에 이유가 나오고 코드는 칸에 남는다)</summary>
         void MaybeJoinInvite()
         {
-            if (!_inviteJoinPending || _roomCode == "") return;
-            _inviteJoinPending = false;
-            JoinOnline("room");
+            _invite.ReachedMenu(); // 실제 입장은 Update에서: 지금은 로그인·저장 작업 안이라 바쁨 상태다
         }
 
         async Task SaveProfile()
@@ -552,6 +550,7 @@ namespace PartyWorld.Game
             if (_server != null && Time.frameCount % 600 == 0) Debug.Log("[SERVER] " + _server.Report());
             // 서버가 거절했거나 내보냈으면 (다른 기기 접속 등) 이유를 들고 메뉴로
             if (_client != null && _client.RejectReason != "") BackToMenu();
+            if (_screen == Screen.Menu && _roomCode != "" && _invite.TakeJoin(_busy)) JoinOnline("room");
         }
 
         void OnGUI()
@@ -685,7 +684,7 @@ namespace PartyWorld.Game
                 });
             }
             y += 56 * s;
-            string guest = _inviteJoinPending && _roomCode != "" ? $"게스트로 방 {_roomCode} 입장" : "게스트로 시작";
+            string guest = _invite.Pending && _roomCode != "" ? $"게스트로 방 {_roomCode} 입장" : "게스트로 시작";
             if (Button(new Rect(x, y, w, 52 * s), guest, s, 22, true)) _ = Login(Auth.SignInAnonymous);
             y += 60 * s;
             if (WebGoogleAuth.IsSupported)

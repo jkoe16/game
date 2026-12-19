@@ -235,6 +235,36 @@ namespace PartyWorld.Tests
         }
 
         [UnityTest]
+        public IEnumerator WinnerCheersAndShowsWinFace()
+        {
+            CharacterRig rig = Build();
+            Transform head = FindDeep(_root.transform, "Head");
+            Transform l = FindDeep(_root.transform, "HandL"), r = FindDeep(_root.transform, "HandR");
+            rig.SetWinning(true);
+            bool up = false;
+            for (float t = 0f; t < 0.5f; t += Time.deltaTime)
+            {
+                rig.UpdateMotion(Vector3.zero, true, Time.deltaTime);
+                yield return null;
+                up |= l.localPosition.y > head.localPosition.y && r.localPosition.y > head.localPosition.y;
+            }
+            Assert.AreEqual(FaceState.Win, rig.Face);
+            Assert.IsTrue(up, "두 손을 머리 위로");
+            yield return Wait(2.5f);
+            Assert.Greater(l.localPosition.y, head.localPosition.y, "계속 응원한다 (반복)");
+            rig.SetWinning(false);
+            yield return Wait(0.6f);
+            Assert.AreEqual(FaceState.Normal, rig.Face);
+            Assert.Less(l.localPosition.y, head.localPosition.y, "응원을 멈춘다");
+
+            rig.OnKnocked();
+            rig.SetStunned(true);
+            rig.SetWinning(true);
+            yield return null;
+            Assert.AreEqual(FaceState.Win, rig.Face, "넘어져 있어도 이긴 얼굴");
+        }
+
+        [UnityTest]
         public IEnumerator RunningSquintsOnlyOnTheGround()
         {
             CharacterRig rig = Build();

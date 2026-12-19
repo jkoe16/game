@@ -145,8 +145,15 @@ namespace PartyWorld.Player
         /// <summary>지금 보이는 표정</summary>
         public FaceState Face => _face;
 
-        /// <summary>결과 화면에서 이긴 사람: 웃는 얼굴</summary>
-        public void SetWinning(bool on) => _winning = on;
+        /// <summary>결과 화면에서 이긴 사람: 웃는 얼굴로 깡충깡충 응원 (끌 때까지 반복)</summary>
+        public void SetWinning(bool on)
+        {
+            if (on && !_winning && _cheerWeight <= 0f) _cheerTime = 0f;
+            if (on) _fidget = null;
+            _winning = on;
+        }
+
+        float _cheerTime, _cheerWeight;
 
         static Transform Group(Transform parent, string name, bool on)
         {
@@ -613,6 +620,12 @@ namespace PartyWorld.Player
                 _emoteTime += dt;
                 pose = OneShot(pose, _emote, _emoteTime, 0.15f, 0.2f, out bool done);
                 if (done) _emote = null;
+            }
+            _cheerWeight = Mathf.MoveTowards(_cheerWeight, _winning ? 1f : 0f, dt / 0.2f);
+            if (_cheerWeight > 0f)
+            {
+                _cheerTime += dt;
+                pose = Pose.Lerp(pose, _clips["cheer"].Sample(_cheerTime), _cheerWeight);
             }
             for (int i = 0; i < PartCount; i++)
             {

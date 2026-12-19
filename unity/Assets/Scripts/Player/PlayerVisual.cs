@@ -169,6 +169,12 @@ namespace PartyWorld.Player
             return cam == null ? 1f : Mathf.Clamp01(1.2f - Vector3.Distance(at, cam.transform.position) / 25f);
         }
 
+        /// <summary>결과 화면에서 이긴 사람: 응원 포즈 + 웃는 얼굴</summary>
+        public void SetWinning(bool on)
+        {
+            if (_rig != null) _rig.SetWinning(on);
+        }
+
         public void PlayEmote(int id)
         {
             if (id < 0 || id >= Net.NetConfig.Emotes.Length) return;

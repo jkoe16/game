@@ -449,11 +449,27 @@ namespace PartyWorld.Game
             ApplyModeState(st);
         }
 
+        HashSet<long> _winners = new HashSet<long>();
+
+        /// <summary>결과 화면: 이긴 사람(나와 다른 사람 모두)이 응원 포즈를 한다. 결과 화면을 벗어나면 멈춘다</summary>
+        void ApplyWinners()
+        {
+            if (_localVisual != null) _localVisual.SetWinning(_winners.Contains(MyId));
+            foreach (var kv in _remotes)
+                if (kv.Value.Visual != null) kv.Value.Visual.SetWinning(_winners.Contains(kv.Key));
+        }
+
         /// <summary>모드 공개 상태 반영 (서버 메시지 또는 오프라인 호스트)</summary>
         public void ApplyModeState(Dictionary<string, object> st)
         {
             string before = ModeState != null ? Auth.MiniJson.Str(ModeState, "phase") : "";
             ModeState = st;
+            HashSet<long> winners = ResultPoses.Winners(st);
+            if (!winners.SetEquals(_winners))
+            {
+                _winners = winners;
+                ApplyWinners();
+            }
             if (_map == null) return;
             if (before != "countdown" && Auth.MiniJson.Str(st, "phase") == "countdown") FaceStart(); // 출발선에 다시 세워졌다
             _map.RoundStartTick = (int)Auth.MiniJson.Long(st, "round_start_tick");

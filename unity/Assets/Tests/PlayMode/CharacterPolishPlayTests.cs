@@ -166,6 +166,74 @@ namespace PartyWorld.Tests
             Assert.Greater(maxPitch, steady + 3f, "출발할 때 앞으로");
         }
 
+        static float HeadYaw(Transform head) => Mathf.Abs(Signed(head.localEulerAngles.y));
+
+        [UnityTest]
+        public IEnumerator IdleFidgetAfterStandingStill()
+        {
+            CharacterRig rig = Build();
+            Transform head = FindDeep(_root.transform, "Head");
+            float early = 0f, late = 0f;
+            for (float t = 0f; t < 6.5f; t += Time.deltaTime)
+            {
+                rig.UpdateMotion(Vector3.zero, true, Time.deltaTime);
+                yield return null;
+                if (t < 3.5f) early = Mathf.Max(early, HeadYaw(head));
+                else if (t > 4f) late = Mathf.Max(late, HeadYaw(head));
+            }
+            Assert.Less(early, 3f, "가만히 선 직후엔 두리번거리지 않는다");
+            Assert.Greater(late, 10f, "몇 초 서 있으면 두리번");
+        }
+
+        [UnityTest]
+        public IEnumerator EmoteStopsFidget()
+        {
+            CharacterRig rig = Build();
+            Transform head = FindDeep(_root.transform, "Head");
+            Transform hand = FindDeep(_root.transform, "HandL");
+            float yaw = 0f;
+            for (float t = 0f; yaw < 10f && t < 7f; t += Time.deltaTime)
+            {
+                rig.UpdateMotion(Vector3.zero, true, Time.deltaTime);
+                yield return null;
+                yaw = HeadYaw(head);
+            }
+            Assert.Greater(yaw, 10f, "두리번 시작");
+            float rest = hand.localPosition.y, maxHand = rest;
+            rig.PlayEmote("wave");
+            for (float t = 0f; t < 1.4f; t += Time.deltaTime)
+            {
+                rig.UpdateMotion(Vector3.zero, true, Time.deltaTime);
+                yield return null;
+                maxHand = Mathf.Max(maxHand, hand.localPosition.y);
+                if (t > 0.5f) Assert.Less(HeadYaw(head), 3f, "인사하면 두리번은 멈춘다");
+            }
+            Assert.Greater(maxHand, rest + 0.3f, "손을 흔든다");
+        }
+
+        [UnityTest]
+        public IEnumerator FlailWhenFallingFast()
+        {
+            CharacterRig rig = Build();
+            Transform head = FindDeep(_root.transform, "Head");
+            Transform l = FindDeep(_root.transform, "HandL"), r = FindDeep(_root.transform, "HandR");
+            bool slowUp = false, fastUp = false;
+            for (float t = 0f; t < 0.6f; t += Time.deltaTime)
+            {
+                rig.UpdateMotion(new Vector3(0f, -2f, 0f), false, Time.deltaTime);
+                yield return null;
+                if (t > 0.25f) slowUp |= l.localPosition.y > head.localPosition.y || r.localPosition.y > head.localPosition.y;
+            }
+            for (float t = 0f; t < 0.6f; t += Time.deltaTime)
+            {
+                rig.UpdateMotion(new Vector3(0f, -10f, 0f), false, Time.deltaTime);
+                yield return null;
+                fastUp |= l.localPosition.y > head.localPosition.y && r.localPosition.y > head.localPosition.y;
+            }
+            Assert.IsFalse(slowUp, "천천히 떨어질 땐 팔이 머리 아래");
+            Assert.IsTrue(fastUp, "빨리 떨어지면 두 팔을 머리 위로 허우적");
+        }
+
         [UnityTest]
         public IEnumerator RunningSquintsOnlyOnTheGround()
         {

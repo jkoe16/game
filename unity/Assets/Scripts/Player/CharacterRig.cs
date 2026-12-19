@@ -49,6 +49,10 @@ namespace PartyWorld.Player
         float _landTime = -1f;
         Clip _emote;
         float _emoteTime;
+        const float FidgetAfter = 4f, FlailSpeed = 7f;
+        Clip _fidget;
+        float _fidgetTime, _idleFor, _fidgetAt = FidgetAfter;
+        int _fidgetCount;
         float _blinkIn = 2.5f;
         float _blinkT = -1f;
         Vector3 _vel;
@@ -549,6 +553,7 @@ namespace PartyWorld.Player
             if (!_clips.TryGetValue(name, out Clip c) || System.Array.IndexOf(EmoteClips, name) < 0) return;
             _emote = c;
             _emoteTime = 0f;
+            _fidget = null;
         }
 
         void LateUpdate()
@@ -569,6 +574,8 @@ namespace PartyWorld.Player
             {
                 float a = Mathf.Clamp(_vel.y / 8f, -1f, 1f) * 0.5f + 0.5f; // 낙하(-1) → 점프(1)
                 Pose air = Pose.Lerp(_clips["fall"].Sample(_airTime), _clips["jump"].Sample(_airTime), a);
+                float flail = Mathf.InverseLerp(-4f, -FlailSpeed, _vel.y); // 빨리 떨어질수록 허우적
+                if (flail > 0f) air = Pose.Lerp(air, _clips["flail"].Sample(_airTime), flail);
                 pose = Pose.Lerp(pose, air, _airWeight);
             }
             if (_landTime >= 0f)
@@ -576,6 +583,30 @@ namespace PartyWorld.Player
                 _landTime += dt;
                 pose = OneShot(pose, _clips["land"], _landTime, 0.02f, 0.1f, out bool done);
                 if (done) _landTime = -1f;
+            }
+            // 가만히 몇 초 서 있으면 두리번·깡충 (감정표현·우승·넘어짐·다이브 중에는 안 함)
+            bool idle = _grounded && hs < 0.05f && !_stunned && !_diving && !_winning && _emote == null;
+            if (!idle)
+            {
+                _idleFor = 0f;
+                _fidget = null;
+            }
+            else
+            {
+                _idleFor += dt;
+                if (_fidget == null && _idleFor >= _fidgetAt)
+                {
+                    _fidget = _clips[_fidgetCount++ % 2 == 0 ? "fidget_look" : "fidget_hop"];
+                    _fidgetTime = 0f;
+                    _idleFor = 0f;
+                    _fidgetAt = Random.Range(FidgetAfter, FidgetAfter + 3f);
+                }
+            }
+            if (_fidget != null)
+            {
+                _fidgetTime += dt;
+                pose = OneShot(pose, _fidget, _fidgetTime, 0.2f, 0.25f, out bool done);
+                if (done) _fidget = null;
             }
             if (_emote != null)
             {
@@ -960,6 +991,34 @@ namespace PartyWorld.Player
                 .S(Rig, 0f, one, 0.3f, V(1.05f, 0.9f, 1.05f), 1.5f, V(1.05f, 0.9f, 1.05f), 1.8f, one)
                 .P(HandL, 0f, zero, 0.3f, V(-0.1f, -0.15f, 0.12f), 1.5f, V(-0.1f, -0.15f, 0.12f), 1.8f, zero)
                 .P(HandR, 0f, zero, 0.3f, V(0.1f, -0.15f, 0.12f), 1.5f, V(0.1f, -0.15f, 0.12f), 1.8f, zero);
+
+            // 우승 응원 (반복): 깡충깡충 뛰며 두 손을 머리 위로
+            _clips["cheer"] = new Clip { Length = 1.2f, Loop = true }
+                .P(Rig, 0f, zero, 0.3f, V(0, 0.3f, 0), 0.6f, zero, 0.9f, V(0, 0.3f, 0), 1.2f, zero)
+                .S(Rig, 0f, V(1.08f, 0.92f, 1.08f), 0.15f, V(0.95f, 1.06f, 0.95f), 0.6f, V(1.08f, 0.92f, 1.08f), 0.75f, V(0.95f, 1.06f, 0.95f), 1.2f, V(1.08f, 0.92f, 1.08f))
+                .P(HandL, 0f, V(0.15f, 0.72f, 0), 0.3f, V(0.22f, 0.82f, 0.05f), 0.6f, V(0.15f, 0.72f, 0), 0.9f, V(0.22f, 0.82f, 0.05f), 1.2f, V(0.15f, 0.72f, 0))
+                .P(HandR, 0f, V(-0.15f, 0.72f, 0), 0.3f, V(-0.22f, 0.82f, 0.05f), 0.6f, V(-0.15f, 0.72f, 0), 0.9f, V(-0.22f, 0.82f, 0.05f), 1.2f, V(-0.15f, 0.72f, 0))
+                .R(Head, 0f, V(-8, 0, 0), 0.6f, V(-8, 0, 6), 1.2f, V(-8, 0, 0));
+
+            // 가만히 서 있을 때 가끔: 두리번 / 제자리 깡충
+            _clips["fidget_look"] = new Clip { Length = 1.4f }
+                .R(Head, 0f, zero, 0.3f, V(0, 35, 0), 0.6f, V(0, 35, 0), 0.9f, V(0, -35, 0), 1.15f, V(0, -35, 0), 1.4f, zero)
+                .R(Body, 0f, zero, 0.3f, V(0, 10, 0), 0.6f, V(0, 10, 0), 0.9f, V(0, -10, 0), 1.15f, V(0, -10, 0), 1.4f, zero);
+            _clips["fidget_hop"] = new Clip { Length = 0.8f }
+                .P(Rig, 0f, zero, 0.15f, zero, 0.35f, V(0, 0.25f, 0), 0.55f, zero, 0.8f, zero)
+                .S(Rig, 0f, one, 0.15f, V(1.12f, 0.88f, 1.12f), 0.3f, V(0.92f, 1.1f, 0.92f), 0.55f, V(1.1f, 0.9f, 1.1f), 0.8f, one)
+                .P(HandL, 0f, zero, 0.35f, V(0.05f, 0.25f, 0), 0.8f, zero)
+                .P(HandR, 0f, zero, 0.35f, V(-0.05f, 0.25f, 0), 0.8f, zero);
+
+            // 빨리 떨어질 때 (반복): 두 팔을 머리 위로 풍차처럼 허우적, 발은 버둥
+            Vector3 a0 = V(0.25f, 0.78f, 0), a1 = V(0.36f, 0.66f, 0.12f), a2 = V(0.27f, 0.6f, 0), a3 = V(0.16f, 0.66f, -0.12f);
+            Vector3 b0 = V(-0.25f, 0.78f, 0), b1 = V(-0.36f, 0.66f, 0.12f), b2 = V(-0.27f, 0.6f, 0), b3 = V(-0.16f, 0.66f, -0.12f);
+            _clips["flail"] = new Clip { Length = 0.5f, Loop = true }
+                .P(HandL, 0f, a0, 0.125f, a1, 0.25f, a2, 0.375f, a3, 0.5f, a0)
+                .P(HandR, 0f, b2, 0.125f, b3, 0.25f, b0, 0.375f, b1, 0.5f, b2)
+                .P(FootL, 0f, V(0, 0.04f, 0.1f), 0.25f, V(0, 0.1f, -0.1f), 0.5f, V(0, 0.04f, 0.1f))
+                .P(FootR, 0f, V(0, 0.1f, -0.1f), 0.25f, V(0, 0.04f, 0.1f), 0.5f, V(0, 0.1f, -0.1f))
+                .R(Head, 0f, V(-10, 0, -5), 0.25f, V(-10, 0, 5), 0.5f, V(-10, 0, -5));
 
             _clips["knockdown"] = new Clip { Length = 1.4f }
                 .R(Rig, 0f, zero, 0.25f, V(-80, 0, 0), 1.0f, V(-80, 0, 0), 1.4f, zero)

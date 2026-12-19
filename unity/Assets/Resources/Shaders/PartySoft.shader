@@ -7,6 +7,8 @@ Shader "PartyWorld/Soft"
         [MainColor] _BaseColor ("Color", Color) = (1,1,1,1)
         _Pattern ("Ground pattern", Float) = 0
         _Rim ("Rim light", Float) = 0.12
+        _Toon ("Toon bands", Float) = 0
+        _Edge ("Edge darkening", Float) = 0
     }
     SubShader
     {
@@ -19,6 +21,8 @@ Shader "PartyWorld/Soft"
             half4 _BaseColor;
             half _Pattern;
             half _Rim;
+            half _Toon;
+            half _Edge;
         CBUFFER_END
         ENDHLSL
 
@@ -64,12 +68,19 @@ Shader "PartyWorld/Soft"
                 }
                 Light light = GetMainLight(TransformWorldToShadowCoord(i.ws));
                 half wrap = saturate(dot(n, light.direction) * 0.6h + 0.4h);
-                half lit = smoothstep(0.2h, 0.72h, wrap) * lerp(0.12h, 1.0h, light.shadowAttenuation);
+                half shadow = lerp(0.12h, 1.0h, light.shadowAttenuation);
+                half lit = smoothstep(0.2h, 0.72h, wrap) * shadow;
+                // 툰(캐릭터): 밝은 면과 그늘 두 단으로 또렷하게
+                half band = smoothstep(0.44h, 0.5h, wrap) * 0.82h + 0.18h * smoothstep(0.1h, 0.2h, wrap);
+                lit = lerp(lit, band * shadow, _Toon);
                 half3 shade = lerp(half3(0.36h, 0.35h, 0.52h), half3(0.52h, 0.58h, 0.80h), n.y * 0.5h + 0.5h);
                 half3 col = base * lerp(shade, light.color, lit);
                 half3 view = normalize(GetWorldSpaceViewDir(i.ws));
                 half rim = pow(1.0h - saturate(dot(n, view)), 3.0h) * _Rim * (n.y * 0.5h + 0.5h);
                 col += rim * half3(1.0h, 0.97h, 0.9h);
+                // 가장자리 어둡게: 둥근 부위의 윤곽선처럼 보인다 (외곽선 메시 없이)
+                half edge = smoothstep(0.62h, 0.86h, 1.0h - saturate(dot(n, view))) * _Edge;
+                col *= 1.0h - edge * 0.7h;
                 return half4(MixFog(col, i.fog), 1);
             }
             ENDHLSL

@@ -74,10 +74,10 @@ namespace PartyWorld.Player
             Material bodyMat = Mat(color);
             Material bellyMat = Mat(Lighten(color, 0.45f));
             Material limbMat = Mat(Darken(color, 0.12f));
-            Material eyeMat = Mat(new Color(0.12f, 0.1f, 0.16f));
-            Material shineMat = Mat(Color.white);
-            Material cheekMat = Mat(new Color(1f, 0.6f, 0.66f));
-            Material mouthMat = Mat(new Color(0.35f, 0.16f, 0.2f));
+            Material eyeMat = Mat(new Color(0.12f, 0.1f, 0.16f), 0f);
+            Material shineMat = Mat(Color.white, 0f);
+            Material cheekMat = Mat(new Color(1f, 0.6f, 0.66f), 0f);
+            Material mouthMat = Mat(new Color(0.35f, 0.16f, 0.2f), 0f);
 
             _parts[Rig] = new GameObject("Rig").transform;
             _parts[Rig].SetParent(transform, false);
@@ -701,15 +701,22 @@ namespace PartyWorld.Player
             return go.transform;
         }
 
-        static readonly Dictionary<Color, Material> MatCache = new Dictionary<Color, Material>();
+        static readonly Dictionary<Vector4, Material> MatCache = new Dictionary<Vector4, Material>();
 
-        static Material Mat(Color c)
+        /// <summary>캐릭터 재질 (툰 명암). edge: 가장자리를 얼마나 어둡게 (얼굴 부품은 0)</summary>
+        static Material Mat(Color c, float edge = 0.55f)
         {
-            if (!MatCache.TryGetValue(c, out Material m))
+            var key = new Vector4(c.r, c.g, c.b, edge + c.a * 10f);
+            if (!MatCache.TryGetValue(key, out Material m))
             {
-                MatCache[c] = m = GameMap.NewLit(c);
+                MatCache[key] = m = GameMap.NewLit(c);
                 // 툰 느낌: 반사광을 줄여 파스텔 색이 그대로 보이게
                 if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.15f);
+                if (m.HasProperty("_Toon"))
+                {
+                    m.SetFloat("_Toon", 1f);
+                    m.SetFloat("_Edge", edge);
+                }
             }
             return m;
         }

@@ -83,6 +83,23 @@ namespace PartyWorld.Tests
         }
 
         [UnityTest]
+        public IEnumerator CharacterUsesToonMapDoesNot()
+        {
+            Build();
+            yield return null;
+            Material body = FindDeep(_root.transform, "Body").GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            Assert.AreEqual(1f, body.GetFloat("_Toon"), "몸: 툰 명암");
+            Assert.Greater(body.GetFloat("_Edge"), 0f, "몸: 가장자리 어둡게");
+            Material eye = FindDeep(_root.transform, "FaceNormal").GetComponentInChildren<MeshRenderer>().sharedMaterial;
+            Assert.AreEqual(1f, eye.GetFloat("_Toon"));
+            Assert.AreEqual(0f, eye.GetFloat("_Edge"), "눈·입은 깨끗하게");
+            Material map = PartyWorld.Maps.GameMap.NewLit(Color.gray);
+            Assert.AreEqual(0f, map.GetFloat("_Toon"), "맵은 그대로");
+            Assert.AreEqual(0f, map.GetFloat("_Edge"));
+            Assert.AreSame(body.shader, map.shader, "같은 셰이더 (SRP 배처가 함께 묶는다)");
+        }
+
+        [UnityTest]
         public IEnumerator RunningSquintsOnlyOnTheGround()
         {
             CharacterRig rig = Build();

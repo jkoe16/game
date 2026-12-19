@@ -54,7 +54,18 @@ namespace PartyWorld.Auth
         }
 
         /// <summary>원자적 증가 + 서버 시각 기록 (문서가 없으면 만든다)</summary>
-        public Task<DocResult> Increment(string path, Dictionary<string, long> increments, IEnumerable<string> serverTimeFields = null)
+        public Task<DocResult> Increment(string path, Dictionary<string, long> increments, IEnumerable<string> serverTimeFields = null) =>
+            UpdateAndIncrement(path, new Dictionary<string, object>(), increments, serverTimeFields);
+
+        /// <summary>지정 필드 고치기 + 원자적 증가 + 서버 시각을 한 번의 쓰기로 (둘 다 되거나 둘 다 안 된다)</summary>
+        public Task<DocResult> UpdateAndIncrement(string path, Dictionary<string, object> fields, Dictionary<string, long> increments, IEnumerable<string> serverTimeFields = null)
+        {
+            string body = CommitBody(DocName(path), fields, increments, serverTimeFields);
+            return Call("POST", $"/projects/{_projectId}/databases/(default)/documents:commit", body);
+        }
+
+        /// <summary>documents:commit 본문: 쓰기 하나에 필드(updateMask)와 증가·서버 시각(updateTransforms)</summary>
+        public static string CommitBody(string docName, Dictionary<string, object> fields, Dictionary<string, long> increments, IEnumerable<string> serverTimeFields)
         {
             var transforms = new List<object>();
             foreach (var kv in increments)
@@ -68,14 +79,15 @@ namespace PartyWorld.Auth
                     transforms.Add(new Dictionary<string, object> { { "fieldPath", f }, { "setToServerValue", "REQUEST_TIME" } });
                 }
             }
+            var mask = new List<object>();
+            foreach (string k in fields.Keys) mask.Add(k);
             var write = new Dictionary<string, object>
             {
-                { "update", new Dictionary<string, object> { { "name", DocName(path) }, { "fields", new Dictionary<string, object>() } } },
-                { "updateMask", new Dictionary<string, object> { { "fieldPaths", new List<object>() } } },
+                { "update", new Dictionary<string, object> { { "name", docName }, { "fields", EncodeFields(fields) } } },
+                { "updateMask", new Dictionary<string, object> { { "fieldPaths", mask } } },
                 { "updateTransforms", transforms },
             };
-            string body = MiniJson.Serialize(new Dictionary<string, object> { { "writes", new List<object> { write } } });
-            return Call("POST", $"/projects/{_projectId}/databases/(default)/documents:commit", body);
+            return MiniJson.Serialize(new Dictionary<string, object> { { "writes", new List<object> { write } } });
         }
 
         async Task<DocResult> Call(string method, string pathAndQuery, string body)

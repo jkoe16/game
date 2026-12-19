@@ -125,6 +125,29 @@ namespace PartyWorld.Tests
         }
 
         [Test]
+        public void CommitCarriesFieldsAndIncrementsTogether()
+        {
+            // 오늘의 미션 진행과 경험치는 한 번의 쓰기로 (둘 다 되거나 둘 다 안 되거나)
+            var fields = new Dictionary<string, object>
+            {
+                { "daily", new Dictionary<string, object> { { "day", "2026-12-19" }, { "p", new List<object> { 1L, 0L, 0L } }, { "c", new List<object> { false, false, false } } } },
+            };
+            var inc = new Dictionary<string, long> { { "xp", 80 }, { "matches", 1 } };
+            string body = FirestoreClient.CommitBody("projects/p/databases/(default)/documents/stats/u1", fields, inc, new[] { "lastMatch" });
+            var writes = (List<object>)MiniJson.ParseObject(body)["writes"];
+            Assert.AreEqual(1, writes.Count, "쓰기 한 번");
+            var w = (Dictionary<string, object>)writes[0];
+            var mask = (List<object>)MiniJson.Obj(w, "updateMask")["fieldPaths"];
+            CollectionAssert.AreEqual(new object[] { "daily" }, mask);
+            Assert.IsNotNull(MiniJson.Obj(MiniJson.Obj(MiniJson.Obj(w, "update"), "fields"), "daily")?["mapValue"]);
+            string transforms = MiniJson.Serialize(w["updateTransforms"]);
+            StringAssert.Contains("\"fieldPath\":\"xp\"", transforms);
+            StringAssert.Contains("\"integerValue\":\"80\"", transforms);
+            StringAssert.Contains("\"fieldPath\":\"matches\"", transforms);
+            StringAssert.Contains("lastMatch", transforms);
+        }
+
+        [Test]
         public void LevelsAndAppearance()
         {
             Assert.AreEqual(1, Progression.LevelForXp(0));

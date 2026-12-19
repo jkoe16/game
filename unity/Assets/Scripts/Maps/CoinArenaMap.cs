@@ -16,6 +16,14 @@ namespace PartyWorld.Maps
         static readonly Vector3[] Palms = { new Vector3(12.5f, 0, 12.5f), new Vector3(-12.5f, 0, 12.5f), new Vector3(12.8f, 0, -9.0f) };
         /// <summary>발판 (Godot 중심, 윗면 높이)</summary>
         public static readonly (Vector3 c, float top)[] Platforms = { (new Vector3(-7, 0, -7), 1.6f), (new Vector3(7, 0, 7), 3.0f) };
+        /// <summary>발판으로 오르는 비탈 (Godot 좌표): 가운데·크기·기울기, 오르는 발판, 비탈 밑 앞자리, 비탈 꼭대기</summary>
+        static readonly (Vector3 c, Vector3 size, float tilt, int platform, Vector3 foot, Vector3 top)[] Ramps =
+        {
+            (new Vector3(-7, 0.8f, -1.9f), new Vector3(3, 0.3f, 4.5f), 20f, 0, new Vector3(-7, 0, 0.8f), new Vector3(-7, 1.6f, -3.6f)),
+            (new Vector3(7, 1.5f, 0.0f), new Vector3(3, 0.3f, 8.5f), -20f, 1, new Vector3(7, 0, -5f), new Vector3(7, 3.0f, 3.6f)),
+        };
+        /// <summary>봇이 점프로 오를 수 있는 높이 (점프 최고 약 1.9 에서 여유를 뺀 값)</summary>
+        const float BotJumpReach = 1.7f;
         /// <summary>전설 보물상자가 나타날 수 있는 곳 (Godot)</summary>
         static readonly Vector3[] HiddenSpotsG =
         {
@@ -44,8 +52,7 @@ namespace PartyWorld.Maps
                 AddBox(new Vector3(0, 0.5f, Half * side), new Vector3(Half * 2, 1, 0.6f), new Color(1, 0.95f, 0.85f));
             }
             foreach (var p in Platforms) AddBox(new Vector3(p.c.x, p.top * 0.5f, p.c.z), new Vector3(6, p.top, 6), new Color(0.95f, 0.7f, 0.5f));
-            AddBox(new Vector3(-7, 0.8f, -1.9f), new Vector3(3, 0.3f, 4.5f), new Color(0.9f, 0.8f, 0.6f), new Vector3(20, 0, 0));
-            AddBox(new Vector3(7, 1.5f, 0.0f), new Vector3(3, 0.3f, 8.5f), new Color(0.9f, 0.8f, 0.6f), new Vector3(-20, 0, 0));
+            foreach (var r in Ramps) AddBox(r.c, r.size, new Color(0.9f, 0.8f, 0.6f), new Vector3(r.tilt, 0, 0));
             for (int i = 0; i < 8; i++)
             {
                 float a = Mathf.PI * 2f * i / 8f;
@@ -243,7 +250,24 @@ namespace PartyWorld.Maps
                     best = p;
                 }
             }
-            return best;
+            return best == null ? (Vector3?)null : RouteUp(pos, best.Value);
+        }
+
+        /// <summary>점프로 못 오르는 발판 위 보물이면 비탈로 돌아간다: 땅에서는 비탈 밑, 비탈에 올라섰으면 꼭대기</summary>
+        static Vector3 RouteUp(Vector3 pos, Vector3 target)
+        {
+            if (target.y - pos.y <= BotJumpReach) return target;
+            foreach (var r in Ramps)
+            {
+                Vector3 pc = G(Platforms[r.platform].c);
+                if (Mathf.Abs(target.x - pc.x) > 3.2f || Mathf.Abs(target.z - pc.z) > 3.2f) continue;
+                Vector3 foot = G(r.foot), top = G(r.top);
+                bool inLane = Mathf.Abs(pos.x - foot.x) < 1.4f
+                    && pos.z >= Mathf.Min(foot.z, top.z) - 0.3f && pos.z <= Mathf.Max(foot.z, top.z) + 0.3f;
+                bool atFoot = new Vector2(pos.x - foot.x, pos.z - foot.z).magnitude < 1.2f;
+                return inLane && (pos.y > 0.3f || atFoot) ? top : foot;
+            }
+            return target;
         }
     }
 }

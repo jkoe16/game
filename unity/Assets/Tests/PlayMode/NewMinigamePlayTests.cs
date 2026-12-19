@@ -49,6 +49,46 @@ namespace PartyWorld.Tests
 
         static GameMap MakeMap(string id) => ModeRegistry.CreateMap(id, new GameObject("root").transform);
 
+        static Dictionary<string, object> CoinState(Vector3 coin) => new Dictionary<string, object>
+        {
+            { "extra", new Dictionary<string, object> { { "coins", new List<object> { new List<object> { coin.x, coin.y, coin.z, 1.0, 3.0 } } } } },
+        };
+
+        /// <summary>
+        /// 높은 발판(꼭대기 3.0, 점프로는 약 1.9까지)의 보물: 봇이 벽에 붙어 계속 뛰기만 하던 문제.
+        /// 땅에서는 비탈 밑으로, 비탈 위에서는 비탈 꼭대기로, 발판 위에서는 보물로 간다.
+        /// </summary>
+        [Test]
+        public void BotsClimbTheRampToTheHighPlatformInsteadOfJumpingAtTheWall()
+        {
+            var map = (CoinArenaMap)MakeMap("coin_arena");
+            Vector3 gem = map.PlatformGem(1);
+            var state = CoinState(gem);
+
+            Vector3 t = map.GetBotTarget(new Vector3(3.55f, 0f, -7f), state, 1).Value; // 서쪽 벽에 붙은 자리
+            Assert.Less(t.y, 0.5f, "벽 너머 높은 곳이 아니라 땅 위 비탈 밑으로");
+            Assert.Greater(t.z, 3f, "비탈은 발판 남쪽(+z)에서 올라간다");
+            Assert.AreEqual(7f, t.x, 1f);
+
+            Vector3 up = map.GetBotTarget(new Vector3(7f, 1.2f, 1f), state, 1).Value; // 비탈 중간
+            Assert.Less(up.z, -3f, "비탈 위에서는 꼭대기 쪽으로");
+            Assert.AreEqual(7f, up.x, 1f);
+
+            Vector3 top = map.GetBotTarget(new Vector3(7f, 3f, -5f), state, 1).Value; // 발판 위
+            Assert.AreEqual(gem.x, top.x, 0.01f);
+            Assert.AreEqual(gem.z, top.z, 0.01f);
+        }
+
+        [Test]
+        public void LowPlatformIsStillReachedByJumping()
+        {
+            var map = (CoinArenaMap)MakeMap("coin_arena");
+            Vector3 gem = map.PlatformGem(0); // 꼭대기 1.6: 점프로 오른다
+            Vector3 t = map.GetBotTarget(new Vector3(-3f, 0f, 7f), CoinState(gem), 1).Value;
+            Assert.AreEqual(gem.x, t.x, 0.01f);
+            Assert.AreEqual(gem.z, t.z, 0.01f);
+        }
+
         /// <summary>모드를 만들어 n명을 넣고 경기 시작까지 (대기·카운트다운 0초)</summary>
         static GameMode Start(string modeId, int n, Host host, float roundSec = 120f, string show = null)
         {

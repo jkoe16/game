@@ -134,6 +134,49 @@ namespace PartyWorld.Auth
             return pick;
         }
 
+        /// <summary>메뉴에 보일 오늘의 3개: 문구, 진행, 목표, 완료 (저장된 날짜가 오늘이 아니면 0부터)</summary>
+        public static List<(string text, int p, int target, bool done)> View(DailyState s, string today)
+        {
+            bool fresh = s != null && s.Day == today;
+            var list = new List<(string, int, int, bool)>();
+            int[] todays = Today(today);
+            for (int i = 0; i < 3; i++)
+            {
+                Mission m = Pool[todays[i]];
+                list.Add((m.Text, fresh ? Math.Min(s.P[i], m.Target) : 0, m.Target, fresh && s.C[i]));
+            }
+            return list;
+        }
+
+        /// <summary>결과표의 daily(상태 + cleared + bonus_xp)에서 상태만 화면용 기록에 넣는다 (저장은 서버가 했다)</summary>
+        public static void ApplyDailyTo(Dictionary<string, object> stats, Dictionary<string, object> rowDaily)
+        {
+            if (stats == null || rowDaily == null) return;
+            DailyState s = DailyState.FromMap(rowDaily);
+            if (s.Day == "") return;
+            stats["daily"] = s.ToMap();
+        }
+
+        /// <summary>결과 화면 알림: "미션 완료! 판 3번 하기 +60XP" (+ 줄바꿈 "오늘의 미션 모두 완료! +120XP"). 끝낸 게 없으면 ""</summary>
+        public static string ClearedText(Dictionary<string, object> rowDaily)
+        {
+            if (rowDaily == null || !(rowDaily.TryGetValue("cleared", out object co) && co is List<object> cleared) || cleared.Count == 0) return "";
+            DailyState s = DailyState.FromMap(rowDaily);
+            if (s.Day == "") return "";
+            int[] todays = Today(s.Day);
+            var names = new List<string>();
+            foreach (object o in cleared)
+            {
+                long i = o is long l ? l : o is double d ? (long)d : -1;
+                if (i >= 0 && i < 3) names.Add(Pool[todays[i]].Text + $" +{MissionXp}XP");
+            }
+            if (names.Count == 0) return "";
+            string text = "미션 완료! " + string.Join(" · ", names);
+            long bonus = MiniJson.Long(rowDaily, "bonus_xp");
+            if (bonus >= MissionXp * names.Count + AllDoneXp) text += $"\n오늘의 미션 모두 완료! +{AllDoneXp}XP";
+            return text;
+        }
+
         /// <summary>이번 판을 더한 새 상태 (stored 는 건드리지 않는다). 날짜가 바뀌었으면 0부터</summary>
         public static DailyUpdate Apply(DailyState stored, string today, RoundCounters round)
         {

@@ -79,6 +79,7 @@ namespace PartyWorld.Game
 
             DrawTitle(l.Title, s, l.Wide);
             if (_stage != null) _stage.Draw(l.Character);
+            if (!_offline && Auth.IsSignedIn && Data.IsAvailable) DrawDaily(l.Daily, s);
             // 꾸미기 버튼은 캐릭터 위에 겹칠 수 있다: 그리기는 캐릭터 먼저, 누르기는 버튼 먼저
             if (UiStyle.ColorButton(l.Dress, "꾸미기", Px(19, s), Blue)) OpenDress();
             TouchStage(l.Character);
@@ -102,6 +103,22 @@ namespace PartyWorld.Game
         }
 
         static int Px(float size, float s) => Mathf.RoundToInt(size * s);
+
+        /// <summary>오늘의 미션 3개와 진행 (서버가 세고, 판이 끝나 메뉴로 오면 다시 읽은 기록)</summary>
+        void DrawDaily(Rect r, float s)
+        {
+            UiStyle.Panel(r, new Color(0.16f, 0.17f, 0.36f, 0.72f));
+            float pad = 8 * s, line = (r.height - pad * 2f) / 4f;
+            UiStyle.Text(new Rect(r.x + pad, r.y + pad, r.width - pad * 2f, line), "오늘의 미션", Px(15, s), Cream, TextAnchor.MiddleLeft);
+            var view = DailyMissions.View(Data.Daily, DailyMissions.DayKey(System.DateTime.UtcNow));
+            var style = new GUIStyle(UiStyle.Label(Px(13, s), Color.white, TextAnchor.MiddleLeft)) { richText = true, clipping = TextClipping.Clip };
+            for (int i = 0; i < view.Count; i++)
+            {
+                var m = view[i];
+                string text = m.done ? $"<color=#7CF08A>완료</color>  {m.text}" : $"{m.text}  <color=#FFE08A>{m.p}/{m.target}</color>";
+                GUI.Label(new Rect(r.x + pad, r.y + pad + line * (i + 1), r.width - pad * 2f, line), text, style);
+            }
+        }
 
         static void DrawTitle(Rect r, float s, bool wide)
         {

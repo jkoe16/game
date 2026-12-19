@@ -94,6 +94,12 @@ namespace PartyWorld.Auth
         /// <summary>방금 끝난 판의 경험치를 화면용으로 더한다 (저장은 게임 서버가 하고, 메뉴로 돌아가면 다시 읽는다)</summary>
         public void AddXpLocally(long xp) => Stats["xp"] = Xp + xp;
 
+        /// <summary>오늘의 미션 진행 (stats.daily)</summary>
+        public DailyState Daily => DailyState.FromMap(MiniJson.Obj(Stats, "daily"));
+
+        /// <summary>방금 끝난 판의 미션 진행을 화면용으로 반영 (저장은 게임 서버가 했다)</summary>
+        public void ApplyDailyLocally(Dictionary<string, object> rowDaily) => DailyMissions.ApplyDailyTo(Stats, rowDaily);
+
         public long Sessions => MiniJson.Long(Stats, "sessions");
         public long PlaySeconds => MiniJson.Long(Stats, "playSeconds");
 

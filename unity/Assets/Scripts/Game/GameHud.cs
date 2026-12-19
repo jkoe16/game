@@ -364,7 +364,16 @@ namespace PartyWorld.Game
             _bannerAt = now;
             GameAudio.Play(win || (rank > 0 && rank <= 3) ? Sfx.Win : Sfx.Lose);
             if (rank > 0 && rank <= 3) SpawnConfetti();
-            if (!c.Offline && mine != null) OnXp(MiniJson.Long(mine, "xp"), now);
+            if (!c.Offline && mine != null)
+            {
+                // 오늘의 미션: 이번 판에 끝낸 것과 보너스 경험치 (결과표의 xp 에는 보너스가 빠져 있다)
+                Dictionary<string, object> daily = MiniJson.Obj(mine, "daily");
+                long bonus = daily != null ? MiniJson.Long(daily, "bonus_xp") : 0;
+                if (daily != null && PlayerData.Instance.IsAvailable) PlayerData.Instance.ApplyDailyLocally(daily);
+                string cleared = DailyMissions.ClearedText(daily);
+                if (cleared != "") Toast(cleared, 6f);
+                OnXp(MiniJson.Long(mine, "xp") + bonus, now);
+            }
         }
 
         string _levelUp = "";

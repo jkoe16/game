@@ -37,6 +37,10 @@ namespace PartyWorld.Tests
             menu.Remove("Character");
             menu["Dress"] = l.Dress;
             Check(menu, w, h);
+
+            // 오늘의 미션 판도 캐릭터 자리 위에 겹쳐 그린다 (다른 버튼·꾸미기와는 안 겹침)
+            menu["Daily"] = l.Daily;
+            Check(menu, w, h);
         }
 
         static void Check(Dictionary<string, Rect> rects, float w, float h)

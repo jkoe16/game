@@ -16,6 +16,8 @@ namespace PartyWorld.UI
         public bool Wide;
         // 시작 메뉴
         public Rect Profile, Settings, Title, Character, Dress, Play, Code, Enter, Create, Note, CardsLabel, Plaza, Footer;
+        /// <summary>오늘의 미션 판: 캐릭터 자리 왼쪽 위에 겹쳐 그린다 (꾸미기 버튼과는 안 겹침)</summary>
+        public Rect Daily;
         public Rect[] Cards;
         // 꾸미기
         public Rect DressCharacter, DressPanel;
@@ -43,6 +45,7 @@ namespace PartyWorld.UI
             float left = cw * 0.4f, gap = 24f;
             Character = new Rect(x, y, left, hero - 54f);
             Dress = new Rect(x + left * 0.5f - 90f, y + hero - 48f, 180f, 46f);
+            Daily = new Rect(x, y, Mathf.Min(250f, left * 0.55f), Mathf.Min(112f, hero - 110f));
 
             float rx = x + left + gap, rw = cw - left - gap, ry = y + (hero - 326f) * 0.5f;
             Title = new Rect(rx, ry, rw, 92f);
@@ -77,6 +80,7 @@ namespace PartyWorld.UI
             y += 78f;
             Character = new Rect(x, y, cw, hero - 8f);
             Dress = new Rect(x + cw - 120f, y + hero - 54f, 120f, 44f);
+            Daily = new Rect(x, y, Mathf.Min(250f, cw * 0.5f), Mathf.Min(112f, hero - 8f));
             y += hero;
             Play = new Rect(x, y, cw, 78f);
             y += 88f;
@@ -106,6 +110,7 @@ namespace PartyWorld.UI
 
         void ToPixels()
         {
+            Daily = Px(Daily);
             Profile = Px(Profile); Settings = Px(Settings); Title = Px(Title); Character = Px(Character); Dress = Px(Dress);
             Play = Px(Play); Code = Px(Code); Enter = Px(Enter); Create = Px(Create); Note = Px(Note);
             CardsLabel = Px(CardsLabel); Plaza = Px(Plaza); Footer = Px(Footer);

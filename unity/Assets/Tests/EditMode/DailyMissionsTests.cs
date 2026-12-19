@@ -154,5 +154,52 @@ namespace PartyWorld.Tests
             DailyMissions.Apply(st, day, Played);
             CollectionAssert.AreEqual(new[] { 0, 0, 0 }, st.P);
         }
+
+        [Test]
+        public void ViewShowsTodayWithProgress()
+        {
+            string day = "2026-12-19";
+            int[] todays = DailyMissions.Today(day);
+            var st = new DailyState { Day = day, P = new[] { 1, 0, DailyMissions.Pool[todays[2]].Target }, C = new[] { false, false, true } };
+            var v = DailyMissions.View(st, day);
+            Assert.AreEqual(3, v.Count);
+            Assert.AreEqual(DailyMissions.Pool[todays[0]].Text, v[0].text);
+            Assert.AreEqual(1, v[0].p);
+            Assert.AreEqual(DailyMissions.Pool[todays[0]].Target, v[0].target);
+            Assert.IsTrue(v[2].done);
+            var stale = DailyMissions.View(st, "2026-12-20");
+            foreach (var m in stale) { Assert.AreEqual(0, m.p, "지난 날 진행은 안 보인다"); Assert.IsFalse(m.done); }
+        }
+
+        [Test]
+        public void ApplyDailyToUpdatesStats()
+        {
+            var stats = new Dictionary<string, object> { { "xp", 10L } };
+            var u = new DailyUpdate { State = new DailyState { Day = "2026-12-19", P = new[] { 3, 0, 0 }, C = new[] { true, false, false } }, BonusXp = 60 };
+            u.JustCleared.Add(0);
+            DailyMissions.ApplyDailyTo(stats, u.ToRowMap());
+            DailyState back = DailyState.FromMap(stats["daily"] as Dictionary<string, object>);
+            Assert.AreEqual("2026-12-19", back.Day);
+            CollectionAssert.AreEqual(new[] { 3, 0, 0 }, back.P);
+            Assert.IsFalse(((Dictionary<string, object>)stats["daily"]).ContainsKey("cleared"), "기록에는 상태만");
+            DailyMissions.ApplyDailyTo(stats, null);
+            Assert.IsTrue(stats.ContainsKey("daily"), "없는 값은 무시");
+        }
+
+        [Test]
+        public void ClearedTextListsMissionsAndAllDone()
+        {
+            string day = "2026-12-19";
+            int[] todays = DailyMissions.Today(day);
+            var u = new DailyUpdate { State = new DailyState { Day = day, C = new[] { true, true, true } }, BonusXp = 60 + 120 };
+            u.JustCleared.Add(1);
+            string text = DailyMissions.ClearedText(u.ToRowMap());
+            StringAssert.Contains(DailyMissions.Pool[todays[1]].Text, text);
+            StringAssert.Contains("+60XP", text);
+            StringAssert.Contains("모두 완료", text);
+            StringAssert.Contains("+120XP", text);
+            Assert.AreEqual("", DailyMissions.ClearedText(new DailyUpdate { State = new DailyState { Day = day } }.ToRowMap()), "끝낸 게 없으면 알림 없음");
+            Assert.AreEqual("", DailyMissions.ClearedText(null));
+        }
     }
 }

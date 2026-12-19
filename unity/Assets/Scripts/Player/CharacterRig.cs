@@ -126,7 +126,8 @@ namespace PartyWorld.Player
             var hatBase = new GameObject("HatBase").transform;
             hatBase.SetParent(_hatPivot, false);
             hatBase.localPosition = -HatPivotPos;
-            BuildHat(hatBase, hat, color);
+            // 선글라스는 얼굴에 붙는 소품이라 출렁이면 눈에서 벗어난다: 머리에 바로 단다
+            BuildHat(hat == "shades" ? head : hatBase, hat, color);
 
             Sphere(_parts[HandL], 0.13f, Vector3.zero, Vector3.one, bodyMat);
             Sphere(_parts[HandR], 0.13f, Vector3.zero, Vector3.one, bodyMat);
@@ -591,6 +592,13 @@ namespace PartyWorld.Player
                 pose = OneShot(pose, _clips["land"], _landTime, 0.02f, 0.1f, out bool done);
                 if (done) _landTime = -1f;
             }
+            // 우승 응원은 감정표현 아래 층: 이긴 사람이 감정표현을 하면 그게 보인다
+            _cheerWeight = Mathf.MoveTowards(_cheerWeight, _winning ? 1f : 0f, dt / 0.2f);
+            if (_cheerWeight > 0f)
+            {
+                _cheerTime += dt;
+                pose = Pose.Lerp(pose, _clips["cheer"].Sample(_cheerTime), _cheerWeight);
+            }
             // 가만히 몇 초 서 있으면 두리번·깡충 (감정표현·우승·넘어짐·다이브 중에는 안 함)
             bool idle = _grounded && hs < 0.05f && !_stunned && !_diving && !_winning && _emote == null;
             if (!idle)
@@ -620,12 +628,6 @@ namespace PartyWorld.Player
                 _emoteTime += dt;
                 pose = OneShot(pose, _emote, _emoteTime, 0.15f, 0.2f, out bool done);
                 if (done) _emote = null;
-            }
-            _cheerWeight = Mathf.MoveTowards(_cheerWeight, _winning ? 1f : 0f, dt / 0.2f);
-            if (_cheerWeight > 0f)
-            {
-                _cheerTime += dt;
-                pose = Pose.Lerp(pose, _clips["cheer"].Sample(_cheerTime), _cheerWeight);
             }
             for (int i = 0; i < PartCount; i++)
             {

@@ -264,6 +264,61 @@ namespace PartyWorld.Tests
             Assert.AreEqual(FaceState.Win, rig.Face, "넘어져 있어도 이긴 얼굴");
         }
 
+        // 표정 묶음(눈 깜빡임·찡그림으로 크기가 바뀐다)은 빼고, 얼굴에 붙은 소품만 본다
+        static bool UnderFace(Transform t, Transform head)
+        {
+            for (; t != null && t != head; t = t.parent) if (t.name.StartsWith("Face")) return true;
+            return false;
+        }
+
+        [UnityTest]
+        public IEnumerator FaceMountedPiecesStayOnTheFace()
+        {
+            // 선글라스처럼 얼굴 앞에 붙는 모자는 모자 출렁임에 휩쓸리지 않는다
+            CharacterRig rig = Build(System.Array.IndexOf(CharacterRig.Hats, "shades"));
+            Transform head = FindDeep(_root.transform, "Head");
+            yield return null;
+            var front = new System.Collections.Generic.List<(Transform t, Vector3 p)>();
+            foreach (MeshRenderer mr in head.GetComponentsInChildren<MeshRenderer>())
+            {
+                Vector3 p = head.InverseTransformPoint(mr.transform.position);
+                if (p.z > 0.35f && !UnderFace(mr.transform, head)) front.Add((mr.transform, p));
+            }
+            Assert.Greater(front.Count, 2, "얼굴 앞 부품");
+            float worst = 0f;
+            for (float t = 0f; t < 2f; t += Time.deltaTime)
+            {
+                bool air = t > 0.6f && t < 1f;
+                float speed = t < 0.3f ? 20f * t : t < 0.6f ? 6f : 0f;
+                rig.UpdateMotion(new Vector3(0f, air ? -8f : 0f, speed), !air, Time.deltaTime);
+                yield return null;
+                foreach (var (tr, p) in front)
+                    worst = Mathf.Max(worst, Vector3.Distance(head.InverseTransformPoint(tr.position), p));
+            }
+            Assert.Less(worst, 0.03f, "얼굴 부품이 제자리에서 벗어남");
+        }
+
+        [UnityTest]
+        public IEnumerator EmoteShowsOverTheCheer()
+        {
+            CharacterRig rig = Build();
+            Transform head = FindDeep(_root.transform, "Head");
+            Transform r = FindDeep(_root.transform, "HandR");
+            rig.SetWinning(true);
+            yield return Wait(0.5f);
+            Assert.Greater(r.localPosition.y, head.localPosition.y, "응원 중");
+            rig.PlayEmote("wave");
+            bool down = false;
+            for (float t = 0f; t < 1.2f; t += Time.deltaTime)
+            {
+                yield return null;
+                if (t > 0.3f) down |= r.localPosition.y < head.localPosition.y;
+            }
+            Assert.IsTrue(down, "이긴 사람의 감정표현도 보인다 (인사는 한 손만)");
+            yield return Wait(1f);
+            Assert.Greater(r.localPosition.y, head.localPosition.y, "인사가 끝나면 다시 응원");
+        }
+
         [UnityTest]
         public IEnumerator RunningSquintsOnlyOnTheGround()
         {

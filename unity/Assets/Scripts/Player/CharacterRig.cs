@@ -95,10 +95,13 @@ namespace PartyWorld.Player
 
             Transform head = _parts[Head];
             Sphere(head, 0.46f, Vector3.zero, new Vector3(1f, 0.92f, 0.95f), bodyMat);
+            // 표정 묶음: 보통(눈 + 웃는 입)은 늘 만들어 두고, 나머지 표정은 보일 때만 켠다 (꺼진 렌더러는 그리지 않는다)
+            _faceNormal = Group(head, "FaceNormal", true);
+            _smile = Group(_faceNormal, "Smile", true);
             foreach (float side in new[] { -1f, 1f })
             {
                 // 큰 눈 + 반짝임 두 개 (눈 로컬 좌표)
-                Transform eye = Sphere(head, 0.075f, G(0.155f * side, 0.03f, 0.39f), new Vector3(1f, 1.35f, 0.6f), eyeMat);
+                Transform eye = Sphere(_faceNormal, 0.075f, G(0.155f * side, 0.03f, 0.39f), new Vector3(1f, 1.35f, 0.6f), eyeMat);
                 _eyes.Add(eye);
                 Sphere(eye, 0.028f, G(0.025f, 0.032f, 0.06f), new Vector3(1f, 0.85f, 1f), shineMat);
                 Sphere(eye, 0.012f, G(-0.02f, -0.035f, 0.065f), Vector3.one, shineMat);
@@ -109,14 +112,112 @@ namespace PartyWorld.Player
             for (int i = 0; i < 5; i++)
             {
                 float t = (i - 2) / 2f;
-                Sphere(head, 0.017f, G(t * 0.045f, -0.09f - 0.022f * (1f - t * t), 0.43f - 0.01f * t * t), Vector3.one, mouthMat);
+                Sphere(_smile, 0.017f, G(t * 0.045f, -0.09f - 0.022f * (1f - t * t), 0.43f - 0.01f * t * t), Vector3.one, mouthMat);
             }
+            BuildFaceExtras(head, eyeMat, shineMat, mouthMat);
             BuildHat(head, hat, color);
 
             Sphere(_parts[HandL], 0.13f, Vector3.zero, Vector3.one, bodyMat);
             Sphere(_parts[HandR], 0.13f, Vector3.zero, Vector3.one, bodyMat);
             Sphere(_parts[FootL], 0.16f, Vector3.zero, new Vector3(1f, 0.6f, 1.3f), limbMat);
             Sphere(_parts[FootR], 0.16f, Vector3.zero, new Vector3(1f, 0.6f, 1.3f), limbMat);
+        }
+
+        // ------------------------------------------------------------------ 표정
+
+        Transform _faceNormal, _smile, _faceRun, _faceHit, _faceStunned, _faceWin;
+        FaceState _face = FaceState.Normal;
+        bool _winning;
+        float _sinceKnock = 99f;
+        float _eyeOpen = 1.35f;
+
+        /// <summary>지금 보이는 표정</summary>
+        public FaceState Face => _face;
+
+        /// <summary>결과 화면에서 이긴 사람: 웃는 얼굴</summary>
+        public void SetWinning(bool on) => _winning = on;
+
+        static Transform Group(Transform parent, string name, bool on)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            t.gameObject.SetActive(on);
+            return t;
+        }
+
+        void BuildFaceExtras(Transform head, Material eyeMat, Material shineMat, Material mouthMat)
+        {
+            // 달리기: 눈은 가늘게(보통 눈을 납작하게), 입은 꾹 다문 짧은 선
+            _faceRun = Group(head, "FaceRun", false);
+            Sphere(_faceRun, 0.03f, G(0f, -0.1f, 0.425f), new Vector3(1.6f, 0.45f, 0.5f), mouthMat);
+
+            // 맞은 직후: 동그랗게 커진 눈 + "O" 입
+            _faceHit = Group(head, "FaceHit", false);
+            foreach (float side in new[] { -1f, 1f })
+            {
+                Transform eye = Sphere(_faceHit, 0.095f, G(0.16f * side, 0.04f, 0.38f), new Vector3(1f, 1.15f, 0.6f), eyeMat);
+                Sphere(eye, 0.03f, G(0.03f, 0.035f, 0.065f), Vector3.one, shineMat);
+            }
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * Mathf.PI * 2f / 8f;
+                Sphere(_faceHit, 0.014f, G(Mathf.Cos(a) * 0.038f, -0.115f + Mathf.Sin(a) * 0.045f, 0.425f), Vector3.one, mouthMat);
+            }
+
+            // 기절: X 눈 + 작은 입
+            _faceStunned = Group(head, "FaceStunned", false);
+            foreach (float side in new[] { -1f, 1f })
+            {
+                foreach (float tilt in new[] { 45f, -45f })
+                {
+                    Transform bar = Sphere(_faceStunned, 0.06f, G(0.155f * side, 0.03f, 0.405f), new Vector3(0.3f, 1.5f, 0.3f), eyeMat);
+                    bar.localRotation = Quaternion.Euler(0f, 0f, tilt);
+                }
+            }
+            Sphere(_faceStunned, 0.022f, G(0f, -0.1f, 0.428f), new Vector3(1.3f, 0.8f, 0.6f), mouthMat);
+
+            // 우승: 웃느라 감은 ∩ 눈 + 크게 웃는 입
+            _faceWin = Group(head, "FaceWin", false);
+            foreach (float side in new[] { -1f, 1f })
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    float t = (i - 2) / 2f;
+                    Sphere(_faceWin, 0.016f, G(0.155f * side + t * 0.05f, 0.02f + 0.035f * (1f - t * t), 0.41f), Vector3.one, eyeMat);
+                }
+            }
+            for (int i = 0; i < 7; i++)
+            {
+                float t = (i - 3) / 3f;
+                Sphere(_faceWin, 0.02f, G(t * 0.075f, -0.085f - 0.04f * (1f - t * t), 0.43f - 0.015f * t * t), Vector3.one, mouthMat);
+            }
+        }
+
+        void UpdateFace(float dt, float speedRatio)
+        {
+            _sinceKnock += dt;
+            FaceState f = CharacterFace.Choose(_winning, _stunned, _sinceKnock, speedRatio, _grounded);
+            if (f == _face) return;
+            _face = f;
+            bool eyes = f == FaceState.Normal || f == FaceState.Running;
+            _faceNormal.gameObject.SetActive(eyes);
+            _smile.gameObject.SetActive(f == FaceState.Normal);
+            _faceRun.gameObject.SetActive(f == FaceState.Running);
+            _faceHit.gameObject.SetActive(f == FaceState.Hit);
+            _faceStunned.gameObject.SetActive(f == FaceState.Stunned);
+            _faceWin.gameObject.SetActive(f == FaceState.Win);
+            _eyeOpen = f == FaceState.Running ? 0.75f : 1.35f;
+            if (_blinkT < 0f) SetEyeY(_eyeOpen);
+        }
+
+        void SetEyeY(float y)
+        {
+            foreach (Transform e in _eyes)
+            {
+                Vector3 s = e.localScale;
+                s.y = y;
+                e.localScale = s;
+            }
         }
 
         void BuildHat(Transform head, string hat, Color color)
@@ -311,6 +412,7 @@ namespace PartyWorld.Player
         /// <summary>넘어지기 시작: 크게 출렁이고 별이 돈다</summary>
         public void OnKnocked()
         {
+            _sinceKnock = 0f;
             _squashTime = 0f;
             _squashAmount = 1f;
         }
@@ -482,6 +584,7 @@ namespace PartyWorld.Player
             ApplyTumble(dt);
             ApplyDive(dt);
             ApplySquash(dt);
+            UpdateFace(dt, hs);
             UpdateBlink(dt);
             UpdateShadow();
         }
@@ -523,12 +626,7 @@ namespace PartyWorld.Player
                 _blinkT += dt;
                 float k = Mathf.Abs(_blinkT / 0.07f - 1f); // 1 → 0 → 1
                 bool end = _blinkT >= 0.14f;
-                foreach (Transform e in _eyes)
-                {
-                    Vector3 s = e.localScale;
-                    s.y = end ? 1.35f : 1.35f * Mathf.Max(k, 0.08f);
-                    e.localScale = s;
-                }
+                SetEyeY(end ? _eyeOpen : _eyeOpen * Mathf.Max(k, 0.08f));
                 if (end) _blinkT = -1f;
             }
             else

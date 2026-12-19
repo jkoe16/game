@@ -863,7 +863,7 @@ namespace PartyWorld.Game
             Controller.Interacted += OnInteract;
             Controller.ItemUsed += OnUseItem;
             Controller.CanUse = () => CanUseItem;
-            Controller.CanInteract = () => CanShove && Time.time >= _nextShove && LocalBody.StunTime <= 0f;
+            Controller.CanInteract = () => CanShove && Time.time >= _nextShove && Player.PlayerBody.CanShoveNow(LocalBody);
 
             _touch = new GameObject("TouchControls").AddComponent<TouchControls>();
             _touch.transform.SetParent(_root, false);

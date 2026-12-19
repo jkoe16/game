@@ -52,10 +52,13 @@ namespace PartyWorld.Player
         public bool ExternalJump;
         public bool ExternalInteract;
         public bool ExternalUse;
+        /// <summary>테스트·화면 버튼용 다이브 입력</summary>
+        public bool ExternalDive;
         /// <summary>들고 있는 아이템을 쓴 틱과, 지금 쓸 수 있는지</summary>
         public event Action ItemUsed;
         public Func<bool> CanUse;
         bool _usePressed;
+        bool _divePressed;
         /// <summary>밀치기를 누른 틱 (모습·소리를 바로 보여 주기용. 결과는 서버가 정한다)</summary>
         public event Action Interacted;
         /// <summary>지금 밀칠 수 있는지 (쿨다운 등). 아니면 누른 것을 무시해 서버와 예측이 어긋나지 않게 한다</summary>
@@ -102,6 +105,7 @@ namespace PartyWorld.Player
                 if (kb.spaceKey.wasPressedThisFrame) _jumpPressed = true;
                 if (kb.eKey.wasPressedThisFrame) _interactPressed = true;
                 if (kb.qKey.wasPressedThisFrame) _usePressed = true;
+                if (kb.fKey.wasPressedThisFrame) _divePressed = true;
             }
         }
 
@@ -191,7 +195,7 @@ namespace PartyWorld.Player
                 MaxSmallCorrection = Mathf.Max(MaxSmallCorrection, err);
             }
             Vector3 shownBefore = Body.transform.position;
-            Body.SetState(e.Pos, e.Vel, e.Air, e.Stun, e.Boost, e.JumpBoost, e.Shield, (e.Flags & SnapshotEntry.FlagGrounded) != 0, e.Mover);
+            Body.SetState(e.Pos, e.Vel, e.Air, e.Stun, e.Boost, e.JumpBoost, e.Shield, (e.Flags & SnapshotEntry.FlagGrounded) != 0, e.Mover, e.Dive);
             float dt = Time.fixedDeltaTime;
             for (int i = 0; i < _history.Count; i++)
             {
@@ -243,6 +247,8 @@ namespace PartyWorld.Player
             if (inp.Jump && Body.Velocity.y > 2f) _jumpHold = 0; // 이미 뛰어올랐으면 남은 유지 입력은 버린다
             inp.Interact = (_interactPressed || ExternalInteract) && (CanInteract == null || CanInteract());
             if (inp.Interact) Interacted?.Invoke();
+            inp.Dive = _divePressed || ExternalDive;
+            _divePressed = ExternalDive = false;
             inp.Use = (_usePressed || ExternalUse) && (CanUse == null || CanUse());
             if (inp.Use) ItemUsed?.Invoke();
             _usePressed = ExternalUse = false;

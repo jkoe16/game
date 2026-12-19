@@ -15,7 +15,7 @@ namespace PartyWorld.Tests
         {
             var inputs = new List<PlayerInputFrame>
             {
-                new PlayerInputFrame { Seq = 11, MoveX = -127, MoveZ = 64, Jump = true },
+                new PlayerInputFrame { Seq = 11, MoveX = -127, MoveZ = 64, Jump = true, Dive = true },
                 new PlayerInputFrame { Seq = 10, MoveX = 5, MoveZ = -3, Interact = true },
             };
             List<PlayerInputFrame> back = InputCodec.Decode(InputCodec.Encode(inputs, 0, 2));
@@ -28,6 +28,8 @@ namespace PartyWorld.Tests
             Assert.AreEqual(11, back[1].Seq);
             Assert.AreEqual(-127, back[1].MoveX);
             Assert.IsTrue(back[1].Jump);
+            Assert.IsTrue(back[1].Dive, "다이브 입력도 간다");
+            Assert.IsFalse(back[0].Dive);
         }
 
         [Test]
@@ -53,7 +55,7 @@ namespace PartyWorld.Tests
             var e = new SnapshotEntry
             {
                 Id = 7, Pos = new Vector3(1.5f, -2f, 3.25f), Vel = new Vector3(6.5f, 0f, -1f), Yaw = 90f, Air = 0.05f,
-                Stun = 0.2f, Boost = 1f, JumpBoost = 2f, Shield = 3f, Flags = SnapshotEntry.FlagGrounded, Mover = -1, Ack = 1234, AckTick = 5678,
+                Stun = 0.2f, Boost = 1f, JumpBoost = 2f, Shield = 3f, Dive = -0.25f, Flags = SnapshotEntry.FlagGrounded, Mover = -1, Ack = 1234, AckTick = 5678,
             };
             byte[] bytes = SnapshotCodec.Encode(99, new List<SnapshotEntry> { e, e });
             Assert.AreEqual(SnapshotCodec.HeaderBytes + 2 * SnapshotCodec.MaxBytesPerPlayer, bytes.Length, "모든 값이 있으면 가장 큰 항목");
@@ -71,6 +73,7 @@ namespace PartyWorld.Tests
             Assert.AreEqual(e.Boost, b.Boost);
             Assert.AreEqual(e.JumpBoost, b.JumpBoost);
             Assert.AreEqual(e.Shield, b.Shield);
+            Assert.AreEqual(e.Dive, b.Dive, "다이브 상태도 간다");
             Assert.AreEqual(e.Flags, b.Flags);
             Assert.AreEqual(-1, b.Mover);
             Assert.AreEqual(1234, b.Ack);

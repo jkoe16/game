@@ -380,6 +380,27 @@ namespace PartyWorld.Player
             rig.localRotation = q * rig.localRotation;
         }
 
+        float _dive;
+        bool _diving;
+
+        /// <summary>다이브 중인지: 두 팔을 앞으로 뻗고 몸을 앞으로 눕힌다 (엎어져 있는 동안도 누운 채)</summary>
+        public void SetDiving(bool diving)
+        {
+            if (diving && !_diving) PlayShove();
+            _diving = diving;
+        }
+
+        void ApplyDive(float dt)
+        {
+            _dive = Mathf.MoveTowards(_dive, _diving ? 1f : 0f, (_diving ? 8f : 4f) * dt);
+            if (_dive <= 0f) return;
+            Quaternion q = Quaternion.AngleAxis(80f * _dive, Vector3.right);
+            var pivot = new Vector3(0f, 0.5f, 0f);
+            Transform rig = _parts[Rig];
+            rig.localPosition = pivot + q * (rig.localPosition - pivot);
+            rig.localRotation = q * rig.localRotation;
+        }
+
         const float ShoveSeconds = 0.32f;
         float _shoveTime = -1f;
 
@@ -459,6 +480,7 @@ namespace PartyWorld.Player
             _parts[Head].localScale *= _headScale;
             ApplyShove(dt);
             ApplyTumble(dt);
+            ApplyDive(dt);
             ApplySquash(dt);
             UpdateBlink(dt);
             UpdateShadow();

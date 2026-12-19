@@ -53,6 +53,7 @@ namespace PartyWorld.Net
                     Jump = (flags & PlayerInputFrame.FlagJump) != 0,
                     Interact = (flags & PlayerInputFrame.FlagInteract) != 0,
                     Use = (flags & PlayerInputFrame.FlagUse) != 0,
+                    Dive = (flags & PlayerInputFrame.FlagDive) != 0,
                 });
                 o += BytesPerInput;
             }
@@ -90,6 +91,8 @@ namespace PartyWorld.Net
         public float Boost;
         public float JumpBoost;
         public float Shield;
+        /// <summary>다이브: 양수 = 날아가는 중 남은 시간, 음수 = 엎어져서 일어나는 중</summary>
+        public float Dive;
         public byte Flags;
         public sbyte Mover;
         public int Ack;
@@ -111,11 +114,11 @@ namespace PartyWorld.Net
         /// <summary>항목 하나의 최소 크기 (모든 선택 값이 0)</summary>
         public const int MinBytesPerPlayer = 4 + 1 + 12 + 4 + 2;
         /// <summary>항목 하나의 최대 크기 (모든 값이 실림)</summary>
-        public const int MaxBytesPerPlayer = MinBytesPerPlayer + 12 + 5 * 4 + 8;
+        public const int MaxBytesPerPlayer = MinBytesPerPlayer + 12 + 6 * 4 + 8;
         public const int MaxPlayersPerSnapshot = 64;
 
-        const byte HasVel = 1, HasAir = 2, HasStun = 4, HasBoost = 8, HasJumpBoost = 16, HasShield = 32, HasAck = 64;
-        const byte KnownMask = 127;
+        const byte HasVel = 1, HasAir = 2, HasStun = 4, HasBoost = 8, HasJumpBoost = 16, HasShield = 32, HasAck = 64, HasDive = 128;
+        const byte KnownMask = 255;
 
         static byte MaskOf(in SnapshotEntry e)
         {
@@ -127,6 +130,7 @@ namespace PartyWorld.Net
             if (e.JumpBoost != 0f) m |= HasJumpBoost;
             if (e.Shield != 0f) m |= HasShield;
             if (e.Ack != 0 || e.AckTick != 0) m |= HasAck;
+            if (e.Dive != 0f) m |= HasDive;
             return m;
         }
 
@@ -139,6 +143,7 @@ namespace PartyWorld.Net
                 if ((m & bit) != 0) n += 4;
             }
             if ((m & HasAck) != 0) n += 8;
+            if ((m & HasDive) != 0) n += 4;
             return n;
         }
 
@@ -172,6 +177,7 @@ namespace PartyWorld.Net
                     InputCodec.PutU32(b, o, (uint)e.Ack); o += 4;
                     InputCodec.PutU32(b, o, (uint)e.AckTick); o += 4;
                 }
+                if ((m & HasDive) != 0) o = PutF(b, o, e.Dive);
             }
             return b;
         }
@@ -208,6 +214,7 @@ namespace PartyWorld.Net
                     e.Ack = (int)InputCodec.GetU32(b, o); o += 4;
                     e.AckTick = (int)InputCodec.GetU32(b, o); o += 4;
                 }
+                if ((m & HasDive) != 0) e.Dive = GetF(b, ref o);
                 e.Tick = tick;
                 players.Add(e);
             }

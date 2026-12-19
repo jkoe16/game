@@ -20,6 +20,8 @@ namespace PartyWorld.Player
         public Vector3 TargetVelocity;
         public bool TargetGrounded = true;
         public float TargetStun;
+        /// <summary>남의 다이브 상태 (스냅샷)</summary>
+        public float TargetDive;
         /// <summary>서버 보정 직후 모습에만 남겨 두는 오프셋 (빠르게 0으로 줄어든다)</summary>
         public Vector3 SmoothOffset;
 
@@ -115,6 +117,22 @@ namespace PartyWorld.Player
             Game.Fx.Dust(pos, 2);
         }
 
+        float _lastDive;
+
+        /// <summary>다이브 연출: 던질 때 휙, 배로 착지하면 철퍽</summary>
+        void UpdateDive(Vector3 pos, float dive)
+        {
+            if (_rig == null) return;
+            _rig.SetDiving(dive != 0f);
+            if (dive > 0f && _lastDive <= 0f) Sound.GameAudio.Play(Sound.Sfx.Shove, 0.8f * Nearness(pos));
+            if (dive < 0f && _lastDive > 0f)
+            {
+                _rig.OnLanded();
+                Sound.GameAudio.Play(Sound.Sfx.Splat, Nearness(pos));
+            }
+            _lastDive = dive;
+        }
+
         bool _wasStunned, _knockGrounded = true;
         float _yelpIn = -1f, _knockDust;
 
@@ -189,6 +207,7 @@ namespace PartyWorld.Player
             if (_rig != null) _rig.SetHeadScale(HeadScale);
             if (_nameTag != null) _nameTag.localPosition = new Vector3(0f, _tagHeight + (HeadScale - 1f) * 0.8f, 0f);
             bool stunned = Body != null ? Body.StunTime > 0f : TargetStun > 0f;
+            UpdateDive(pos, Body != null ? Body.DiveTime : TargetDive);
             UpdateKnock(pos, stunned, Body != null ? Body.OnFloor : TargetGrounded, dt);
             transform.position = pos;
             UpdateDust(pos, Body != null ? Body.Velocity : TargetVelocity, Body != null ? Body.OnFloor : TargetGrounded, dt);

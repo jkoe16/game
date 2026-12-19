@@ -889,7 +889,7 @@ namespace PartyWorld.Game
         {
             Vector3 before = sp.Body.transform.position;
             bool wasOnFloor = sp.Body.OnFloor;
-            if (input.Interact && !Mode.CanShove(sp.PeerId)) input.Interact = false; // 쿨다운 중에는 돌진도 없다
+            if (input.Interact && (!Mode.CanShove(sp.PeerId) || !PlayerBody.CanShoveNow(sp.Body))) input.Interact = false; // 쿨다운 중에는 돌진도 없다
             sp.Body.Simulate(input, dt, Tick);
             Vector3 after = sp.Body.transform.position;
             PlayerBody b = sp.Body;
@@ -937,6 +937,7 @@ namespace PartyWorld.Game
                     Boost = b.BoostTime,
                     JumpBoost = b.JumpBoostTime,
                     Shield = b.ShieldTime,
+                    Dive = b.DiveTime,
                     Mover = (sbyte)b.FloorMover,
                     Flags = (byte)((b.OnFloor ? SnapshotEntry.FlagGrounded : 0) | (b.Frozen ? SnapshotEntry.FlagFrozen : 0) | (Mode.IsOut(sp.PeerId) ? SnapshotEntry.FlagOut : 0)),
                     Ack = sp.Ack,

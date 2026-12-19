@@ -767,7 +767,7 @@ namespace PartyWorld.Game
             if (_client != null && _client.Welcomed && !TouchControls.IsTouchActive)
             {
                 UiStyle.Text(new Rect(12 * s, UnityEngine.Screen.height - 38 * s, UnityEngine.Screen.width, 30 * s),
-                    $"WASD 이동 · Space 점프{(_client.CanShove ? " · E 밀치기" : "")}{(_client.HasItemSlot ? " · Q 아이템" : "")} · 1~4 감정표현 · 클릭: 시점 회전 · Esc: 마우스 풀기",
+                    $"WASD 이동 · Space 점프 · F 다이브{(_client.CanShove ? " · E 밀치기" : "")}{(_client.HasItemSlot ? " · Q 아이템" : "")} · 1~4 감정표현 · 클릭: 시점 회전 · Esc: 마우스 풀기",
                     Mathf.RoundToInt(17 * s), new Color(1, 1, 1, 0.92f));
             }
             if (_client != null) _hud.DrawOverlays(s, _client);

@@ -27,6 +27,10 @@ namespace PartyWorld.Player
         public const float JumpBoostMult = 1.3f;
         /// <summary>밀치기 돌진: 앞으로 낮게 폴짝 (약 0.2초, 1.6m)</summary>
         public const float LungeSpeed = 9f, LungeHop = 2.8f;
+        /// <summary>다이브: 바라보는 쪽으로 튀어 나가는 속도, 땅에서 던질 때 뜨는 속도, 공중에서 던질 때 최소 위 속도</summary>
+        public const float DiveSpeed = 10.5f, DiveHop = 4f, DiveAirHop = 3f;
+        /// <summary>다이브 최대 비행 시간 (떨어지는 중 끝), 배로 착지한 뒤 못 움직이는 시간, 착지할 때 남는 수평 속도 비율</summary>
+        public const float DiveMaxTime = 1.5f, DiveRecover = 0.6f, DiveLandKeep = 0.3f;
         public const float FloorSnapLength = 0.3f;
         public const float FloorMaxAngle = 46f;
 

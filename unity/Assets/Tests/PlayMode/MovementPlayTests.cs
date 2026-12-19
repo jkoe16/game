@@ -71,6 +71,19 @@ namespace PartyWorld.Tests
         }
 
         [UnityTest]
+        public IEnumerator DiveButtonReachesTheBody()
+        {
+            yield return Ticks(10);
+            Ctrl.ExternalMove = Vector2.up;
+            Ctrl.ExternalDive = true;
+            yield return Ticks(3);
+            Assert.Greater(Body.DiveTime, 0f, "다이브 입력이 몸까지 간다");
+            Ctrl.ExternalMove = Vector2.zero;
+            yield return Ticks(60);
+            Assert.LessOrEqual(Body.DiveTime, 0f, "착지했다");
+        }
+
+        [UnityTest]
         public IEnumerator HalfMeterLedgeNeedsAJump()
         {
             yield return WalkTo(new Vector3(-8f, 0.1f, 1f), Vector2.up, 60);

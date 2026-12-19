@@ -112,7 +112,7 @@ namespace PartyWorld.Game
                 int id = b.Brain.Id;
                 b.Body.Frozen = _mode.IsFrozen(id);
                 PlayerInputFrame input = b.Brain.Think(b.Body, _map, _mode, _state, tick);
-                if (input.Interact && !_mode.CanShove(id)) input.Interact = false;
+                if (input.Interact && (!_mode.CanShove(id) || !PlayerBody.CanShoveNow(b.Body))) input.Interact = false;
                 b.Body.Simulate(input, Time.fixedDeltaTime, tick);
                 if (b.Body.transform.position.y < _map.KillHeight) b.Body.Teleport(_mode.OnFell(id) ?? _mode.SpectatorPoint());
                 else if (b.Body.StunTime <= 0f)
@@ -124,7 +124,7 @@ namespace PartyWorld.Game
                 if (emote >= 0) _client.ShowOfflineEmote(id, emote);
                 _client.PushOfflineRemote(new SnapshotEntry
                 {
-                    Id = id, Tick = tick, Pos = b.Body.transform.position, Vel = b.Body.Velocity, Yaw = b.Body.FacingYaw, Stun = b.Body.StunTime,
+                    Id = id, Tick = tick, Pos = b.Body.transform.position, Vel = b.Body.Velocity, Yaw = b.Body.FacingYaw, Stun = b.Body.StunTime, Dive = b.Body.DiveTime,
                     Flags = b.Body.OnFloor ? SnapshotEntry.FlagGrounded : (byte)0,
                 });
             }
@@ -133,7 +133,7 @@ namespace PartyWorld.Game
         void OnInteract()
         {
             PlayerBody me = _client.LocalBody;
-            if (me != null && me.StunTime <= 0f && !me.Frozen) Shove(_peerId, me);
+            if (me != null && PlayerBody.CanShoveNow(me)) Shove(_peerId, me);
         }
 
         void OnUse()

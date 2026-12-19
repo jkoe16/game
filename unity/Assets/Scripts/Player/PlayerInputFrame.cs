@@ -12,7 +12,8 @@ namespace PartyWorld.Player
         public const int FlagJump = 1;
         public const int FlagInteract = 2;
         public const int FlagUse = 4;
-        public const int ValidFlags = FlagJump | FlagInteract | FlagUse;
+        public const int FlagDive = 8;
+        public const int ValidFlags = FlagJump | FlagInteract | FlagUse | FlagDive;
         public const int Quant = 127;
 
         public int Seq;
@@ -22,6 +23,8 @@ namespace PartyWorld.Player
         public bool Interact;
         /// <summary>들고 있는 아이템 쓰기</summary>
         public bool Use;
+        /// <summary>앞으로 몸 던지기 (다이브)</summary>
+        public bool Dive;
 
         public void SetMove(Vector2 v)
         {
@@ -42,6 +45,7 @@ namespace PartyWorld.Player
             if (Jump) f |= FlagJump;
             if (Interact) f |= FlagInteract;
             if (Use) f |= FlagUse;
+            if (Dive) f |= FlagDive;
             return f;
         }
     }

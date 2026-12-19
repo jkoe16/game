@@ -99,6 +99,73 @@ namespace PartyWorld.Tests
             Assert.AreSame(body.shader, map.shader, "같은 셰이더 (SRP 배처가 함께 묶는다)");
         }
 
+        static float Signed(float deg) => Mathf.DeltaAngle(0f, deg);
+
+        [UnityTest]
+        public IEnumerator HatsStayOnTheHeadWhileMoving()
+        {
+            for (int hat = 0; hat < CharacterRig.Hats.Length; hat++)
+            {
+                CharacterRig rig = Build(hat);
+                Transform head = FindDeep(_root.transform, "Head");
+                Transform pivot = FindDeep(_root.transform, "HatPivot");
+                Assert.IsNotNull(pivot, CharacterRig.Hats[hat] + ": HatPivot 없음");
+                float maxTilt = 0f;
+                for (float t = 0f; t < 1.6f; t += Time.deltaTime)
+                {
+                    if (t > 1.2f) rig.SetHeadScale(2f);
+                    float speed = t < 0.3f ? 20f * t : t < 0.8f ? 6f : 0f;
+                    rig.UpdateMotion(new Vector3(0f, 0f, speed), true, Time.deltaTime);
+                    yield return null;
+                    Vector3 top = head.TransformPoint(new Vector3(0f, 0.38f, 0f));
+                    Assert.Less(Vector3.Distance(pivot.position, top), 0.15f * head.lossyScale.y, CharacterRig.Hats[hat] + ": 모자가 머리에서 떨어짐");
+                    float tilt = Quaternion.Angle(pivot.localRotation, Quaternion.identity);
+                    Assert.LessOrEqual(tilt, 25f, CharacterRig.Hats[hat] + ": 너무 기울어짐");
+                    maxTilt = Mathf.Max(maxTilt, tilt);
+                }
+                Assert.Greater(maxTilt, 3f, CharacterRig.Hats[hat] + ": 모자가 출렁이지 않음");
+                Object.Destroy(_root);
+                _root = null;
+                yield return null;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator BodyLeansIntoAccelerationAndBackOnStops()
+        {
+            CharacterRig rig = Build();
+            Transform body = FindDeep(_root.transform, "Body");
+            // 일정 속도로 달릴 때의 몸 각도
+            float steady = 0f;
+            int n = 0;
+            for (float t = 0f; t < 1.5f; t += Time.deltaTime)
+            {
+                rig.UpdateMotion(new Vector3(0f, 0f, 6f), true, Time.deltaTime);
+                yield return null;
+                if (t > 1f) { steady += Signed(body.localEulerAngles.x); n++; }
+            }
+            steady /= Mathf.Max(1, n);
+            // 갑자기 멈추면 뒤로 젖혀진다
+            float minPitch = 99f;
+            for (float t = 0f; t < 0.4f; t += Time.deltaTime)
+            {
+                rig.UpdateMotion(Vector3.zero, true, Time.deltaTime);
+                yield return null;
+                minPitch = Mathf.Min(minPitch, Signed(body.localEulerAngles.x));
+            }
+            Assert.Less(minPitch, -2f, "멈출 때 뒤로");
+            // 다시 출발하면 달리던 때보다 더 앞으로
+            for (float t = 0f; t < 1f; t += Time.deltaTime) { rig.UpdateMotion(Vector3.zero, true, Time.deltaTime); yield return null; }
+            float maxPitch = -99f;
+            for (float t = 0f; t < 0.4f; t += Time.deltaTime)
+            {
+                rig.UpdateMotion(new Vector3(0f, 0f, Mathf.Min(6f, 20f * t)), true, Time.deltaTime);
+                yield return null;
+                maxPitch = Mathf.Max(maxPitch, Signed(body.localEulerAngles.x));
+            }
+            Assert.Greater(maxPitch, steady + 3f, "출발할 때 앞으로");
+        }
+
         [UnityTest]
         public IEnumerator RunningSquintsOnlyOnTheGround()
         {

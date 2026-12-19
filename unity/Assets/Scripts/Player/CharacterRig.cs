@@ -115,7 +115,14 @@ namespace PartyWorld.Player
                 Sphere(_smile, 0.017f, G(t * 0.045f, -0.09f - 0.022f * (1f - t * t), 0.43f - 0.01f * t * t), Vector3.one, mouthMat);
             }
             BuildFaceExtras(head, eyeMat, shineMat, mouthMat);
-            BuildHat(head, hat, color);
+            // 모자는 머리 꼭대기의 회전축(HatPivot)에 달아 늦게 따라오며 출렁이게 한다. 부품 위치는 그대로
+            _hatPivot = new GameObject("HatPivot").transform;
+            _hatPivot.SetParent(head, false);
+            _hatPivot.localPosition = HatPivotPos;
+            var hatBase = new GameObject("HatBase").transform;
+            hatBase.SetParent(_hatPivot, false);
+            hatBase.localPosition = -HatPivotPos;
+            BuildHat(hatBase, hat, color);
 
             Sphere(_parts[HandL], 0.13f, Vector3.zero, Vector3.one, bodyMat);
             Sphere(_parts[HandR], 0.13f, Vector3.zero, Vector3.one, bodyMat);
@@ -376,6 +383,12 @@ namespace PartyWorld.Player
         /// <summary>몸 상태를 넣는다 (내 캐릭터는 몸체에서, 다른 플레이어는 스냅샷에서)</summary>
         public void UpdateMotion(Vector3 vel, bool grounded, float dt)
         {
+            if (dt > 0f)
+            {
+                // 가속도(캐릭터 기준, 수평만): 원격 플레이어의 들쭉날쭉한 속도를 조금 다듬어 쓴다
+                Vector3 raw = transform.InverseTransformDirection(new Vector3(vel.x - _vel.x, 0f, vel.z - _vel.z)) / dt;
+                _accel = Vector3.Lerp(_accel, raw, 1f - Mathf.Exp(-20f * dt));
+            }
             _vel = vel;
             if (grounded)
             {
@@ -580,6 +593,7 @@ namespace PartyWorld.Player
             _headScale = Mathf.Lerp(_headScale, _headTarget, 1f - Mathf.Exp(-10f * dt));
             if (Mathf.Abs(_headScale - _headTarget) < 0.001f) _headScale = _headTarget;
             _parts[Head].localScale *= _headScale;
+            ApplyFollowThrough(dt);
             ApplyShove(dt);
             ApplyTumble(dt);
             ApplyDive(dt);
@@ -587,6 +601,57 @@ namespace PartyWorld.Player
             UpdateFace(dt, hs);
             UpdateBlink(dt);
             UpdateShadow();
+        }
+
+        // ------------------------------------------------------------------ 따라 움직임 (스프링)
+
+        static readonly Vector3 HatPivotPos = new Vector3(0f, 0.38f, 0f);
+        const float LeanPerAccel = 1.2f, LeanMax = 12f, HatTiltMax = 22f, HeadLagMax = 15f;
+        Transform _hatPivot;
+        Vector3 _accel;
+        Spring _leanP, _leanR, _hatP, _hatR, _headYaw;
+        float _lastYaw = float.NaN;
+        bool _wasGrounded = true;
+
+        /// <summary>
+        /// 몸은 빨라질 때 앞으로, 멈출 때 뒤로 기울고(발은 땅에 둔 채), 모자는 한 박자 늦게 출렁이고,
+        /// 머리는 몸이 돌 때 살짝 늦게 따라 돈다. 넘어짐·다이브 동안은 그 자세를 그대로 둔다.
+        /// </summary>
+        void ApplyFollowThrough(float dt)
+        {
+            float yaw = transform.eulerAngles.y;
+            float turn = float.IsNaN(_lastYaw) ? 0f : Mathf.DeltaAngle(_lastYaw, yaw);
+            _lastYaw = yaw;
+            if (_stunned || _diving || _dive > 0f || _tumble > 0f)
+            {
+                _leanP = _leanR = _hatP = _hatR = _headYaw = default;
+                _hatPivot.localRotation = Quaternion.identity;
+                return;
+            }
+            Vector2 lean = _grounded ? FollowThrough.Lean(_accel, LeanPerAccel, LeanMax) : Vector2.zero;
+            _leanP.Step(lean.x, 160f, 14f, dt);
+            _leanR.Step(lean.y, 160f, 14f, dt);
+            Quaternion q = Quaternion.Euler(_leanP.Value, 0f, _leanR.Value);
+            var pivot = new Vector3(0f, 0.25f, 0f);
+            for (int i = Body; i <= HandR; i++)
+            {
+                _parts[i].localPosition = pivot + q * (_parts[i].localPosition - pivot);
+                _parts[i].localRotation = q * _parts[i].localRotation;
+            }
+
+            // 모자: 몸 기울기를 느슨한 스프링으로 쫓아가며, 그 차이만큼 반대로 젖혀진다. 착지하면 톡 튄다
+            if (_grounded && !_wasGrounded) _hatP.Velocity -= 90f;
+            _wasGrounded = _grounded;
+            _hatP.Step(_leanP.Value, 45f, 5f, dt);
+            _hatR.Step(_leanR.Value, 45f, 5f, dt);
+            float hp = Mathf.Clamp((_hatP.Value - _leanP.Value) * 1.6f, -HatTiltMax, HatTiltMax);
+            float hr = Mathf.Clamp((_hatR.Value - _leanR.Value) * 1.6f, -HatTiltMax, HatTiltMax);
+            _hatPivot.localRotation = Quaternion.Euler(hp, 0f, hr);
+
+            // 머리: 몸이 돈 만큼 잠깐 제자리를 보다가 따라온다
+            _headYaw.Value = Mathf.Clamp(_headYaw.Value - turn, -HeadLagMax, HeadLagMax);
+            _headYaw.Step(0f, 120f, 16f, dt);
+            _parts[Head].localRotation = Quaternion.Euler(0f, _headYaw.Value, 0f) * _parts[Head].localRotation;
         }
 
         /// <summary>머리 크기 배율 (대왕 머리 2). 모자는 머리의 자식이라 함께 커진다</summary>

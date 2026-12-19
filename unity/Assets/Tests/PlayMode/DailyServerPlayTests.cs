@@ -153,5 +153,45 @@ namespace PartyWorld.Tests
             Assert.AreEqual(MiniJson.Long(row, "xp"), store.Saves[0].inc["xp"], "보너스 없음");
             Assert.IsFalse(row.ContainsKey("daily"));
         }
+
+        static int Transfers(GameServer s) => s.Stats.TryGetValue("transfers", out int n) ? n : 0;
+
+        IEnumerator RoundWithHeldSave(FakeStatsStore store, System.Action<GameServer, GameClient> got)
+        {
+            store.Hold = new TaskCompletionSource<DocResult>();
+            GameServer s = StartServer(store, DayWith("play3"));
+            GameClient c = Join(s, "옮기기");
+            yield return WaitUntil(() => MyRow(c) != null && store.Saves.Count > 0, 20f);
+            Assert.AreEqual(1, store.Saves.Count, "판 기록 저장 시작");
+            got(s, c);
+        }
+
+        [UnityTest]
+        public IEnumerator TransferWaitsForPendingSave()
+        {
+            var store = new FakeStatsStore();
+            GameServer s = null; GameClient c = null;
+            yield return RoundWithHeldSave(store, (a, b) => { s = a; c = b; });
+            s.TransferPlayer(c.MyId, ":9", "lobby");
+            yield return new WaitForSecondsRealtime(0.5f);
+            Assert.AreEqual(0, Transfers(s), "저장이 끝나기 전엔 옮기지 않는다");
+            store.Hold.SetResult(new DocResult { Ok = true, Status = 200, Data = new Dictionary<string, object>() });
+            yield return WaitUntil(() => Transfers(s) > 0, 1f);
+            Assert.AreEqual(1, Transfers(s), "저장이 끝나면 바로 옮긴다");
+        }
+
+        [UnityTest]
+        public IEnumerator TransferGoesAfterTimeout()
+        {
+            var store = new FakeStatsStore();
+            GameServer s = null; GameClient c = null;
+            yield return RoundWithHeldSave(store, (a, b) => { s = a; c = b; });
+            float t0 = Time.realtimeSinceStartup;
+            s.TransferPlayer(c.MyId, ":9", "lobby");
+            yield return WaitUntil(() => Transfers(s) > 0, 6f);
+            float waited = Time.realtimeSinceStartup - t0;
+            Assert.AreEqual(1, Transfers(s), "저장이 안 끝나도 결국 옮긴다");
+            Assert.That(waited, Is.InRange(2.8f, 4f), "최대 3초 기다림");
+        }
     }
 }

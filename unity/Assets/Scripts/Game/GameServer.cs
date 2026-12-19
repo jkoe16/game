@@ -1063,6 +1063,42 @@ namespace PartyWorld.Game
         /// <summary>partySize > 0 이면 방장에게 "함께 옮겨 가는 인원"을 실어 보낸다 (도착한 서버가 방장·인원을 안다)</summary>
         void TransferPlayer(int peerId, string route, string target, int partySize)
         {
+            if (!_players.TryGetValue(peerId, out ServerPlayer sp)) return;
+            WaitForSaves(new List<ServerPlayer> { sp }, () => SendTransfer(peerId, route, target, partySize));
+        }
+
+        /// <summary>다음 서버가 옛 기록을 읽지 않도록: 판 기록 저장이 끝날 때까지 (최대 SaveWaitSeconds) 기다렸다가 한다</summary>
+        void WaitForSaves(List<ServerPlayer> players, System.Action then)
+        {
+            bool busy = false;
+            foreach (ServerPlayer p in players) busy |= p.PendingSave != null && !p.PendingSave.IsCompleted;
+            if (!busy)
+            {
+                then();
+                return;
+            }
+            Count("transfer_waited");
+            StartCoroutine(WaitForSavesRoutine(players, then));
+        }
+
+        System.Collections.IEnumerator WaitForSavesRoutine(List<ServerPlayer> players, System.Action then)
+        {
+            float end = Time.realtimeSinceStartup + SaveWaitSeconds;
+            while (Time.realtimeSinceStartup < end)
+            {
+                bool busy = false;
+                foreach (ServerPlayer p in players) busy |= p.PendingSave != null && !p.PendingSave.IsCompleted;
+                if (!busy) break;
+                yield return null;
+            }
+            if (Time.realtimeSinceStartup >= end) Count("transfer_wait_timeout");
+            then();
+        }
+
+        const float SaveWaitSeconds = 3f;
+
+        void SendTransfer(int peerId, string route, string target, int partySize)
+        {
             if (!_players.TryGetValue(peerId, out ServerPlayer sp) || !Reachable(sp)) return;
             bool host = Mode.Party && peerId == Mode.HostId;
             Count("transfers");
@@ -1074,6 +1110,15 @@ namespace PartyWorld.Game
         }
 
         public void TransferGroup(List<int> peerIds, string route, string target)
+        {
+            var members = new List<ServerPlayer>();
+            foreach (int id in peerIds)
+                if (_players.TryGetValue(id, out ServerPlayer m)) members.Add(m);
+            var ids = new List<int>(peerIds);
+            WaitForSaves(members, () => SendGroup(ids, route, target));
+        }
+
+        void SendGroup(List<int> peerIds, string route, string target)
         {
             var reachable = new List<int>();
             foreach (int id in peerIds)

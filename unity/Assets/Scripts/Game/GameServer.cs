@@ -1173,7 +1173,7 @@ namespace PartyWorld.Game
         {
             RoundsCompleted++;
             Debug.Log("[SERVER] ROUND_RESULTS " + MiniJson.Serialize(results));
-            var saves = new List<(ServerPlayer sp, Dictionary<string, object> fields, Dictionary<string, long> inc)>();
+            var saves = new List<(ServerPlayer sp, Dictionary<string, object> fields, Dictionary<string, long> inc, DailyState before, DailyState after)>();
             if (Records != null)
             {
                 string today = DailyToday();
@@ -1184,16 +1184,17 @@ namespace PartyWorld.Game
                     var inc = new Dictionary<string, long> { { "matches", 1 }, { "xp", MiniJson.Long(r, "xp") }, { "plays_" + ModeId, 1 } };
                     if (r["win"] is bool w && w) inc["wins"] = 1;
                     var fields = new Dictionary<string, object>();
+                    DailyState before = sp.Daily, after = null;
                     if (sp.DailyKnown && ModeId != "lobby")
                     {
                         DailyUpdate u = DailyMissions.Apply(sp.Daily, today, Mode.CountersFor(peer, r));
-                        sp.Daily = u.State;
+                        sp.Daily = after = u.State;
                         r["daily"] = u.ToRowMap();
                         inc["xp"] += u.BonusXp;
                         fields["daily"] = u.State.ToMap();
                         if (u.JustCleared.Count > 0) Count("daily_cleared");
                     }
-                    saves.Add((sp, fields, inc));
+                    saves.Add((sp, fields, inc, before, after));
                 }
             }
             BroadcastModeState();
@@ -1204,11 +1205,14 @@ namespace PartyWorld.Game
                 s.sp.PendingSave = t;
                 pending.Add(t);
             }
-            foreach (Task<DocResult> t in pending)
+            for (int i = 0; i < pending.Count; i++)
             {
-                DocResult res = await t;
+                DocResult res = await pending[i];
                 if (this == null) return;
                 Count(res.Ok ? "stats_written" : "data_errors");
+                // 저장 실패: 경험치도 진행도 남지 않았으니 기억도 되돌린다 (다음 판에 같은 보너스를 다시 받는다)
+                var s = saves[i];
+                if (!res.Ok && s.after != null && s.sp.Daily == s.after) s.sp.Daily = s.before;
             }
         }
 

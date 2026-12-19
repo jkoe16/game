@@ -21,13 +21,15 @@ namespace PartyWorld.Tests
             public DocResult ReadResult = new DocResult { Ok = false, Status = 404, Data = new Dictionary<string, object>() };
             public readonly List<(string uid, Dictionary<string, object> fields, Dictionary<string, long> inc)> Saves =
                 new List<(string, Dictionary<string, object>, Dictionary<string, long>)>();
-            public TaskCompletionSource<DocResult> Hold; // 있으면 저장이 그것이 끝날 때까지 안 끝난다
+            public TaskCompletionSource<DocResult> Hold;
+            public bool Fail; // 저장 실패 흉내 // 있으면 저장이 그것이 끝날 때까지 안 끝난다
 
             public Task<DocResult> Read(string uid) => Task.FromResult(ReadResult);
 
             public Task<DocResult> SaveRound(string uid, Dictionary<string, object> fields, Dictionary<string, long> inc)
             {
                 Saves.Add((uid, fields, inc));
+                if (Fail) return Task.FromResult(new DocResult { Ok = false, Status = 503, Data = new Dictionary<string, object>() });
                 return Hold != null ? Hold.Task : Task.FromResult(new DocResult { Ok = true, Status = 200, Data = new Dictionary<string, object>() });
             }
         }
@@ -192,6 +194,37 @@ namespace PartyWorld.Tests
             float waited = Time.realtimeSinceStartup - t0;
             Assert.AreEqual(1, Transfers(s), "저장이 안 끝나도 결국 옮긴다");
             Assert.That(waited, Is.InRange(2.8f, 4f), "최대 3초 기다림");
+        }
+
+        [UnityTest]
+        public IEnumerator FailedSaveKeepsTheBonusForTheNextRound()
+        {
+            // 판 기록 저장이 실패하면 (경험치도 진행도 안 남음) 다음 판에 같은 미션 보너스를 다시 받아야 한다
+            string day = DayWith("play3");
+            int[] todays = DailyMissions.Today(day);
+            int slot = Array.FindIndex(todays, m => DailyMissions.Pool[m].Id == "play3");
+            var stored = new DailyState { Day = day };
+            for (int i = 0; i < 3; i++)
+            {
+                if (i == slot) stored.P[i] = 2;
+                else { stored.P[i] = DailyMissions.Pool[todays[i]].Target; stored.C[i] = true; }
+            }
+            var store = new FakeStatsStore
+            {
+                Fail = true,
+                ReadResult = new DocResult { Ok = true, Status = 200, Data = new Dictionary<string, object> { { "daily", stored.ToMap() } } },
+            };
+            GameServer s = StartServer(store, day, fillTo: 2);
+            GameClient c = Join(s, "실패");
+            yield return WaitUntil(() => store.Saves.Count >= 1, 20f);
+            Assert.AreEqual(1, store.Saves.Count, "첫 판 저장 시도");
+            store.Fail = false;
+            yield return WaitUntil(() => store.Saves.Count >= 2, 40f);
+            Assert.AreEqual(2, store.Saves.Count, "다음 판 저장");
+            long bonus = DailyMissions.MissionXp + DailyMissions.AllDoneXp;
+            Assert.GreaterOrEqual(store.Saves[1].inc["xp"], bonus, "실패한 판의 보너스를 다음 판에 다시 받는다");
+            DailyState saved = DailyState.FromMap(store.Saves[1].fields["daily"] as Dictionary<string, object>);
+            CollectionAssert.AreEqual(new[] { true, true, true }, saved.C);
         }
     }
 }

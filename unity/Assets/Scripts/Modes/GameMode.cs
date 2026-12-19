@@ -586,6 +586,23 @@ namespace PartyWorld.Modes
         }
 
         readonly RoundHighlights _highlights = new RoundHighlights();
+
+        /// <summary>오늘의 미션용: 이번 판 결과 줄과 하이라이트 집계로 한 사람이 한 일</summary>
+        public Auth.RoundCounters CountersFor(int peerId, Dictionary<string, object> row)
+        {
+            _highlights.Get(peerId, out int knocks, out int dives, out float flight);
+            long rank = Auth.MiniJson.Long(row, "rank", 99);
+            return new Auth.RoundCounters
+            {
+                Mode = ModeId,
+                Win = row.TryGetValue("win", out object w) && w is bool wb && wb,
+                Top3 = rank >= 1 && rank <= 3,
+                ShowFinal = Show != null && Show.Final,
+                Knocks = knocks,
+                Dives = dives,
+                Flight = flight,
+            };
+        }
         List<string> _lastHighlights = new List<string>();
 
         void EndRound()

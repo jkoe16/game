@@ -30,6 +30,17 @@ namespace PartyWorld.Modes
 
         public void Reset() => _stats.Clear();
 
+        /// <summary>이번 판 한 사람의 집계 (넘어진 수, 다이브 수, 가장 멀리 난 거리). 본 적 없으면 0</summary>
+        public void Get(int peerId, out int knocks, out int dives, out float farthest)
+        {
+            knocks = dives = 0;
+            farthest = 0f;
+            if (!_stats.TryGetValue(peerId, out Stat s)) return;
+            knocks = s.Knocks;
+            dives = s.Dives;
+            farthest = s.Farthest;
+        }
+
         /// <summary>한 틱의 몸 상태. stunned = 넘어진 중, dive = PlayerBody.DiveTime</summary>
         public void Track(int peerId, Vector3 pos, bool stunned, bool onFloor, float dive)
         {

@@ -35,6 +35,11 @@ namespace PartyWorld.Game
             public string Platform;
             public int SpawnIndex;
             public PlayerBody Body;
+            // 오늘의 미션: 들어올 때 stats 에서 읽은 진행. Known=false 면 (읽기 실패) 세지도 쓰지도 않는다
+            public DailyState Daily = new DailyState();
+            public bool DailyKnown;
+            /// <summary>마지막 판 기록 저장 (다른 서버로 옮기기 전에 끝나기를 기다린다)</summary>
+            public Task PendingSave;
             public readonly List<PlayerInputFrame> InputQueue = new List<PlayerInputFrame>();
             public PlayerInputFrame LastMove;
             public int LastSeq;
@@ -528,12 +533,21 @@ namespace PartyWorld.Game
             int hat = Appearance.SanitizeHat(d.hat);
             int level = 0; // 0 = 모름 (이름표에 안 보임)
             bool xpFailed = false;
-            if (_dataFs != null && !auth.Uid.StartsWith("dev:"))
+            var daily = new DailyState();
+            bool dailyKnown = false;
+            if (Records != null && !auth.Uid.StartsWith("dev:"))
             {
-                Task<DocResult> profTask = _dataFs.GetDoc("profiles/" + auth.Uid), statsTask = _dataFs.GetDoc("stats/" + auth.Uid);
+                Task<DocResult> profTask = _dataFs != null ? _dataFs.GetDoc("profiles/" + auth.Uid)
+                        : Task.FromResult(new DocResult { Ok = false, Status = 404, Data = new Dictionary<string, object>() }),
+                    statsTask = Records.Read(auth.Uid);
                 DocResult prof = await profTask, stats = await statsTask;
                 if (this == null || !_pending.ContainsKey(peerId)) return;
-                if (stats.Ok || stats.Status == 404) level = Progression.LevelForXp(stats.Ok ? MiniJson.Long(stats.Data, "xp") : 0);
+                if (stats.Ok || stats.Status == 404)
+                {
+                    level = Progression.LevelForXp(stats.Ok ? MiniJson.Long(stats.Data, "xp") : 0);
+                    daily = stats.Ok ? DailyState.FromMap(MiniJson.Obj(stats.Data, "daily")) : new DailyState();
+                    dailyKnown = true;
+                }
                 else
                 {
                     xpFailed = true;
@@ -588,6 +602,8 @@ namespace PartyWorld.Game
                 SpawnIndex = FreeSpawnIndex(),
                 RateWindowMs = NowMs,
                 LastInputMs = NowMs,
+                Daily = daily,
+                DailyKnown = dailyKnown,
             };
             sp.Body = NewBody(peerId);
             _players[peerId] = sp;
@@ -1097,19 +1113,55 @@ namespace PartyWorld.Game
             BroadcastText(ModeStateJson(), -1, true);
         }
 
-        /// <summary>라운드 끝: 결과 로그 + Firestore 기록 (경기 수, 승리, 경험치, 모드별 플레이 수)</summary>
+        /// <summary>stats 읽기·저장 (SetupData 가 Firestore 로 채운다. 시험은 가짜를 넣는다)</summary>
+        public IStatsStore Records;
+        /// <summary>시험용: dev 인증에서 dev: 대신 쓸 uid (네트워크로는 바꿀 수 없다)</summary>
+        public System.Func<int, string> TestUid;
+        /// <summary>오늘의 미션 날짜 (시험에서 바꿔 끼운다)</summary>
+        public System.Func<string> DailyToday = () => DailyMissions.DayKey(System.DateTime.UtcNow);
+
+        /// <summary>
+        /// 라운드 끝: 결과 로그 + 기록 (경기 수, 승리, 경험치, 모드별 플레이 수) + 오늘의 미션.
+        /// 미션 진행은 결과 방송 전에 계산해 내 결과 줄에 싣고, 진행과 경험치는 한 번의 쓰기로 저장한다.
+        /// </summary>
         async void OnRoundFinished(List<Dictionary<string, object>> results)
         {
             RoundsCompleted++;
             Debug.Log("[SERVER] ROUND_RESULTS " + MiniJson.Serialize(results));
-            BroadcastModeState();
-            if (_dataFs == null) return;
-            foreach (Dictionary<string, object> r in results)
+            var saves = new List<(ServerPlayer sp, Dictionary<string, object> fields, Dictionary<string, long> inc)>();
+            if (Records != null)
             {
-                if (!_players.TryGetValue((int)MiniJson.Long(r, "peer_id"), out ServerPlayer sp) || sp.Uid == "" || sp.Uid.StartsWith("dev:")) continue;
-                var inc = new Dictionary<string, long> { { "matches", 1 }, { "xp", MiniJson.Long(r, "xp") }, { "plays_" + ModeId, 1 } };
-                if (r["win"] is bool w && w) inc["wins"] = 1;
-                DocResult res = await _dataFs.Increment("stats/" + sp.Uid, inc, new[] { "lastMatch" });
+                string today = DailyToday();
+                foreach (Dictionary<string, object> r in results)
+                {
+                    int peer = (int)MiniJson.Long(r, "peer_id");
+                    if (BotBrain.IsBot(peer) || !_players.TryGetValue(peer, out ServerPlayer sp) || sp.Uid == "" || sp.Uid.StartsWith("dev:")) continue;
+                    var inc = new Dictionary<string, long> { { "matches", 1 }, { "xp", MiniJson.Long(r, "xp") }, { "plays_" + ModeId, 1 } };
+                    if (r["win"] is bool w && w) inc["wins"] = 1;
+                    var fields = new Dictionary<string, object>();
+                    if (sp.DailyKnown && ModeId != "lobby")
+                    {
+                        DailyUpdate u = DailyMissions.Apply(sp.Daily, today, Mode.CountersFor(peer, r));
+                        sp.Daily = u.State;
+                        r["daily"] = u.ToRowMap();
+                        inc["xp"] += u.BonusXp;
+                        fields["daily"] = u.State.ToMap();
+                        if (u.JustCleared.Count > 0) Count("daily_cleared");
+                    }
+                    saves.Add((sp, fields, inc));
+                }
+            }
+            BroadcastModeState();
+            var pending = new List<Task<DocResult>>();
+            foreach (var s in saves)
+            {
+                Task<DocResult> t = Records.SaveRound(s.sp.Uid, s.fields, s.inc);
+                s.sp.PendingSave = t;
+                pending.Add(t);
+            }
+            foreach (Task<DocResult> t in pending)
+            {
+                DocResult res = await t;
                 if (this == null) return;
                 Count(res.Ok ? "stats_written" : "data_errors");
             }
@@ -1121,7 +1173,7 @@ namespace PartyWorld.Game
         async System.Threading.Tasks.Task<VerifyResult> VerifyToken(string token, int peerId)
         {
             if (string.IsNullOrEmpty(token) || token.Length > NetConfig.TokenMax) return new VerifyResult { Ok = false, Reason = "token_shape" };
-            if (_verifier == null) return new VerifyResult { Ok = true, Uid = "dev:" + peerId, Provider = "dev" };
+            if (_verifier == null) return new VerifyResult { Ok = true, Uid = TestUid != null ? TestUid(peerId) : "dev:" + peerId, Provider = "dev" };
             return await _verifier.Verify(token);
         }
 
@@ -1145,6 +1197,7 @@ namespace PartyWorld.Game
                 return;
             }
             _dataFs = new FirestoreClient(cfg.projectId, sa.GetAccessToken, cfg.FirestoreBaseUrl);
+            if (Records == null) Records = new FirestoreStatsStore(_dataFs);
             Debug.Log("[SERVER] Firestore enabled (service account " + sa.ClientEmail + ")");
         }
 

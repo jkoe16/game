@@ -93,12 +93,23 @@ namespace PartyWorld.Player
                 _parts[i].localPosition = Rest[i];
             }
 
+            // Blender 모델(Resources/Characters/Malangi.fbx)이 있으면 그 메시를, 없으면 예전 구 조합을 쓴다
+            bool model = LoadModel();
             Transform body = _parts[Body];
-            Sphere(body, 0.42f, G(0f, 0f, 0f), new Vector3(1f, 1f, 0.92f), bodyMat);
-            Sphere(body, 0.28f, G(0f, -0.05f, 0.25f), new Vector3(1f, 1f, 0.45f), bellyMat);
+            if (model)
+            {
+                ModelPart(body, "Body", bodyMat);
+                ModelPart(body, "Belly", bellyMat);
+            }
+            else
+            {
+                Sphere(body, 0.42f, G(0f, 0f, 0f), new Vector3(1f, 1f, 0.92f), bodyMat);
+                Sphere(body, 0.28f, G(0f, -0.05f, 0.25f), new Vector3(1f, 1f, 0.45f), bellyMat);
+            }
 
             Transform head = _parts[Head];
-            Sphere(head, 0.46f, Vector3.zero, new Vector3(1f, 0.92f, 0.95f), bodyMat);
+            if (model) ModelPart(head, "Head", bodyMat);
+            else Sphere(head, 0.46f, Vector3.zero, new Vector3(1f, 0.92f, 0.95f), bodyMat);
             // 표정 묶음: 보통(눈 + 웃는 입)은 늘 만들어 두고, 나머지 표정은 보일 때만 켠다 (꺼진 렌더러는 그리지 않는다)
             _faceNormal = Group(head, "FaceNormal", true);
             _smile = Group(_faceNormal, "Smile", true);
@@ -129,10 +140,52 @@ namespace PartyWorld.Player
             // 선글라스는 얼굴에 붙는 소품이라 출렁이면 눈에서 벗어난다: 머리에 바로 단다
             BuildHat(hat == "shades" ? head : hatBase, hat, color);
 
-            Sphere(_parts[HandL], 0.13f, Vector3.zero, Vector3.one, bodyMat);
-            Sphere(_parts[HandR], 0.13f, Vector3.zero, Vector3.one, bodyMat);
-            Sphere(_parts[FootL], 0.16f, Vector3.zero, new Vector3(1f, 0.6f, 1.3f), limbMat);
-            Sphere(_parts[FootR], 0.16f, Vector3.zero, new Vector3(1f, 0.6f, 1.3f), limbMat);
+            if (model)
+            {
+                ModelPart(_parts[HandL], "Hand", bodyMat);
+                ModelPart(_parts[HandR], "Hand", bodyMat);
+                ModelPart(_parts[FootL], "Foot", limbMat);
+                ModelPart(_parts[FootR], "Foot", limbMat);
+            }
+            else
+            {
+                Sphere(_parts[HandL], 0.13f, Vector3.zero, Vector3.one, bodyMat);
+                Sphere(_parts[HandR], 0.13f, Vector3.zero, Vector3.one, bodyMat);
+                Sphere(_parts[FootL], 0.16f, Vector3.zero, new Vector3(1f, 0.6f, 1.3f), limbMat);
+                Sphere(_parts[FootR], 0.16f, Vector3.zero, new Vector3(1f, 0.6f, 1.3f), limbMat);
+            }
+        }
+
+        // ------------------------------------------------------------------ Blender 모델
+
+        /// <summary>Blender 부위 메시 (tools/blender/make_character.py). 부위 원점 = 리그 회전축이라 그대로 붙인다.</summary>
+        public const string ModelPath = "Characters/Malangi";
+        static Dictionary<string, Mesh> _modelMeshes;
+
+        /// <summary>모델 메시를 한 번만 읽는다. 필요한 부위가 모두 있어야 쓴다 (하나라도 없으면 예전 구 조합).</summary>
+        static bool LoadModel()
+        {
+            if (_modelMeshes == null)
+            {
+                _modelMeshes = new Dictionary<string, Mesh>();
+                var prefab = Resources.Load<GameObject>(ModelPath);
+                if (prefab != null)
+                    foreach (MeshFilter mf in prefab.GetComponentsInChildren<MeshFilter>(true))
+                        if (mf.sharedMesh != null) _modelMeshes[mf.name] = mf.sharedMesh;
+            }
+            foreach (string part in new[] { "Body", "Belly", "Head", "Hand", "Foot" })
+                if (!_modelMeshes.ContainsKey(part)) return false;
+            return true;
+        }
+
+        void ModelPart(Transform parent, string part, Material mat)
+        {
+            var go = new GameObject(part + "Mesh");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = _modelMeshes[part];
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         // ------------------------------------------------------------------ 표정

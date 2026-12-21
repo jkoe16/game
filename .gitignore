@@ -22,3 +22,6 @@ tests/integration/out/
 # Firebase Hosting 배포용 복사본 (build/web 에서 복사)
 server/firebase/public/
 server/firebase/.firebase/
+
+# Blender 작업 파일 (tools/blender/make_character.py 가 다시 만든다)
+tools/blender/out/

@@ -30,6 +30,13 @@ powershell -ExecutionPolicy Bypass -File tools\setup_windows.ps1   # Unity Hub·
 
 `unity/Builds` 는 저장소에 올리지 않는다. 서버 빌드는 GitHub Release 로 올리고 Docker 이미지가 내려받는다.
 
+## 캐릭터 모델 (Blender)
+몸·배·머리·손·발 메시는 스크립트로 만든다 (리그·애니메이션은 `CharacterRig.cs` 코드 그대로):
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools\blender\make_character.py
+```
+→ `unity/Assets/Resources/Characters/Malangi.fbx` (+ 손으로 다듬을 `tools/blender/out/Malangi.blend`). 확인: PlayMode `CharacterModelPlayTests`.
+
 ## 테스트
 Unity 에디터 → **Window → General → Test Runner** (EditMode 46개 · PlayMode 50개).
 
@@ -68,11 +75,11 @@ $U = "C:\Program Files\Unity\Hub\Editor\6000.7.1f1\Editor\Unity.exe"
 | Phase | 내용 | 상태 |
 |---|---|---|
 | 1 | 기획·설계 (GDD, 기술/네트워크/DB 설계) | ✅ 완료 |
-| 2 | 캐릭터·이동·점프·애니메이션·3인칭 카메라 | 🟡 Unity 이식 완료 (Blender 모델 교체 필요) |
+| 2 | 캐릭터·이동·점프·애니메이션·3인칭 카메라 | 🟡 Blender 부위 메시로 교체 ✅ (`tools/blender/make_character.py`, 4.6k tris) / 모자·표정 메시 ⬜ |
 | 3 | PC·모바일 입력 (가상 조이스틱, 터치 카메라, 반응형 UI) | 🟡 PC·웹 터치 완료 / 모바일 앱 빌드·실기기 ⬜ |
 | 4 | 전용 서버 (서버 권한 이동·예측/보정·보간·재접속) | ✅ Unity 전용 서버 · 많은 인원 최적화 · 부하 테스트 |
 | 5 | 3D 로비 (파티 쇼 광장, 방 코드, 파티 호스트) | 🟡 쇼 무대 광장 · 포털 10개 |
 | 6 | 미니게임 9종 (장애물 레이스·생존·레이싱·협동·보물 수집·색깔 발판·기억 타일·리본 뺏기·팀 공놀이) + 파티 쇼 (4라운드, 라운드마다 무작위, [GDD §7-1](docs/GDD.md)) | 🟡 규칙·맵·봇·쇼 / 아트·밸런스 ⬜ |
 | 7 | 계정·성장 (Firebase Auth ✅ / Firestore 프로필 ✅, 경험치·아이템 ⬜) | 🟡 |
-| 8 | 최적화·QA | 🟡 서버 성능 측정·최적화 진행 중 |
+| 8 | 최적화·QA | 🟡 스냅샷 16비트 양자화 ✅ (프로토콜 103, 송신량 −26~31%) / 관심 영역 ⬜ |
 | 9 | 출시 (배포·빌드·모니터링) | 🟡 웹 · Unity 서버(Docker) 배포 / 모바일 ⬜ |

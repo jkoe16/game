@@ -81,6 +81,9 @@ namespace PartyWorld.Net
         public const byte FlagGrounded = 1;
         public const byte FlagFrozen = 2;
         public const byte FlagOut = 4;
+        /// <summary>코덱 전용: 위치·속도가 16비트 범위를 넘어 float 로 실렸다 (게임 코드는 쓰지 않는다)</summary>
+        public const byte FlagExact = 128;
+        public const byte KnownFlags = FlagGrounded | FlagFrozen | FlagOut;
 
         public int Id;
         public Vector3 Pos;
@@ -102,19 +105,26 @@ namespace PartyWorld.Net
     }
 
     /// <summary>
-    /// 서버 상태 스냅샷 (앞에 메시지 종류 1바이트). 값은 그대로(float 32비트) 보내되, 0인 값은 싣지 않는다 (손실 없음).
+    /// 서버 상태 스냅샷 (앞에 메시지 종류 1바이트). 0인 값은 싣지 않는다.
     /// 형식: [MsgSnapshot:u8][tick:u32][count:u8] + count × 항목
-    /// 항목: [id:u32][mask:u8][pos:3×f32][yaw:f32][flags:u8][mover:i8] + mask가 켠 것만 순서대로
-    ///   [vel:3×f32] [air] [stun] [boost] [jumpBoost] [shield] (각 f32) [ack:u32][ackTick:u32]
-    /// 가만히 선 봇 23바이트, 가만히 선 사람 31바이트(입력 확인 번호), 걷는 사람 43~47바이트 (예전 형식은 늘 62바이트).
+    /// 항목: [id:u32][mask:u8][flags:u8][mover:i8][pos][yaw:u16] + mask가 켠 것만 순서대로
+    ///   [vel] [air] [stun] [boost] [jumpBoost] [shield] (각 f32) [ack:u32][ackTick:u32] [dive:f32]
+    /// 위치·속도 (프로토콜 103): 보통 3×i16, 1/256 m 단위 (±128 m, 오차 2 mm 이하 — 보정 기준 5 cm 보다 훨씬 작다).
+    ///   한 값이라도 범위를 넘으면 flags 에 FlagExact 를 켜고 3×f32 로 그대로 싣는다 (잘리지 않는다).
+    /// 방향: u16 (360°/65536). 타이머는 대부분 0이라 빠지므로 f32 그대로.
+    /// 가만히 선 봇 15바이트, 가만히 선 사람 23바이트, 걷는 사람 29~33바이트 (프로토콜 102: 23·31·43~47).
     /// </summary>
     public static class SnapshotCodec
     {
         public const int HeaderBytes = 6;
-        /// <summary>항목 하나의 최소 크기 (모든 선택 값이 0)</summary>
-        public const int MinBytesPerPlayer = 4 + 1 + 12 + 4 + 2;
-        /// <summary>항목 하나의 최대 크기 (모든 값이 실림)</summary>
-        public const int MaxBytesPerPlayer = MinBytesPerPlayer + 12 + 6 * 4 + 8;
+        /// <summary>위치·속도 16비트 단위 (1/256 m)</summary>
+        public const float QuantStep = 1f / 256f;
+        const float QuantScale = 256f;
+        const float YawScale = 65536f / 360f;
+        /// <summary>항목 하나의 최소 크기 (모든 선택 값이 0, 16비트 위치)</summary>
+        public const int MinBytesPerPlayer = 4 + 1 + 6 + 2 + 2;
+        /// <summary>항목 하나의 최대 크기 (모든 값이 실리고 위치·속도가 float)</summary>
+        public const int MaxBytesPerPlayer = MinBytesPerPlayer + 6 + 12 + 6 * 4 + 8;
         public const int MaxPlayersPerSnapshot = 64;
 
         const byte HasVel = 1, HasAir = 2, HasStun = 4, HasBoost = 8, HasJumpBoost = 16, HasShield = 32, HasAck = 64, HasDive = 128;
@@ -134,10 +144,11 @@ namespace PartyWorld.Net
             return m;
         }
 
-        static int SizeOf(byte m)
+        static int SizeOf(byte m, bool exact)
         {
-            int n = MinBytesPerPlayer;
-            if ((m & HasVel) != 0) n += 12;
+            int vec = exact ? 12 : 6;
+            int n = MinBytesPerPlayer - 6 + vec;
+            if ((m & HasVel) != 0) n += vec;
             for (byte bit = HasAir; bit <= HasShield; bit <<= 1)
             {
                 if ((m & bit) != 0) n += 4;
@@ -147,10 +158,22 @@ namespace PartyWorld.Net
             return n;
         }
 
+        /// <summary>16비트로 담을 수 있는 값인가 (반올림 후 ±32767)</summary>
+        static bool Fits(float v) => !float.IsNaN(v) && Mathf.Abs(v) * QuantScale < 32767.4f;
+        static bool Fits(Vector3 v) => Fits(v.x) && Fits(v.y) && Fits(v.z);
+        static bool NeedsExact(in SnapshotEntry e) => !Fits(e.Pos) || !Fits(e.Vel);
+
+        /// <summary>받는 쪽이 보게 될 값 (테스트·서버가 오차를 미리 알 때)</summary>
+        public static float Quantize(float v) => Fits(v) ? Mathf.Round(v * QuantScale) / QuantScale : v;
+
         public static byte[] Encode(int tick, IReadOnlyList<SnapshotEntry> entries)
         {
             int size = HeaderBytes;
-            for (int i = 0; i < entries.Count; i++) size += SizeOf(MaskOf(entries[i]));
+            for (int i = 0; i < entries.Count; i++)
+            {
+                SnapshotEntry se = entries[i];
+                size += SizeOf(MaskOf(se), NeedsExact(se));
+            }
             var b = new byte[size];
             b[0] = NetConfig.MsgSnapshot;
             InputCodec.PutU32(b, 1, (uint)tick);
@@ -160,13 +183,14 @@ namespace PartyWorld.Net
             {
                 SnapshotEntry e = entries[i];
                 byte m = MaskOf(e);
+                bool exact = NeedsExact(e);
                 InputCodec.PutU32(b, o, (uint)e.Id); o += 4;
                 b[o++] = m;
-                o = PutVec(b, o, e.Pos);
-                o = PutF(b, o, e.Yaw);
-                b[o++] = e.Flags;
+                b[o++] = (byte)((e.Flags & SnapshotEntry.KnownFlags) | (exact ? SnapshotEntry.FlagExact : 0));
                 b[o++] = (byte)e.Mover;
-                if ((m & HasVel) != 0) o = PutVec(b, o, e.Vel);
+                o = exact ? PutVec(b, o, e.Pos) : PutQVec(b, o, e.Pos);
+                o = PutYaw(b, o, e.Yaw);
+                if ((m & HasVel) != 0) o = exact ? PutVec(b, o, e.Vel) : PutQVec(b, o, e.Vel);
                 if ((m & HasAir) != 0) o = PutF(b, o, e.Air);
                 if ((m & HasStun) != 0) o = PutF(b, o, e.Stun);
                 if ((m & HasBoost) != 0) o = PutF(b, o, e.Boost);
@@ -196,14 +220,17 @@ namespace PartyWorld.Net
             {
                 if (o + MinBytesPerPlayer > b.Length) return false;
                 byte m = b[o + 4];
-                if ((m & ~KnownMask) != 0 || o + SizeOf(m) > b.Length) return false;
+                byte flags = b[o + 5];
+                if ((m & ~KnownMask) != 0 || (flags & ~(SnapshotEntry.KnownFlags | SnapshotEntry.FlagExact)) != 0) return false;
+                bool exact = (flags & SnapshotEntry.FlagExact) != 0;
+                if (o + SizeOf(m, exact) > b.Length) return false;
                 var e = new SnapshotEntry();
-                e.Id = (int)InputCodec.GetU32(b, o); o += 5;
-                e.Pos = GetVec(b, ref o);
-                e.Yaw = GetF(b, ref o);
-                e.Flags = b[o++];
+                e.Id = (int)InputCodec.GetU32(b, o); o += 6;
+                e.Flags = (byte)(flags & SnapshotEntry.KnownFlags);
                 e.Mover = (sbyte)b[o++];
-                if ((m & HasVel) != 0) e.Vel = GetVec(b, ref o);
+                e.Pos = exact ? GetVec(b, ref o) : GetQVec(b, ref o);
+                e.Yaw = GetYaw(b, ref o);
+                if ((m & HasVel) != 0) e.Vel = exact ? GetVec(b, ref o) : GetQVec(b, ref o);
                 if ((m & HasAir) != 0) e.Air = GetF(b, ref o);
                 if ((m & HasStun) != 0) e.Stun = GetF(b, ref o);
                 if ((m & HasBoost) != 0) e.Boost = GetF(b, ref o);
@@ -247,6 +274,53 @@ namespace PartyWorld.Net
             float y = GetF(b, ref o);
             float z = GetF(b, ref o);
             return new Vector3(x, y, z);
+        }
+
+        static int PutQ(byte[] b, int o, float v)
+        {
+            int q = Mathf.RoundToInt(v * QuantScale);
+            b[o] = (byte)q;
+            b[o + 1] = (byte)(q >> 8);
+            return o + 2;
+        }
+
+        static int PutQVec(byte[] b, int o, Vector3 v)
+        {
+            o = PutQ(b, o, v.x);
+            o = PutQ(b, o, v.y);
+            return PutQ(b, o, v.z);
+        }
+
+        static float GetQ(byte[] b, ref int o)
+        {
+            short q = (short)(b[o] | (b[o + 1] << 8));
+            o += 2;
+            return q / QuantScale;
+        }
+
+        static Vector3 GetQVec(byte[] b, ref int o)
+        {
+            float x = GetQ(b, ref o);
+            float y = GetQ(b, ref o);
+            float z = GetQ(b, ref o);
+            return new Vector3(x, y, z);
+        }
+
+        /// <summary>방향(도)을 0~360 으로 접어 u16 으로. 받는 쪽은 0~360 값을 받는다 (방향은 같다)</summary>
+        static int PutYaw(byte[] b, int o, float deg)
+        {
+            float d = float.IsNaN(deg) || float.IsInfinity(deg) ? 0f : Mathf.Repeat(deg, 360f);
+            int q = Mathf.RoundToInt(d * YawScale) & 0xFFFF;
+            b[o] = (byte)q;
+            b[o + 1] = (byte)(q >> 8);
+            return o + 2;
+        }
+
+        static float GetYaw(byte[] b, ref int o)
+        {
+            int q = b[o] | (b[o + 1] << 8);
+            o += 2;
+            return q / YawScale;
         }
     }
 }

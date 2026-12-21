@@ -26,6 +26,14 @@ $Modules = @("webgl", "linux-mono", "linux-server")
 function Update-PathEnv {
     $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
 }
+# Unity CLI 는 안내문(데이터 수집 고지 등)을 stderr 로 쓴다. Windows PowerShell 5.1 + "Stop" 에서는
+# 그것이 NativeCommandError 로 스크립트를 멈추므로, 호출하는 동안만 "Continue" 로 두고 종료 코드로 판단한다.
+function Invoke-Unity {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { & unity @args 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { Write-Host $_.ToString() } else { $_ } } }
+    finally { $ErrorActionPreference = $prev }
+}
 function Install-Winget([string]$Id) {
     # 예전에 지운 흔적만 남아 있어도 winget 은 "이미 설치됨" 으로 보므로 --force
     winget install --id $Id -e --source winget --accept-package-agreements --accept-source-agreements --silent --force
@@ -51,25 +59,25 @@ if (-not (Get-Command unity -ErrorAction SilentlyContinue)) {
 # 2. Unity 에디터 + 모듈
 $cliCommon = @("--no-banner", "--non-interactive", "--accept-eula")
 # 'unity editors' 는 받을 수 있는 버전도 함께 보여 준다. 4번째 칸(설치 경로)이 있어야 설치된 것
-$installed = @(& unity editors --format tsv --no-header --no-banner --non-interactive 2>$null | Where-Object {
+$installed = @(Invoke-Unity editors --format tsv --no-header --no-banner --non-interactive 6>$null | Where-Object {
     $c = $_ -split "`t"; $c[0] -eq $Version -and $c.Count -gt 3 -and $c[3]
 }).Count -gt 0
 if ($installed) {
     Write-Host "[2/3] Unity $Version 이미 있음"
     if (-not $SkipModules) {
         # 빠진 모듈만 더한다 (이미 있으면 건너뜀)
-        & unity install-modules --editor-version $Version -m $Modules @cliCommon
+        Invoke-Unity install-modules --editor-version $Version -m $Modules @cliCommon
     }
 } else {
     Write-Host "[2/3] Unity $Version 설치 (약 5GB, 시간이 걸립니다)..."
     $installArgs = @($Version, "--changeset", $Changeset, "--set-default") + $cliCommon
     if (-not $SkipModules) { $installArgs += @("-m") + $Modules }
-    & unity install @installArgs
+    Invoke-Unity install @installArgs
     if ($LASTEXITCODE -ne 0) { throw "Unity $Version 설치 실패 (unity install 종료 코드 $LASTEXITCODE)" }
 }
 # 출력: "key<TAB>value" 다음 줄 "path<TAB>C:\Program Files\Unity\Hub\Editor"
 $EditorExe = ""
-$pathLine = & unity install-path --format tsv --no-banner --non-interactive 2>$null | Where-Object { $_ -like "path`t*" } | Select-Object -First 1
+$pathLine = Invoke-Unity install-path --format tsv --no-banner --non-interactive 6>$null | Where-Object { $_ -like "path`t*" } | Select-Object -First 1
 if ($pathLine) { $EditorExe = Join-Path ($pathLine -split "`t")[1].Trim() "$Version\Editor\Unity.exe" }
 
 # 3. 도구 안내

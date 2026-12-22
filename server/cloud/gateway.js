@@ -21,7 +21,7 @@
 //   UNITY_SERVER_BIN Unity 판 서버 실행 파일 (예: PartyWorldServer.x86_64). 있으면 GODOT_BIN 대신 이것을 켠다
 //   GAME_DIR    프로젝트 폴더 (기본 .)
 //   AUTH_MODE   firebase | dev (기본: config/firebase.cfg 있으면 firebase)
-//   MAX_SERVERS 동시에 켤 수 있는 Godot 서버 수 (기본 8, 서버 하나 약 50MB)
+//   MAX_SERVERS 동시에 켤 수 있는 게임 서버 수. 기본: Unity 판 4 (경기 중 하나에 약 100MB → Render 무료 512MB 안), Godot 판 8 (하나 약 50MB)
 //   IDLE_SEC    빈 서버를 끄기까지 기다리는 시간 (기본 60)
 //   PORT_BASE   내부 포트 시작 번호 (기본 20000)
 //   MINIGAME_ARGS 미니게임 서버 추가 인자 (테스트용, 예: "--min-players=1 --round-sec=8")
@@ -33,7 +33,7 @@ const net = require("net");
 const { spawn } = require("child_process");
 
 const PORT = parseInt(process.env.PORT || "8080", 10);
-const MAX_SERVERS = parseInt(process.env.MAX_SERVERS || "8", 10);
+const MAX_SERVERS = parseInt(process.env.MAX_SERVERS || (process.env.UNITY_SERVER_BIN ? "4" : "8"), 10);
 const IDLE_SEC = parseFloat(process.env.IDLE_SEC || "60");
 const PORT_BASE = parseInt(process.env.PORT_BASE || "20000", 10);
 const START_TIMEOUT_MS = 30000;

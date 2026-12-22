@@ -13,7 +13,7 @@ namespace PartyWorld.UI
     /// 모바일 터치 조작 (Godot TouchControls 이식). 규칙은 PC와 같고 입력 방식만 다르다.
     ///  - 화면 왼쪽 아래 아무 곳이나 누르면 그 자리에 가상 조이스틱이 생긴다 (기울기 = 속도, 최대 1)
     ///  - 오른쪽 화면 드래그 = 카메라 회전, 두 손가락 벌리기/모으기 = 줌
-    ///  - 큰 점프 버튼. 감정표현 버튼은 3단계(광장 + 온라인)에서 붙인다.
+    ///  - 오른쪽 아래 버튼: 점프(크게) · 다이브 · 밀치기 · 아이템 · 감정표현
     /// 크기는 Godot 판의 1280x720 기준 화면 숫자를 실제 화면 크기에 맞춰 늘린다.
     /// </summary>
     public class TouchControls : MonoBehaviour
@@ -61,10 +61,21 @@ namespace PartyWorld.UI
         // 화면 좌표는 Godot과 같게 왼쪽 위가 (0,0), 아래가 +y 로 맞춘다
         static Vector2 ToTopLeft(Vector2 p) => new Vector2(p.x, Screen.height - p.y);
 
-        Vector2 JumpCenter => new Vector2(Screen.width - 130f * Scale, Screen.height - 150f * Scale);
-        Vector2 ShoveCenter => new Vector2(Screen.width - 120f * Scale, Screen.height - 310f * Scale);
-        Vector2 EmoteCenter => new Vector2(Screen.width - 290f * Scale, Screen.height - 90f * Scale);
-        Vector2 ItemCenter => new Vector2(Screen.width - 268f * Scale, Screen.height - 232f * Scale);
+        /// <summary>버튼 자리: 화면 오른쪽 아래 모서리에서 (왼쪽, 위)로 떨어진 거리와 누르는 반지름 (720p 기준)</summary>
+        public static readonly (Vector2 at, float radius) JumpSpot = (new Vector2(130f, 150f), ButtonRadius);
+        public static readonly (Vector2 at, float radius) DiveSpot = (new Vector2(290f, 100f), ButtonRadius * 0.85f);
+        public static readonly (Vector2 at, float radius) ShoveSpot = (new Vector2(120f, 310f), ButtonRadius * 0.85f);
+        public static readonly (Vector2 at, float radius) ItemSpot = (new Vector2(268f, 236f), ButtonRadius * 0.9f);
+        public static readonly (Vector2 at, float radius) EmoteSpot = (new Vector2(415f, 80f), ButtonRadius * 0.7f);
+
+        public Vector2 CenterOf((Vector2 at, float radius) spot) => new Vector2(Screen.width - spot.at.x * Scale, Screen.height - spot.at.y * Scale);
+        bool Hit((Vector2 at, float radius) spot, Vector2 pos) => Vector2.Distance(pos, CenterOf(spot)) <= spot.radius * Scale;
+
+        Vector2 JumpCenter => CenterOf(JumpSpot);
+        Vector2 DiveCenter => CenterOf(DiveSpot);
+        Vector2 ShoveCenter => CenterOf(ShoveSpot);
+        Vector2 EmoteCenter => CenterOf(EmoteSpot);
+        Vector2 ItemCenter => CenterOf(ItemSpot);
         bool ItemSlot => Client != null && Client.HasItemSlot;
         Vector2 EmoteItemCenter(int i) => EmoteCenter + new Vector2(-20f - i * 100f, ItemSlot ? -275f : -150f) * Scale;
 
@@ -86,7 +97,7 @@ namespace PartyWorld.UI
                 switch (t.phase)
                 {
                     case UnityEngine.InputSystem.TouchPhase.Began:
-                        OnPress(id, pos);
+                        Press(id, pos);
                         break;
                     case UnityEngine.InputSystem.TouchPhase.Moved:
                         OnDrag(id, pos, new Vector2(t.delta.x, -t.delta.y));
@@ -99,26 +110,32 @@ namespace PartyWorld.UI
             }
         }
 
-        void OnPress(int id, Vector2 pos)
+        /// <summary>화면의 한 곳을 눌렀다 (왼쪽 위가 0,0)</summary>
+        public void Press(int id, Vector2 pos)
         {
-            if (Vector2.Distance(pos, JumpCenter) <= ButtonRadius * Scale)
+            if (Hit(JumpSpot, pos))
             {
                 if (Controller != null) Controller.ExternalJump = true;
                 return;
             }
+            if (Hit(DiveSpot, pos))
+            {
+                if (Controller != null) Controller.ExternalDive = true;
+                return;
+            }
             if (Client != null)
             {
-                if (Client.CanShove && Vector2.Distance(pos, ShoveCenter) <= ButtonRadius * 0.85f * Scale)
+                if (Client.CanShove && Hit(ShoveSpot, pos))
                 {
                     if (Controller != null) Controller.ExternalInteract = true;
                     return;
                 }
-                if (ItemSlot && Vector2.Distance(pos, ItemCenter) <= ButtonRadius * 0.9f * Scale)
+                if (ItemSlot && Hit(ItemSpot, pos))
                 {
                     if (Controller != null) Controller.ExternalUse = true;
                     return;
                 }
-                if (Vector2.Distance(pos, EmoteCenter) <= ButtonRadius * 0.7f * Scale)
+                if (Hit(EmoteSpot, pos))
                 {
                     _emoteOpen = !_emoteOpen;
                     Client.ChatOpen = _emoteOpen; // 퀵메시지 줄도 함께 (Bootstrap 이 그린다)
@@ -229,6 +246,11 @@ namespace PartyWorld.UI
             GUIStyle style = UiStyle.Label(Mathf.RoundToInt(30f * s), Color.white, TextAnchor.MiddleCenter);
             float br = ButtonRadius * s;
             GUI.Label(new Rect(JumpCenter.x - br, JumpCenter.y - br, br * 2f, br * 2f), "점프", style);
+            float dr = ButtonRadius * 0.8f * s;
+            Player.PlayerBody body = Controller != null ? Controller.Body : null;
+            bool canDive = body != null && body.DiveTime == 0f && body.StunTime <= 0f && !body.Frozen;
+            DrawCircle(_circle, DiveCenter, dr, new Color(0.3f, 0.7f, 0.95f, canDive ? 0.88f : 0.35f));
+            GUI.Label(new Rect(DiveCenter.x - dr, DiveCenter.y - dr, dr * 2f, dr * 2f), "다이브", UiStyle.Label(Mathf.RoundToInt(24f * s), Color.white, TextAnchor.MiddleCenter));
 
             if (Client == null) return;
             if (Client.CanShove)

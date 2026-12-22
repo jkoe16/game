@@ -21,7 +21,7 @@ namespace PartyWorld.Auth
         public static readonly string[] HatNames = { "새싹", "없음", "캡모자", "왕관", "리본", "고양이 귀", "토끼 귀", "꽃 핀", "파티 모자", "선글라스", "마법사 모자", "천사 고리" };
 
         /// <summary>레벨 보상: 처음 12색·모자 8개는 누구나, 그 뒤는 이 레벨부터 (번호 순서대로)</summary>
-        const int FreeColors = 12, FreeHats = 8;
+        public const int FreeColors = 12, FreeHats = 8;
         static readonly int[] ColorLevels = { 2, 4, 6, 8 };
         static readonly int[] HatLevels = { 3, 5, 7, 10 };
         public static int ColorLevel(int i) => i < FreeColors ? 1 : ColorLevels[i - FreeColors];
@@ -40,6 +40,13 @@ namespace PartyWorld.Auth
         {
             for (int lv = level + 1; lv <= 10; lv++) if (RewardAt(lv) != "") return lv;
             return 0;
+        }
+
+        /// <summary>멀리서 보면 헷갈릴 만큼 비슷한 색인지 (바나나·황금, 하늘·소다 등)</summary>
+        public static bool LooksAlike(int a, int b)
+        {
+            Color d = BodyColors[SanitizeColor(a)] - BodyColors[SanitizeColor(b)];
+            return new Vector3(d.r, d.g, d.b).magnitude < 0.35f;
         }
 
         public static int SanitizeColor(long v) => v >= 0 && v < BodyColors.Length ? (int)v : 0;

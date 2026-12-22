@@ -15,7 +15,8 @@ namespace PartyWorld.Tests
     {
         static TcpClient ConnectRaw(int port)
         {
-            var tcp = new TcpClient("127.0.0.1", port) { ReceiveBufferSize = 4096 };
+            var tcp = new TcpClient(AddressFamily.InterNetwork) { ReceiveBufferSize = 4096 }; // IPv6 가 꺼진 컴퓨터에서도
+            tcp.Connect("127.0.0.1", port);
             string req = "GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
                          "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
             byte[] b = Encoding.ASCII.GetBytes(req);

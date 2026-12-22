@@ -1,0 +1,26 @@
+<Project>
+  <!-- Unity 편집기 없이 컴파일: 배포한 서버 빌드에 들어 있는 엔진·패키지 DLL 을 그대로 참조한다 (run-tests.sh 가 값을 넘긴다) -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>false</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <FrameworkPathOverride>$(Managed)</FrameworkPathOverride>
+    <NoStdLib>true</NoStdLib>
+    <NoCompilerStandardLib>true</NoCompilerStandardLib>
+    <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CS0618;CS1701;CS1702;MSB3277;MSB3644</NoWarn>
+    <DebugType>portable</DebugType>
+    <Assets>$(MSBuildThisFileDirectory)../../Assets</Assets>
+    <BaseIntermediateOutputPath>$(CiOut)/obj/$(MSBuildProjectName)$(Variant)/</BaseIntermediateOutputPath>
+    <OutputPath>$(CiOut)/bin/$(MSBuildProjectName)$(Variant)/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Managed)/*.dll" Exclude="$(Managed)/PartyWorld*.dll;$(Managed)/Assembly-CSharp.dll" Private="false" />
+  </ItemGroup>
+</Project>

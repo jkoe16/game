@@ -1,0 +1,51 @@
+# 코드를 올릴 때마다 자동으로 시험한다. 결과는 PR 과 커밋 옆의 ✓ / ✗ 로 보인다.
+#  - unity: 게임 코드 컴파일(웹 전용 코드 포함) + unity/Assets/Tests. Unity 라이선스가 필요 없다 (unity/Tools/ci/run-tests.sh 참고)
+#  - gateway: 방·빠른 매칭·동시에 켜는 서버 수
+name: 자동 테스트
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unity:
+    name: Unity 게임 코드
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: 컴파일하고 시험 돌리기
+        run: unity/Tools/ci/run-tests.sh
+        env:
+          CI_WORK: ${{ runner.temp }}/partyworld-ci
+      - name: 실패하면 기록 남기기
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-test-logs
+          path: |
+            ${{ runner.temp }}/partyworld-ci/player-*.log
+            ${{ runner.temp }}/partyworld-ci/result-*.txt
+
+  gateway:
+    name: 서버 입구(게이트웨이)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tests/integration/gateway_api_test.js

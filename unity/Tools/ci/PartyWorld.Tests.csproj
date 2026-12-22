@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 시험 코드 (Assets/Tests) + 플레이어 안에서 그것을 돌리는 실행기 (src) -->
+  <PropertyGroup>
+    <AssemblyName>PartyWorld.Tests</AssemblyName>
+    <DefineConstants>UNITY_INCLUDE_TESTS;UNITY_6000_7_OR_NEWER;UNITY_6000_0_OR_NEWER;UNITY_STANDALONE;UNITY_STANDALONE_LINUX</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Assets)/Tests/**/*.cs" />
+    <Compile Include="src/**/*.cs" />
+    <Reference Include="$(CiOut)/bin/PartyWorld/PartyWorld.dll" Private="false" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+  </ItemGroup>
+</Project>

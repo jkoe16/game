@@ -820,11 +820,12 @@ namespace PartyWorld.Game
         void DrawModeHud(float s, float y)
         {
             float sw = UnityEngine.Screen.width, sh = UnityEngine.Screen.height;
+            List<object> board = PlaceBoard(s, sw, out float boardFont, out int mine);
             if (GameHud.ShowsAnnounce(_client))
             {
                 bool ended = _client.ModeState != null && MiniJson.Str(_client.ModeState, "phase") == "results";
                 float top = ended ? sh * 0.68f : GameHud.AnnounceTop(sh, s, GameHud.IsCoop(_client), GameHud.HasLine(_client));
-                UiStyle.Text(new Rect(0, top, sw, 60 * s), _client.Announce, Mathf.RoundToInt(34 * s), new Color(1f, 0.92f, 0.45f), TextAnchor.MiddleCenter);
+                _hud.DrawCentered(s, top, 60 * s, _client.Announce, Mathf.RoundToInt(34 * s), new Color(1f, 0.92f, 0.45f));
             }
             Dictionary<string, object> st = _client.ModeState;
             if (st == null) return;
@@ -900,21 +901,20 @@ namespace PartyWorld.Game
             bool guide = DrawGuide(MiniJson.Str(st, "mode"), phase, s, sw, sh);
             if (!guide && (phase == "waiting" || phase == "countdown")) DrawRules(MiniJson.Str(st, "rules"), s, sw, sh);
             if (phase == "playing" && MiniJson.Str(st, "mode") == "coop") DrawCoopProgress(MiniJson.Obj(st, "extra"), s, sw);
-            if (st.TryGetValue("board", out object bo) && bo is List<object> board)
+            if (board != null)
             {
-                // 협동은 "성공! 45초 · 젤리 15"까지 들어가야 해서 넓게
-                float by = 60 * s, bw = MiniJson.Str(st, "mode") == "coop" ? Mathf.Min(390 * s, sw * 0.6f) : 300 * s, row = 28 * s;
-                int mine = MyBoardLine(board);
-                if (phase == "playing" && mine >= 0 && board.Count > 1 && MiniJson.Str(st, "mode") != "coop")
+                Rect b = _hud.Board;
+                float by = b.y, row = BoardRow * s;
+                if (ShowsMyRank(st, board, mine))
                 {
-                    UiStyle.Text(new Rect(sw - bw - 12 * s, by, bw - 8 * s, 56 * s), $"{mine + 1}위", Mathf.RoundToInt(46 * s), GameHud.MedalColor(mine + 1), TextAnchor.MiddleRight);
-                    by += 62 * s;
+                    UiStyle.Text(new Rect(b.x, by, b.width - 8 * s, 56 * s), $"{mine + 1}위", Mathf.RoundToInt(46 * s), GameHud.MedalColor(mine + 1), TextAnchor.MiddleRight);
+                    by += BoardRankHeight * s;
                 }
-                if (board.Count > 0) UiStyle.Panel(new Rect(sw - bw - 12 * s, by, bw, Mathf.Min(board.Count, 8) * row + 14 * s), new Color(0.16f, 0.17f, 0.36f, 0.55f));
+                UiStyle.Panel(new Rect(b.x, by, b.width, b.yMax - by), new Color(0.16f, 0.17f, 0.36f, 0.55f));
                 by += 7 * s;
-                for (int i = 0; i < board.Count && i < 8; i++)
+                for (int i = 0; i < board.Count && i < BoardRows; i++)
                 {
-                    GUI.Label(new Rect(sw - bw, by, bw - 20 * s, row), board[i] as string ?? "", UiStyle.Label(Mathf.RoundToInt(18 * s), i == mine ? new Color(1f, 0.86f, 0.45f) : Color.white, TextAnchor.MiddleLeft));
+                    GUI.Label(new Rect(b.x + 12 * s, by, b.width - 24 * s, row), board[i] as string ?? "", UiStyle.Label(Mathf.FloorToInt(18 * s * boardFont), i == mine ? new Color(1f, 0.86f, 0.45f) : Color.white, TextAnchor.MiddleLeft));
                     by += row;
                 }
             }
@@ -952,6 +952,37 @@ namespace PartyWorld.Game
                     }
                 }
             }
+        }
+
+        const int BoardRows = 8;
+        const float BoardRow = 28f, BoardRankHeight = 62f;
+
+        /// <summary>순위표 위에 내 순위를 크게 보여 줄 때 (경기 중, 협동 빼고)</summary>
+        static bool ShowsMyRank(Dictionary<string, object> st, List<object> board, int mine) =>
+            MiniJson.Str(st, "phase") == "playing" && mine >= 0 && board.Count > 1 && MiniJson.Str(st, "mode") != "coop";
+
+        /// <summary>
+        /// 순위표 자리를 정해 _hud.Board 에 둔다 (위쪽 가운데 글자가 피해 가게 가장 먼저). 줄 끝이 잘리지 않게 가장 긴 줄에 폭을 맞추고,
+        /// 좁은 화면에서 그래도 넘치면 글자를 줄인다 (font = 글자 배율). 보여 줄 순위표가 없으면 null
+        /// </summary>
+        List<object> PlaceBoard(float s, float sw, out float font, out int mine)
+        {
+            font = 1f;
+            mine = -1;
+            _hud.Board = default;
+            Dictionary<string, object> st = _client.ModeState;
+            if (st == null || !(st.TryGetValue("board", out object bo) && bo is List<object> board) || board.Count == 0) return null;
+            if (MiniJson.Str(st, "mode") == "lobby") return null;
+            mine = MyBoardLine(board);
+            GUIStyle style = UiStyle.Label(Mathf.RoundToInt(18 * s), Color.white, TextAnchor.MiddleLeft);
+            float longest = 0f;
+            for (int i = 0; i < board.Count && i < BoardRows; i++)
+                longest = Mathf.Max(longest, style.CalcSize(new GUIContent(board[i] as string ?? "")).x);
+            float w = GameHud.BoardWidth(longest, s, Mathf.Min(300 * s, sw * 0.45f), sw * 0.45f);
+            font = Mathf.Min(1f, (w - 24 * s) / Mathf.Max(1f, longest));
+            float h = Mathf.Min(board.Count, BoardRows) * BoardRow * s + 14 * s + (ShowsMyRank(st, board, mine) ? BoardRankHeight * s : 0f);
+            _hud.Board = new Rect(sw - w - 12 * s, 60 * s, w, h);
+            return board;
         }
 
         /// <summary>시작 전에 화면 가운데 아래에 놀이 방법을 크게 보여 준다 (문장마다 한 줄)</summary>

@@ -13,6 +13,7 @@
 .vs/
 .idea/
 *.csproj
+!/Tools/ci/*.csproj
 *.sln
 *.suo
 *.user

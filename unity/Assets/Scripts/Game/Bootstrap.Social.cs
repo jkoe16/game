@@ -160,7 +160,7 @@ namespace PartyWorld.Game
             var big = new GUIStyle(UiStyle.Label(Px(25, s), new Color(1f, 0.92f, 0.5f), TextAnchor.MiddleLeft)) { wordWrap = true };
             GUI.Label(new Rect(tx, y + 12 * s, tw, 78 * s), line, big);
             bool shove = mode != "coop";
-            string keys = TouchControls.IsTouchActive ? "왼쪽: 움직이기 · 오른쪽: 점프" + (shove ? "·밀치기" : "") : "WASD 이동 · Space 점프" + (shove ? " · E 밀치기" : "");
+            string keys = TouchControls.IsTouchActive ? "왼쪽: 움직이기 · 오른쪽: 점프·다이브" + (shove ? "·밀치기" : "") : "WASD 이동 · Space 점프" + (shove ? " · E 밀치기" : "");
             GUI.Label(new Rect(tx, y + 96 * s, tw, 36 * s), keys, UiStyle.Label(Px(17, s), Color.white, TextAnchor.MiddleLeft));
             return true;
         }

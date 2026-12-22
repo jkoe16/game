@@ -548,6 +548,13 @@ namespace PartyWorld.Maps
         /// <summary>클라이언트: 내 몸이 틱 tick 을 한 걸음 간 뒤 (보정 재생 중에는 부르지 않는다). 내 몸이 하는 일을 화면에서 먼저 그릴 때</summary>
         public virtual void OnLocalPlayerStep(int tick, Vector3 pos, Vector3 last) { }
 
+        /// <summary>클라이언트: 내가 방금 밀치기를 했다 (서버 답이 오기 전에 먼저 그릴 때). fwd = 바라보는 쪽</summary>
+        public virtual void OnLocalShove(Vector3 from, Vector3 fwd) { }
+
+        /// <summary>클라이언트: 다른 사람을 그리는 시점(틱, 조금 과거)과 그 자리들. 다른 사람과 부딪히는 물체를 같은 시점으로 그릴 때. 음수 = 모름</summary>
+        public float RemoteTick = -1f;
+        public readonly List<Vector3> RemoteBodies = new List<Vector3>();
+
         /// <summary>맵 고유 밀림 (바람 등, Unity 좌표, 한 틱 이동량)</summary>
         protected virtual Vector3 ExtraDisplace(PlayerBody body, int tick) => Vector3.zero;
 

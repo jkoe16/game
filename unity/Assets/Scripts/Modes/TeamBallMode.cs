@@ -155,12 +155,33 @@ namespace PartyWorld.Modes
             if (closing <= 0.2f) return false; // 이미 멀어지는 중
             // 내 속도의 1.35배 + 조금, 공을 내 앞쪽으로
             Vector2 vel = ballVel - Vector2.Dot(ballVel, dir) * dir + dir * (pv.magnitude * 1.35f + 2f);
-            newPos = new Vector2(p.x, p.z) + dir * (BallRadius + TouchReach + 0.02f);
+            newPos = KeepInField(new Vector2(p.x, p.z) + dir * (BallRadius + TouchReach + 0.02f));
             newVel = Vector2.ClampMagnitude(vel, MaxBallSpeed);
             return true;
         }
 
         const float MaxBallSpeed = 22f;
+
+        /// <summary>몸이 공을 벽 속으로 밀어 넣지 않게 (넣으면 벽에서 튕기고 다시 밀리며 떨린다). 골대 입구는 그대로</summary>
+        static Vector2 KeepInField(Vector2 p)
+        {
+            float hw = BallFieldMap.HalfWidth - BallRadius, hl = BallFieldMap.HalfLength - BallRadius;
+            if (Mathf.Abs(p.x) < BallFieldMap.GoalHalf - BallRadius * 0.5f) return p;
+            return new Vector2(Mathf.Clamp(p.x, -hw, hw), Mathf.Clamp(p.y, -hl, hl));
+        }
+
+        /// <summary>밀치기로 차기: 닿으면 새 속도. 서버와 화면(BallFieldMap.OnLocalShove)이 같은 함수를 쓴다</summary>
+        public static bool Kick(Vector2 ballPos, Vector3 from, Vector3 fwd, out Vector2 vel)
+        {
+            vel = Vector2.zero;
+            var d = new Vector2(ballPos.x - from.x, ballPos.y - from.z);
+            if (d.magnitude > ShoveRange + BallRadius - 0.3f) return false;
+            var f = new Vector2(fwd.x, fwd.z).normalized;
+            Vector2 dir = d.magnitude > 0.05f ? d.normalized : f;
+            if (d.magnitude > 1.2f && Vector2.Dot(dir, f) < 0.3f) return false;
+            vel = (dir + f).normalized * KickSpeed;
+            return true;
+        }
 
         void Touches()
         {
@@ -187,12 +208,8 @@ namespace PartyWorld.Modes
         protected override void OnShoveSwing(Entry me, Vector3 from, Vector3 fwd)
         {
             if (Phase != "playing" || Tick < _resumeTick) return;
-            var d = new Vector2(BallPos.x - from.x, BallPos.y - from.z);
-            if (d.magnitude > ShoveRange + BallRadius - 0.3f) return;
-            var f = new Vector2(fwd.x, fwd.z).normalized;
-            Vector2 dir = d.magnitude > 0.05f ? d.normalized : f;
-            if (d.magnitude > 1.2f && Vector2.Dot(dir, f) < 0.3f) return;
-            Touch(me, (dir + f).normalized * KickSpeed);
+            if (!Kick(BallPos, from, fwd, out Vector2 vel)) return;
+            Touch(me, vel);
             Server.ShowHit("bowl", me.PeerId, new List<int>());
         }
 

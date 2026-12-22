@@ -133,7 +133,48 @@ namespace PartyWorld.Maps
         int _segVersion, _shownVersion = -1;
         Vector3 _offset;
         /// <summary>서버 답이 이만큼 늦으면 내 예측을 버린다 (서버가 다르게 본 것)</summary>
-        const int LocalTimeoutTicks = 60;
+        const int LocalTimeoutTicks = 40;
+        /// <summary>입력이 몰려 도착하면 서버는 내 예측보다 몇 틱 이르게 민다. 이만큼 이른 소식도 내 밀기의 답으로 본다</summary>
+        const int LocalMatchTicks = 6;
+
+        /// <summary>최근 서버 구간들 (오래된 것부터). 다른 사람을 그리는 과거 시점의 공을 찾을 때</summary>
+        readonly List<float[]> _past = new List<float[]>();
+        /// <summary>0 = 공을 내 몸과 같은 시점(지금)으로, 1 = 다른 사람과 같은 시점(조금 과거)으로 그린다</summary>
+        float _lag;
+        const float NearBall = 4f;
+
+        /// <summary>구간 목록에서 틱 tick 에 굴러가던 구간 (모두 나중이면 가장 오래된 것)</summary>
+        public static float[] SegAt(List<float[]> segs, float tick)
+        {
+            for (int i = segs.Count - 1; i > 0; i--)
+            {
+                if (segs[i][4] <= tick) return segs[i];
+            }
+            return segs[0];
+        }
+
+        /// <summary>
+        /// 공을 어느 시점으로 그릴지: 내가 더 가까우면 지금(0), 다른 사람이 더 가까우면 그 사람을 그리는 시점(1).
+        /// 그래야 공이 발에 닿는 순간에 튄다. 아무도 가깝지 않으면 now 그대로.
+        /// </summary>
+        public static float LagGoal(Vector2 ball, Vector3 me, List<Vector3> others, float now)
+        {
+            float mine = Vector2.Distance(ball, new Vector2(me.x, me.z)), near = float.MaxValue;
+            foreach (Vector3 o in others) near = Mathf.Min(near, Vector2.Distance(ball, new Vector2(o.x, o.z)));
+            if (Mathf.Min(mine, near) > NearBall) return now;
+            return mine <= near ? 0f : 1f;
+        }
+
+        Vector3 _me;
+
+        public override void OnLocalShove(Vector3 from, Vector3 fwd)
+        {
+            if (_ball == null || _lastTick < ActiveSeg[5]) return;
+            BallStateAt(ActiveSeg, _lastTick, out Vector2 p, out _);
+            if (!Modes.TeamBallMode.Kick(p, from, fwd, out Vector2 v)) return;
+            _local = new[] { p.x, p.y, v.x, v.y, _lastTick, ActiveSeg[5] };
+            _segVersion++;
+        }
 
         float[] ActiveSeg => _local ?? _seg;
 
@@ -142,6 +183,7 @@ namespace PartyWorld.Maps
         public override void OnLocalPlayerStep(int tick, Vector3 pos, Vector3 last)
         {
             if (_ball == null) return;
+            _me = pos;
             float[] seg = ActiveSeg;
             if (!PredictBodyTouch(ref seg, tick, pos, last)) return;
             _local = seg;
@@ -158,7 +200,16 @@ namespace PartyWorld.Maps
             }
             // 내 몸과 같은 때를 그린다: 직전 틱과 이번 틱 사이 (PlayerBody.InterpolatedPosition)
             float alpha = Mathf.Clamp01((Time.time - Time.fixedTime) / Time.fixedDeltaTime);
-            Vector2 p = BallAt(ActiveSeg, _lastTick - 1 + alpha);
+            float now = _lastTick - 1 + alpha;
+            Vector2 p = BallAt(ActiveSeg, now);
+            float goal = _local != null || RemoteTick < 0f ? 0f : LagGoal(p, _me, RemoteBodies, _lag);
+            _lag = Mathf.MoveTowards(_lag, goal, (_local != null ? 12f : 4f) * Time.deltaTime);
+            if (_lag > 0f && RemoteTick >= 0f && RemoteTick < now)
+            {
+                float tick = Mathf.Lerp(now, RemoteTick, _lag);
+                float[] seg = _local != null && tick >= _local[4] ? _local : _past.Count > 0 ? SegAt(_past, tick) : _seg;
+                p = BallAt(seg, tick);
+            }
             Vector3 target = new Vector3(p.x, Modes.TeamBallMode.BallRadius, p.y);
             Vector3 old = _ball.position;
             if (_shownVersion != _segVersion)
@@ -193,7 +244,13 @@ namespace PartyWorld.Maps
                     _seg[i] = x;
                 }
                 // 서버가 내 예측 틱 이후의 공을 알려 주면 (내 밀기도 들어 있다) 서버 쪽을 그린다
-                if (_local != null && _seg[4] >= _local[4])
+                if (changed)
+                {
+                    if (_past.Count > 0 && _seg[4] < _past[_past.Count - 1][4]) _past.Clear(); // 새 판
+                    _past.Add((float[])_seg.Clone());
+                    if (_past.Count > 24) _past.RemoveAt(0);
+                }
+                if (_local != null && changed && _seg[4] >= _local[4] - LocalMatchTicks)
                 {
                     _local = null;
                     changed = true;

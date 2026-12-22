@@ -648,6 +648,43 @@ namespace PartyWorld.Tests
 
         // ------------------------------------------------------------------ 봇과 함께 하는 판 (오프라인)
 
+        [Test]
+        public void BallIsDrawnAtTheSameMomentAsWhoeverIsNearIt()
+        {
+            var others = new List<Vector3> { new Vector3(1f, 0f, 0f) };
+            Assert.AreEqual(1f, BallFieldMap.LagGoal(Vector2.zero, new Vector3(8f, 0f, 0f), others, 0f), "다른 사람이 가까우면 그 사람 시점");
+            Assert.AreEqual(0f, BallFieldMap.LagGoal(Vector2.zero, new Vector3(0.5f, 0f, 0f), others, 1f), "내가 더 가까우면 지금");
+            Assert.AreEqual(0.3f, BallFieldMap.LagGoal(new Vector2(0f, 14f), Vector3.zero, others, 0.3f), "아무도 가깝지 않으면 그대로");
+
+            // 멈춘 공을 다른 사람이 100틱에 찼다: 그 사람을 94틱으로 그리는 동안 공도 아직 멈춰 있어야 한다
+            var segs = new List<float[]> { new[] { 0f, 0f, 0f, 0f, 50f, 0f }, new[] { 0f, 0f, 0f, 17f, 100f, 0f } };
+            Assert.AreEqual(Vector2.zero, BallFieldMap.BallAt(BallFieldMap.SegAt(segs, 94f), 94f), "발이 닿기 전에 튀지 않는다");
+            Assert.Greater(BallFieldMap.BallAt(BallFieldMap.SegAt(segs, 106f), 106f).y, 1f, "닿은 뒤에는 굴러간다");
+        }
+
+        [Test]
+        public void ClientKickMatchesTheServerKick()
+        {
+            var host = new Host();
+            var m = (TeamBallMode)Start("team_ball", 2, host);
+            Step(m);
+            m.BallPos = new Vector2(0f, 1f);
+            m.BallVel = Vector2.zero;
+            host.Pos[1] = Vector3.zero;
+            Assert.IsTrue(TeamBallMode.Kick(m.BallPos, host.Pos[1], Vector3.forward, out Vector2 predicted));
+            Assert.IsNotNull(m.Shove(1, 0f));
+            Assert.Less(Vector2.Distance(predicted, m.BallVel), 0.001f);
+        }
+
+        [Test]
+        public void PushingTheBallAlongTheWallKeepsItInTheField()
+        {
+            float hw = BallFieldMap.HalfWidth - TeamBallMode.BallRadius;
+            var ball = new Vector2(hw, 0f);
+            Assert.IsTrue(TeamBallMode.BodyTouch(ball, Vector2.zero, new Vector3(hw - 1f, 0f, 0f), new Vector3(hw - 1.1f, 0f, 0f), out Vector2 p, out _));
+            Assert.LessOrEqual(p.x, hw + 0.001f);
+        }
+
         [UnityTest]
         public IEnumerator OfflineRoundRunsWithBots([Values("color_floor", "memory_tiles", "ribbon_tag", "team_ball")] string id)
         {

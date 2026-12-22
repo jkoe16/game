@@ -236,6 +236,7 @@ namespace PartyWorld.Game
                     }
                 }
             }
+            ShareRemotes();
             if (Welcomed && !Offline)
             {
                 _serverTickEst += Time.deltaTime * NetConfig.TickRate;
@@ -253,6 +254,15 @@ namespace PartyWorld.Game
                 }
             }
             HandleEmoteKeys();
+        }
+
+        /// <summary>맵에 다른 사람을 그리는 시점과 자리를 알려 준다 (공을 부딪힌 사람과 같은 시점으로 그리게)</summary>
+        void ShareRemotes()
+        {
+            if (_map == null) return;
+            _map.RemoteTick = RenderTick;
+            _map.RemoteBodies.Clear();
+            foreach (RemotePlayer r in _remotes.Values) _map.RemoteBodies.Add(r.LastPosition);
         }
 
         void OnClosed()
@@ -567,6 +577,7 @@ namespace PartyWorld.Game
             if (!CanShove || Time.time < _nextShove || LocalBody.StunTime > 0f) return;
             _nextShove = Time.time + ShoveCooldown;
             if (_localVisual != null) _localVisual.PlayShove();
+            if (_map != null) _map.OnLocalShove(LocalBody.transform.position, Quaternion.Euler(0f, LocalBody.FacingYaw, 0f) * Vector3.forward);
             Sound.GameAudio.Play(Sound.Sfx.Shove);
         }
 

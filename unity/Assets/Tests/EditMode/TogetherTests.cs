@@ -126,6 +126,24 @@ namespace PartyWorld.Tests
         }
 
         [Test]
+        public void SpectatorGoesAroundThePeopleStillPlaying()
+        {
+            Assert.AreEqual(0, GameClient.NextAlive(new List<int>(), 5), "아무도 없으면 내 캐릭터로");
+            Assert.AreEqual(3, GameClient.NextAlive(new List<int> { 7, 3 }, 0));
+            Assert.AreEqual(7, GameClient.NextAlive(new List<int> { 7, 3 }, 3));
+            Assert.AreEqual(3, GameClient.NextAlive(new List<int> { 7, 3 }, 7), "끝이면 처음으로");
+            Assert.AreEqual(7, GameClient.NextAlive(new List<int> { 7, 3 }, 5), "보던 사람이 떨어져도 다음 사람으로");
+        }
+
+        [Test]
+        public void BigWordsFadeButCountdownStays()
+        {
+            Assert.AreEqual(1f, GameHud.BigAlpha("3", 60f));
+            Assert.AreEqual(1f, GameHud.BigAlpha("탈락!", 1f));
+            Assert.AreEqual(0f, GameHud.BigAlpha("탈락!", 3f));
+        }
+
+        [Test]
         public void QuickMessagesAndReportsAreBounded()
         {
             Assert.IsFalse(QuickChat.IsValid(-1));

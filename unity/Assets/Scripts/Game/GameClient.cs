@@ -211,6 +211,7 @@ namespace PartyWorld.Game
         void Update()
         {
             UpdateHeadProps();
+            UpdateWatch();
             UpdateWind();
             if (_connectAt >= 0f && Time.realtimeSinceStartup >= _connectAt)
             {

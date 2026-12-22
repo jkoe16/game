@@ -71,8 +71,11 @@ namespace PartyWorld.Game
             Apply();
         }
 
-        /// <summary>이보다 느리면 낮춘다. 가장 흐린 마지막 단계는 정말 느릴 때만</summary>
-        static float SlowFps => _level < MaxLevel - 1 ? 45f : 30f;
+        /// <summary>
+        /// 이보다 느리면 낮춘다. 첫 단계(가장자리 다듬기 4→2배, 해상도 90%)는 거의 티가 안 나므로 60에 조금만 못 미쳐도 쓰고,
+        /// 흐려지는 단계일수록 정말 느릴 때만 쓴다. 내장 그래픽 PC 는 가장자리 다듬기가 그리는 시간의 1/4 이었다.
+        /// </summary>
+        static float SlowFps => _level == 0 ? 54f : _level < MaxLevel - 1 ? 45f : 30f;
 
         /// <summary>0.5초마다: 자동이면 4초 넘게 느릴 때 한 단계씩 낮춘다</summary>
         public static void Watch(float fps, float dt) => WatchFocused(fps, dt, Application.isFocused);

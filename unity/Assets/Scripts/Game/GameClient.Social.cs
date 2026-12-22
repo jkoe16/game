@@ -103,6 +103,7 @@ namespace PartyWorld.Game
             if (kb.tKey.wasPressedThisFrame) ChatOpen = !ChatOpen;
             if (kb.cKey.wasPressedThisFrame) RequestCheer();
             if (kb.nKey.wasPressedThisFrame) ToggleNextShow();
+            if (kb.vKey.wasPressedThisFrame) WatchNext();
             if (kb.rKey.wasPressedThisFrame) RequestAgain();
             if (kb.tabKey.wasPressedThisFrame && !Offline)
             {
@@ -234,6 +235,83 @@ namespace PartyWorld.Game
             return (t != "" ? $"「{t}」\n" : "") + (level > 0 ? $"Lv{level} " : "") + nickname;
         }
 
+        // ------------------------------------------------------------------ 관전: 남은 사람을 따라다니며 본다
+
+        int _watch;
+        float _watchFrom; // 떨어진 순간은 내 캐릭터를 보여 주고 나서
+
+        /// <summary>지금 보고 있는 사람 ("" = 관전하지 않음)</summary>
+        public string WatchName => _watch != 0 ? NameOf(_watch) : "";
+
+        /// <summary>탈락했거나 도중에 들어와 다음 판을 기다리는 중</summary>
+        bool Spectating
+        {
+            get
+            {
+                if (ModeState == null || MiniJson.Str(ModeState, "phase") != "playing") return false;
+                string my = MiniJson.Str(MyState, "status");
+                return my == "out" || my == "late";
+            }
+        }
+
+        List<int> AliveOthers()
+        {
+            var ids = new List<int>();
+            Dictionary<string, object> players = MiniJson.Obj(ModeState, "players");
+            if (players == null) return ids;
+            foreach (int id in _remotes.Keys)
+                if (MiniJson.Str(MiniJson.Obj(players, id.ToString()), "status") == "playing") ids.Add(id);
+            return ids;
+        }
+
+        /// <summary>번호 순서로 지금 사람의 다음 (끝이면 처음으로, 아무도 없으면 0)</summary>
+        public static int NextAlive(List<int> alive, int current)
+        {
+            alive.Sort();
+            foreach (int id in alive) if (id > current) return id;
+            return alive.Count > 0 ? alive[0] : 0;
+        }
+
+        /// <summary>볼 수 있는 다른 사람이 더 있는지</summary>
+        public bool CanWatchNext => _watch != 0 && AliveOthers().Count > 1;
+
+        public void WatchNext()
+        {
+            if (_watch != 0) _watch = NextAlive(AliveOthers(), _watch);
+        }
+
+        void UpdateWatch()
+        {
+            if (_camera == null) return;
+            if (!Spectating || Time.time < _watchFrom)
+            {
+                _watch = 0;
+                _camera.Watch = null;
+                return;
+            }
+            List<int> alive = AliveOthers();
+            if (!alive.Contains(_watch))
+            {
+                bool first = _watch == 0;
+                _watch = NextAlive(alive, _watch);
+                if (first && _watch != 0 && LocalBody != null) FaceArena(); // 관전석에서 경기장 쪽을 본다 (끝나고 내 캐릭터로 돌아와도)
+            }
+            PlayerVisual v = _watch != 0 ? VisualOf(_watch) : null;
+            _camera.Watch = v != null ? v.transform : null;
+        }
+
+        void FaceArena()
+        {
+            Vector3 p = LocalBody.transform.position;
+            var toCenter = new Vector3(-p.x, 0f, -p.z);
+            if (toCenter.magnitude < 3f) return;
+            _camera.YawDegrees = Quaternion.LookRotation(toCenter).eulerAngles.y;
+            _camera.Pitch = -0.45f;
+        }
+
+        /// <summary>결과가 나오면 경기 중에 뜬 알림은 치운다 (결과 글자와 겹치지 않게)</summary>
+        public void ClearAnnounce() => Announce = "";
+
         // ------------------------------------------------------------------ 탈락 순간을 크게
 
         readonly Dictionary<int, string> _statuses = new Dictionary<int, string>();
@@ -260,6 +338,7 @@ namespace PartyWorld.Game
                 string name = NameOf(id);
                 if (name != "") AddFeed($"{(IsBlocked(id) ? "(차단함)" : name)} 탈락!");
                 if (id != MyId) continue;
+                _watchFrom = Time.time + 1.5f;
                 if (_camera != null) _camera.Shake(0.6f);
                 Haptics.Buzz(120);
             }

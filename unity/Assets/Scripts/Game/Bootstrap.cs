@@ -822,7 +822,8 @@ namespace PartyWorld.Game
             float sw = UnityEngine.Screen.width, sh = UnityEngine.Screen.height;
             if (GameHud.ShowsAnnounce(_client))
             {
-                float top = GameHud.AnnounceTop(sh, s, GameHud.IsCoop(_client), GameHud.HasLine(_client));
+                bool results = _client.ModeState != null && MiniJson.Str(_client.ModeState, "phase") == "results";
+                float top = results ? sh * 0.68f : GameHud.AnnounceTop(sh, s, GameHud.IsCoop(_client), GameHud.HasLine(_client));
                 UiStyle.Text(new Rect(0, top, sw, 60 * s), _client.Announce, Mathf.RoundToInt(34 * s), new Color(1f, 0.92f, 0.45f), TextAnchor.MiddleCenter);
             }
             Dictionary<string, object> st = _client.ModeState;

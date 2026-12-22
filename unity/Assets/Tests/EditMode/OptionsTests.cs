@@ -96,6 +96,11 @@ namespace PartyWorld.Tests
                 Assert.AreEqual(q == GraphicsQuality.Auto ? start + 2 : start, GraphicsTuning.Level, q + ": 느린 화면 10초 뒤");
             }
             Options.SetQuality(GraphicsQuality.Auto);
+            int first = GraphicsTuning.Level;
+            for (int i = 0; i < 60; i++) GraphicsTuning.WatchFocused(58f, 0.5f, true);
+            Assert.AreEqual(first, GraphicsTuning.Level, "잘 돌아가면 그대로");
+            for (int i = 0; i < 60; i++) GraphicsTuning.WatchFocused(50f, 0.5f, true);
+            Assert.AreEqual(1, GraphicsTuning.Level, "조금 느리면 티 안 나는 한 단계만");
             for (int i = 0; i < 60; i++) GraphicsTuning.WatchFocused(38f, 0.5f, true);
             Assert.AreEqual(GraphicsTuning.MaxLevel - 1, GraphicsTuning.Level, "30~45프레임도 낮추지만 가장 흐린 단계까지는 가지 않는다");
         }

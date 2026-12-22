@@ -66,8 +66,10 @@ Shader "PartyWorld/Soft"
                     half check = frac((floor(g.x) + floor(g.y)) * 0.5) * 2.0;
                     base *= 1.0h + (check * 0.07h - 0.035h) * far - seam * 0.09h;
                 }
-                Light light = GetMainLight(TransformWorldToShadowCoord(i.ws));
+                Light light = GetMainLight();
                 half wrap = saturate(dot(n, light.direction) * 0.6h + 0.4h);
+                // 빛을 등진 면은 어차피 그늘이라 그림자 지도를 읽지 않는다
+                if (wrap > 0.1h) light.shadowAttenuation = GetMainLight(TransformWorldToShadowCoord(i.ws)).shadowAttenuation;
                 half shadow = lerp(0.12h, 1.0h, light.shadowAttenuation);
                 half lit = smoothstep(0.2h, 0.72h, wrap) * shadow;
                 // 툰(캐릭터): 밝은 면과 그늘 두 단으로 또렷하게
@@ -77,10 +79,11 @@ Shader "PartyWorld/Soft"
                 shade += _Toon * half3(0.13h, 0.08h, 0.06h); // 말랑한 느낌: 캐릭터 그늘은 탁하지 않고 따뜻하게
                 half3 col = base * lerp(shade, light.color, lit);
                 half3 view = normalize(GetWorldSpaceViewDir(i.ws));
-                half rim = pow(1.0h - saturate(dot(n, view)), 3.0h) * _Rim * (n.y * 0.5h + 0.5h);
+                half side = 1.0h - saturate(dot(n, view));
+                half rim = side * side * side * _Rim * (n.y * 0.5h + 0.5h);
                 col += rim * half3(1.0h, 0.97h, 0.9h);
                 // 가장자리 어둡게: 둥근 부위의 윤곽선처럼 보인다 (외곽선 메시 없이)
-                half edge = smoothstep(0.62h, 0.86h, 1.0h - saturate(dot(n, view))) * _Edge;
+                half edge = smoothstep(0.62h, 0.86h, side) * _Edge;
                 col *= 1.0h - edge * 0.7h;
                 return half4(MixFog(col, i.fog), 1);
             }

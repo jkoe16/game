@@ -30,8 +30,16 @@ namespace PartyWorld.Game
             if (_client.ChatOpen) DrawQuickChat(s, sw, sh);
 
             float bw = 230 * s, y = sh * 0.6f;
-            bool cheer = _client.CanCheer, next = _client.CanPickNextShow;
-            float x = (sw - (cheer && next ? bw * 2f + 12 * s : bw)) * 0.5f;
+            bool cheer = _client.CanCheer, next = _client.CanPickNextShow, watch = _client.CanWatchNext;
+            int n = (cheer ? 1 : 0) + (next ? 1 : 0) + (watch ? 1 : 0);
+            float x = (sw - (bw + 12 * s) * n + 12 * s) * 0.5f;
+            if (_client.WatchName != "")
+                UiStyle.Text(new Rect(0, y - 40 * s, sw, 34 * s), $"{_client.WatchName} 관전 중", Px(23, s), Color.white, TextAnchor.MiddleCenter);
+            if (watch)
+            {
+                if (UiStyle.ColorButton(new Rect(x, y, bw, 48 * s), KeyHint("다음 사람 보기", "V"), Px(20, s), Blue)) _client.WatchNext();
+                x += bw + 12 * s;
+            }
             if (cheer)
             {
                 float wait = _client.CheerWait;

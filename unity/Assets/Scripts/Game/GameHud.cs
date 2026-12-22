@@ -117,6 +117,9 @@ namespace PartyWorld.Game
         public static float BigCenter(float sh, float s, bool coop, bool line, bool announce) =>
             Mathf.Max(sh * 0.32f, announce ? AnnounceTop(sh, s, coop, line) + 118f * s : 0f);
 
+        /// <summary>큰 글자가 보이는 정도: 숫자는 계속, 말은 2초 뒤 사라져 경기를 가리지 않는다</summary>
+        public static float BigAlpha(string big, float age) => int.TryParse(big, out _) ? 1f : Mathf.Clamp01((2.4f - age) / 0.4f);
+
         public static bool ShowsAnnounce(GameClient c) => c.Announce != "" && Time.realtimeSinceStartup < c.AnnounceUntil;
         public static bool IsCoop(GameClient c) => c.ModeState != null && MiniJson.Str(c.ModeState, "mode") == "coop";
         public static bool HasLine(GameClient c) => !string.IsNullOrEmpty(c.HudLine(out _)) || c.StarsLeft(out _) > 0f;
@@ -150,7 +153,7 @@ namespace PartyWorld.Game
             {
                 float t = Mathf.Clamp01((now - _bigAt) / 0.35f);
                 float scale = Mathf.Lerp(1.7f, 1f, BackOut(t));
-                float a = Mathf.Clamp01((now - _bigAt) / 0.15f);
+                float a = Mathf.Clamp01((now - _bigAt) / 0.15f) * BigAlpha(_big, now - _bigAt);
                 int size = Mathf.RoundToInt(96 * s * scale);
                 float mid = BigCenter(sh, s, IsCoop(c), HasLine(c), ShowsAnnounce(c));
                 DrawShadowed(new Rect(0, mid - size * 0.6f, sw, size * 1.2f), _big, size, new Color(_bigColor.r, _bigColor.g, _bigColor.b, a));
@@ -201,7 +204,7 @@ namespace PartyWorld.Game
                 else if (phase == "playing")
                 {
                     string my = MyStatus(st, c.MyId);
-                    if (my == "out") big = "탈락! 관전 중";
+                    if (my == "out") big = "탈락!";
                     else if (my == "finished") big = "완주!";
                     else if (my == "late") big = "다음 판을 기다려요";
                     else if (secs > 0f && secs <= 5f) big = Mathf.CeilToInt(secs).ToString(); // 마지막 5초 카운트
@@ -355,6 +358,7 @@ namespace PartyWorld.Game
 
         void OnResults(GameClient c, Dictionary<string, object> st, float now)
         {
+            c.ClearAnnounce();
             Dictionary<string, object> mine = null;
             foreach (object o in (List<object>)st["results"])
                 if (o is Dictionary<string, object> r && MiniJson.Long(r, "peer_id") == c.MyId) mine = r;

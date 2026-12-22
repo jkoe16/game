@@ -21,7 +21,7 @@ namespace PartyWorld.Game
     /// 아직 없는 것: 미니게임 이동(5단계), 끊긴 자리 유지·재접속(6단계).
     /// AuthMode "dev"(기본값, 테스트용)는 토큰 모양만 확인한다.
     /// </summary>
-    public class GameServer : MonoBehaviour, IModeHost
+    public partial class GameServer : MonoBehaviour, IModeHost
     {
         class ServerPlayer
         {
@@ -51,6 +51,10 @@ namespace PartyWorld.Game
             public int StarvedTicks;
             public int Violations;
             public int NextEmoteMs;
+            public int Title;
+            public int NextSayMs, NextSocialMs, NextPresenceMs;
+            public List<Friend> Friends = new List<Friend>();
+            public readonly HashSet<string> Reported = new HashSet<string>();
             public float MaxSpeed;
             public int Respawns;
             public bool Kicked;
@@ -267,6 +271,8 @@ namespace PartyWorld.Game
             {
                 CheckTimeouts();
                 FillWithBots();
+                PresenceTick();
+                GoalTick();
             }
             if (BotCount > 0 && (_botState == null || Tick % 6 == 0)) _botState = Mode.PublicState();
             float dt = Time.fixedDeltaTime;
@@ -354,7 +360,9 @@ namespace PartyWorld.Game
                     if (err != "") NotifyPlayer(pid, err);
                     else Count("host_starts");
                     break;
-                default: Violation(pid, "unknown_message"); break;
+                default:
+                    if (!OnSocialText(pid, m)) Violation(pid, "unknown_message");
+                    break;
             }
         }
 
@@ -536,6 +544,8 @@ namespace PartyWorld.Game
             bool xpFailed = false;
             var daily = new DailyState();
             bool dailyKnown = false;
+            int title = 0;
+            var friends = new List<Friend>();
             if (Records != null && !auth.Uid.StartsWith("dev:"))
             {
                 Task<DocResult> profTask = _dataFs != null ? _dataFs.GetDoc("profiles/" + auth.Uid)
@@ -548,6 +558,11 @@ namespace PartyWorld.Game
                     level = Progression.LevelForXp(stats.Ok ? MiniJson.Long(stats.Data, "xp") : 0);
                     daily = stats.Ok ? DailyState.FromMap(MiniJson.Obj(stats.Data, "daily")) : new DailyState();
                     dailyKnown = true;
+                    if (stats.Ok)
+                    {
+                        title = Titles.Allowed(d.title, stats.Data);
+                        if (stats.Data.TryGetValue("friends", out object fl)) friends = Friend.FromList(fl);
+                    }
                 }
                 else
                 {
@@ -605,12 +620,15 @@ namespace PartyWorld.Game
                 LastInputMs = NowMs,
                 Daily = daily,
                 DailyKnown = dailyKnown,
+                Title = title,
+                Friends = friends,
             };
             sp.Body = NewBody(peerId);
             _players[peerId] = sp;
             _connToPlayer[peerId] = peerId;
             sp.Body.Teleport(Mode.OnPlayerJoined(peerId, nickname));
             ConsiderHost(sp, d.host, d.party_size);
+            if (Mode.HostId == peerId && !string.IsNullOrEmpty(d.rule)) Mode.SetHostRule(d.rule);
             Count("joined");
 
             var roster = new List<PlayerInfo>();
@@ -762,6 +780,7 @@ namespace PartyWorld.Game
             color = sp.Color,
             hat = sp.Hat,
             level = sp.Level,
+            title = sp.Title,
             pos = sp.Body.transform.position,
         };
 
@@ -1179,15 +1198,21 @@ namespace PartyWorld.Game
             RoundsCompleted++;
             Debug.Log("[SERVER] ROUND_RESULTS " + MiniJson.Serialize(results));
             var saves = new List<(ServerPlayer sp, Dictionary<string, object> fields, Dictionary<string, long> inc, DailyState before, DailyState after)>();
+            var community = new List<(ServerPlayer sp, long xp)>();
             if (Records != null)
             {
+                ApplyXpBonus(results);
                 string today = DailyToday();
                 foreach (Dictionary<string, object> r in results)
                 {
                     int peer = (int)MiniJson.Long(r, "peer_id");
                     if (BotBrain.IsBot(peer) || !_players.TryGetValue(peer, out ServerPlayer sp) || sp.Uid == "" || sp.Uid.StartsWith("dev:")) continue;
                     var inc = new Dictionary<string, long> { { "matches", 1 }, { "xp", MiniJson.Long(r, "xp") }, { "plays_" + ModeId, 1 } };
-                    if (r["win"] is bool w && w) inc["wins"] = 1;
+                    if (r["win"] is bool w && w)
+                    {
+                        inc["wins"] = 1;
+                        if (Mode.Show != null && Mode.Show.Final) inc["wins_show"] = 1;
+                    }
                     var fields = new Dictionary<string, object>();
                     DailyState before = sp.Daily, after = null;
                     if (sp.DailyKnown && ModeId != "lobby")
@@ -1200,8 +1225,10 @@ namespace PartyWorld.Game
                         if (u.JustCleared.Count > 0) Count("daily_cleared");
                     }
                     saves.Add((sp, fields, inc, before, after));
+                    community.Add((sp, inc["xp"]));
                 }
             }
+            _ = RecordCommunity(community);
             BroadcastModeState();
             var pending = new List<Task<DocResult>>();
             foreach (var s in saves)
@@ -1252,6 +1279,7 @@ namespace PartyWorld.Game
             }
             _dataFs = new FirestoreClient(cfg.projectId, sa.GetAccessToken, cfg.FirestoreBaseUrl);
             if (Records == null) Records = new FirestoreStatsStore(_dataFs);
+            if (Social == null) Social = new FirestoreSocialStore(_dataFs);
             Debug.Log("[SERVER] Firestore enabled (service account " + sa.ClientEmail + ")");
         }
 

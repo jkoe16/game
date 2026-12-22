@@ -35,6 +35,7 @@ namespace PartyWorld.Modes
                 { "meteor", new Info { MapId = "meteor_isle", Port = 7801, MaxPlayers = 8 } },
                 { "hex_fall", new Info { MapId = "hex_tower", Port = 7808, MaxPlayers = 8 } },
                 { "bomb_tag", new Info { MapId = "bomb_garden", Port = 7809, MaxPlayers = 8 } },
+                { "trap_race", new Info { MapId = "race_course", Port = 7813, MaxPlayers = 8 } },
             };
             // 쇼 단계: 빌려 온 미니게임의 맵을 쓰고 포트만 따로 (7791~7799, 7802~)
             foreach (ShowPlan.Stage s in ShowPlan.Stages)
@@ -72,6 +73,7 @@ namespace PartyWorld.Modes
                 case "meteor": return new MeteorMode();
                 case "hex_fall": return new HexFallMode();
                 case "bomb_tag": return new BombTagMode();
+                case "trap_race": return new TrapRaceMode();
                 default: return null;
             }
         }

@@ -64,6 +64,19 @@ namespace PartyWorld.Auth
             return Call("POST", $"/projects/{_projectId}/databases/(default)/documents:commit", body);
         }
 
+        /// <summary>field 가 큰 문서부터 count 개. 컬렉션이 없으면 빈 목록, 실패하면 null</summary>
+        public async Task<List<Dictionary<string, object>>> ListTop(string collection, string field, int count)
+        {
+            DocResult r = await Call("GET", $"/{DocName(collection)}?pageSize={count}&orderBy={Uri.EscapeDataString(field + " desc")}", null);
+            if (!r.Ok) return null;
+            var list = new List<Dictionary<string, object>>();
+            if (r.Data.TryGetValue("documents", out object o) && o is List<object> docs)
+            {
+                foreach (object d in docs) list.Add(DecodeFields(MiniJson.Obj(d as Dictionary<string, object>, "fields")));
+            }
+            return list;
+        }
+
         /// <summary>documents:commit 본문: 쓰기 하나에 필드(updateMask)와 증가·서버 시각(updateTransforms)</summary>
         public static string CommitBody(string docName, Dictionary<string, object> fields, Dictionary<string, long> increments, IEnumerable<string> serverTimeFields)
         {

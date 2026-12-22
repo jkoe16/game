@@ -34,6 +34,7 @@ namespace PartyWorld.Game
             new GameCard { Mode = "meteor", Name = "별똥별 피하기", Hint = "그림자 피하기", Color = new Color(0.36f, 0.44f, 0.88f) },
             new GameCard { Mode = "hex_fall", Name = "육각 타일", Hint = "멈추면 떨어져요", Color = new Color(0.95f, 0.5f, 0.66f) },
             new GameCard { Mode = "bomb_tag", Name = "폭탄 돌리기", Hint = "밀쳐서 넘기기", Color = new Color(0.42f, 0.38f, 0.58f) },
+            new GameCard { Mode = "trap_race", Name = "함정 레이스", Hint = "함정 놓고 달리기", Color = new Color(0.24f, 0.68f, 0.7f) },
         };
 
         static readonly Color Pink = new Color(1f, 0.45f, 0.6f);
@@ -96,6 +97,7 @@ namespace PartyWorld.Game
             if (UiStyle.ColorButton(l.Create, "방 만들기", Px(20, s), Blue)) JoinOnline("create");
             if (_message != "") DrawNote(l.Note, _message, _messageIsError ? new Color(1f, 0.78f, 0.7f) : Color.white, s);
             else if (_inviteNote != "") DrawNote(l.Note, _inviteNote, Cream, s);
+            else if (Modes.WeekendEvent.At(System.DateTime.UtcNow) is Modes.WeekendEvent weekend) DrawNote(l.Note, $"{weekend.Name}!  온라인 경험치 +{Modes.WeekendEvent.BonusPercent}%", Cream, s);
 
             UiStyle.Text(l.CardsLabel, l.Wide ? "봇과 바로 하기  (연습이라 경험치는 안 쌓여요)" : "봇과 바로 하기 (연습)", Px(21, s), Color.white, TextAnchor.MiddleLeft);
             if (UiStyle.ColorButton(l.Plaza, "혼자 광장", Px(17, s), Blue)) Join(true, "");
@@ -344,7 +346,7 @@ namespace PartyWorld.Game
                 {
                     GUI.Label(new Rect(x, y, w, 24 * s), $"{Auth.DisplayAccount}  ·  {MiniJson.Long(Data.Stats, "matches")}판 · {MiniJson.Long(Data.Stats, "wins")}승",
                         UiStyle.Label(Px(16, s), new Color(0.9f, 0.95f, 1f), TextAnchor.MiddleCenter));
-                    y += 30 * s;
+                    y = DrawTitlePicker(x, y + 32 * s, w, s);
                     bool guest = Auth.IsAnonymous;
                     if (guest && Button(new Rect(x, y, half, 46 * s), "계정 저장", s, 20))
                     {

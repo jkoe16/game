@@ -812,7 +812,7 @@ namespace PartyWorld.Tests
         }
 
         [UnityTest]
-        public IEnumerator OfflineRoundRunsWithBots([Values("color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor", "hex_fall", "bomb_tag")] string id)
+        public IEnumerator OfflineRoundRunsWithBots([Values("color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor", "hex_fall", "bomb_tag", "trap_race")] string id)
         {
             var c = new GameObject("Offline " + id).AddComponent<GameClient>();
             c.Offline = true;
@@ -841,7 +841,7 @@ namespace PartyWorld.Tests
             Assert.AreEqual(15, modes.Count);
             Assert.AreEqual(modes.Count, modes.Distinct().Count());
             foreach (string m in modes) Assert.IsTrue(ModeRegistry.Has(m), m + " 등록됨");
-            foreach (string m in new[] { "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor", "hex_fall", "bomb_tag", "show_race" }) CollectionAssert.Contains(modes, m);
+            foreach (string m in new[] { "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor", "hex_fall", "bomb_tag", "trap_race", "show_race" }) CollectionAssert.Contains(modes, m);
             LobbyPlazaMap.Portal show = plaza.Portals.Single(p => p.Mode == "show_race");
             Assert.IsTrue(plaza.Portals.All(p => p.Mode == "show_race" || p.Radius < show.Radius), "쇼 포털이 가장 크다");
             for (int i = 0; i < plaza.Portals.Count; i++)

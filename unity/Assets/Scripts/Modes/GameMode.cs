@@ -80,7 +80,7 @@ namespace PartyWorld.Modes
         static readonly Dictionary<string, string> ItemNames = new Dictionary<string, string>
         {
             { "speed", "속도 UP" }, { "jump", "점프 강화" }, { "shield", "보호막" }, { "bolt", "번개" }, { "shock", "충격파" },
-            { "banana", "바나나" }, { "water", "물풍선" },
+            { "banana", "바나나" }, { "water", "물풍선" }, { "spring", "용수철" },
         };
         const float BoltStun = 1.3f;
         const float ShockRadius = 6f;
@@ -228,12 +228,14 @@ namespace PartyWorld.Modes
                 if (dist > ShoveRange) continue;
                 Vector3 dir = dist > 0.05f ? d / dist : fwd;
                 if (dist > 0.8f && Vector3.Dot(dir, fwd) < 0.45f) continue;
-                Vector3 push = (dir + fwd).normalized * (ShovePower * (brawl ? 1.3f : 1f));
+                bool counter = IsDiving(o.PeerId); // 다이브해 오는 사람을 받아치면 더 멀리
+                Vector3 push = (dir + fwd).normalized * (ShovePower * (brawl ? 1.3f : 1f) * (counter ? CounterPower : 1f));
                 if (!Server.KnockPlayer(o.PeerId, push + Vector3.up * 6f, 0.8f)) continue;
                 _shoveSafe[o.PeerId] = Tick + ShoveSafeTicks;
                 _flying[o.PeerId] = new Flight { By = peerId, Until = Tick + FlyTicks, Last = Server.GetPlayerPos(o.PeerId) };
                 hit.Add(o.PeerId);
                 Server.NotifyPlayer(o.PeerId, $"!{me.Nickname}에게 밀렸다!");
+                if (counter) Server.NotifyPlayer(peerId, "!카운터! 다이브를 받아쳤다");
                 if (Phase == "playing") OnShoved(me, o);
             }
             return hit;
@@ -330,6 +332,8 @@ namespace PartyWorld.Modes
             _shoveSafe.Remove(peerId);
             _flying.Remove(peerId);
             _runners.Remove(peerId);
+            _again.Remove(peerId);
+            _divingNow.Remove(peerId);
             Dirty = true;
         }
 
@@ -379,7 +383,9 @@ namespace PartyWorld.Modes
                     {
                         if (PhaseEndTick == 0)
                         {
-                            PhaseEndTick = t + WaitingTicks;
+                            PhaseEndTick = t + (_rematch ? Mathf.Min(AllHereTicks, WaitingTicks) : WaitingTicks);
+                            if (_rematch) Announce("한 판 더! 곧 시작해요");
+                            _rematch = false;
                             Dirty = true;
                         }
                         else if (t >= PhaseEndTick) BeginCountdown();
@@ -439,8 +445,7 @@ namespace PartyWorld.Modes
             _itemBack.Clear();
             ClearRaceProps();
             foreach (Vector3 p in Map.ItemSpawns) Items.Add(new[] { p.x, p.y, p.z, 1f, BoxKind() });
-            string[] pool = EventPool;
-            Event = pool.Length > 0 ? pool[Rng.Next(pool.Length)] : "";
+            Event = PickEvent();
             ChaosRules.Apply(Map, Event);
             if (Event != "")
             {
@@ -449,8 +454,12 @@ namespace PartyWorld.Modes
             }
         }
 
+        /// <summary>지금 아이템 상자를 주울 수 있는지</summary>
+        protected virtual bool ItemsOpen => true;
+
         void ItemsTick()
         {
+            if (!ItemsOpen) return;
             for (int i = 0; i < Items.Count; i++)
             {
                 float[] it = Items[i];
@@ -567,6 +576,7 @@ namespace PartyWorld.Modes
             // 라운드 시작 틱을 미리 공개 → 클라이언트가 가속 장애물을 처음부터 정확히 예측
             RoundStartTick = PhaseEndTick;
             _highlights.Reset();
+            _cheerReady.Clear();
             int i = 0;
             foreach (Entry e in Entries.Values)
             {
@@ -582,6 +592,7 @@ namespace PartyWorld.Modes
         /// <summary>결과 화면 하이라이트용: 서버가 매 틱 플레이어 몸 상태를 알려 준다 (판 진행 중에만 센다)</summary>
         public void TrackPlayer(int peerId, Vector3 pos, bool stunned, bool onFloor, float dive)
         {
+            TrackDive(peerId, dive);
             if (Phase == "playing" && Entries.ContainsKey(peerId)) _highlights.Track(peerId, pos, stunned, onFloor, dive);
         }
 
@@ -633,6 +644,7 @@ namespace PartyWorld.Modes
                 results.Add(r);
             }
             LastResults = results;
+            _again.Clear();
             _lastHighlights = _highlights.Build(id => Entries.TryGetValue(id, out Entry he) ? he.Nickname : "?");
             Phase = "results";
             PhaseEndTick = Tick + ResultsTicks;
@@ -675,8 +687,17 @@ namespace PartyWorld.Modes
 
         void AfterResults()
         {
+            List<int> stay = CanVoteAgain ? Rematchers() : new List<int>();
             if (Show != null) SendShowOnward();
+            else if (stay.Count > 0)
+            {
+                // 한 판 더: 원한 사람은 남고 나머지는 광장으로
+                foreach (int id in Entries.Keys.ToList())
+                    if (!Game.BotBrain.IsBot(id) && !stay.Contains(id)) Server.TransferPlayer(id, LobbyRoute, "round_over");
+            }
             else if (LobbyRoute != "") Server.TransferAll(LobbyRoute, "round_over");
+            _again.Clear();
+            _rematch = stay.Count > 0;
             _qualified.Clear();
             Phase = "waiting";
             PhaseEndTick = 0;
@@ -712,6 +733,7 @@ namespace PartyWorld.Modes
             extra["event"] = Event;
             if (Phase == "results" && _lastHighlights.Count > 0) extra["highlights"] = _lastHighlights.Cast<object>().ToList();
             AddRaceState(extra);
+            AddSocialState(extra);
             string title = Title, rules = RulesText;
             if (Show != null)
             {
@@ -755,6 +777,8 @@ namespace PartyWorld.Modes
         public int MinPlayers = -1;
         public float WaitSec = -1, CountdownSec = -1, RoundSec = -1, ResultsSec = -1;
         public string Lobby = "";
+        /// <summary>친구 방 코드 ("" = 공개). 친구 목록에서 어느 방에 있는지 보여 주는 데 쓴다</summary>
+        public string RoomCode = "";
         /// <summary>미니게임에서 봇을 넣어 맞출 전체 인원 (0 = 봇 없음)</summary>
         public int FillTo;
         /// <summary>방장 기능 (친구 방·내 PC 서버). 공개 광장에서는 꺼 둔다</summary>

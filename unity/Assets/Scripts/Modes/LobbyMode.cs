@@ -37,6 +37,7 @@ namespace PartyWorld.Modes
         public override void ServerTick(int t)
         {
             Tick = t;
+            StarsTick();
             var portals = ((LobbyPlazaMap)Map).Portals;
             _scan.Clear();
             _scan.AddRange(Entries.Values); // 매 틱 새 목록을 만들지 않는다
@@ -82,6 +83,105 @@ namespace PartyWorld.Modes
             }
         }
 
+        // ---- 별 모으기: 광장에 사람이 있으면 4분마다 40초 동안 별이 뿌려진다. 많이 모은 사람이 다음 이벤트까지 왕관을 쓴다
+        const int StarsFirst = 60 * 60, StarsEvery = 4 * 60 * 60, StarsLast = 40 * 60, StarCount = 12;
+        const float StarReach = 1.5f;
+        int _starsAt = -1, _starsEnd;
+        readonly Dictionary<int, int> _stars = new Dictionary<int, int>();
+        int _starKing;
+
+        /// <summary>별 모으기가 열려 있는지</summary>
+        public bool StarsOpen => _starsEnd > 0;
+        public int StarKing => _starKing;
+
+        void StarsTick()
+        {
+            if (Entries.Count == 0)
+            {
+                if (StarsOpen) CloseStars();
+                _starsAt = -1;
+                return;
+            }
+            if (_starsAt < 0) _starsAt = Tick + StarsFirst;
+            if (!StarsOpen)
+            {
+                if (Tick >= _starsAt) OpenStars();
+                return;
+            }
+            foreach (float[] it in Items)
+            {
+                var at = new Vector3(it[0], it[1], it[2]);
+                foreach (Entry e in Entries.Values)
+                {
+                    if (Vector3.Distance(Server.GetPlayerPos(e.PeerId) + Vector3.up * 0.8f, at) > StarReach) continue;
+                    _stars.TryGetValue(e.PeerId, out int n);
+                    _stars[e.PeerId] = n + 1;
+                    Place(it); // 주운 별은 곧바로 다른 자리에
+                    Dirty = true;
+                    break;
+                }
+            }
+            if (Tick >= _starsEnd) CloseStars();
+        }
+
+        /// <summary>별 모으기를 연다 (시간이 되면 저절로)</summary>
+        public void OpenStars()
+        {
+            _starsEnd = Tick + StarsLast;
+            _stars.Clear();
+            _starKing = 0;
+            Items.Clear();
+            for (int i = 0; i < StarCount; i++)
+            {
+                var it = new[] { 0f, 1f, 0f, 1f, 1f };
+                Place(it);
+                Items.Add(it);
+            }
+            Dirty = true;
+            Announce("반짝 별 모으기! 40초 동안 별을 주워요");
+        }
+
+        /// <summary>케이크 무대와 포털 사이의 빈 바닥</summary>
+        void Place(float[] it)
+        {
+            double a = Rng.NextDouble() * System.Math.PI * 2.0, r = 10.0 + Rng.NextDouble() * 7.0;
+            it[0] = (float)(System.Math.Sin(a) * r);
+            it[2] = (float)(System.Math.Cos(a) * r);
+        }
+
+        void CloseStars()
+        {
+            _starsEnd = 0;
+            _starsAt = Tick + StarsEvery;
+            Items.Clear();
+            Dirty = true;
+            int best = 0;
+            foreach (var kv in _stars)
+            {
+                if (kv.Value <= best || !Entries.ContainsKey(kv.Key)) continue;
+                best = kv.Value;
+                _starKing = kv.Key;
+            }
+            if (_starKing != 0) Announce($"별 {best}개! 광장의 왕은 {Entries[_starKing].Nickname}");
+        }
+
+        Dictionary<string, object> LobbyExtra()
+        {
+            var x = new Dictionary<string, object>
+            {
+                { "open_modes", Routes.Keys.Cast<object>().ToList() },
+                { "items", Items.Select(it => (object)it.Select(v => (object)(double)v).ToList()).ToList() },
+            };
+            if (_starKing != 0) x["leader"] = _starKing;
+            if (StarsOpen)
+            {
+                x["stars_end"] = _starsEnd;
+                x["stars"] = _stars.ToDictionary(kv => kv.Key.ToString(), kv => (object)kv.Value);
+            }
+            AddSocialState(x);
+            return x;
+        }
+
         readonly Dictionary<int, int> _climbed = new Dictionary<int, int>();
 
         /// <summary>구름 계단 꼭대기에 오르면 모두에게 알린다 (한 사람이 1분에 한 번)</summary>
@@ -98,6 +198,8 @@ namespace PartyWorld.Modes
         {
             base.OnPlayerLeft(peerId);
             _climbed.Remove(peerId);
+            _stars.Remove(peerId);
+            if (_starKing == peerId) _starKing = 0;
             _hold.Remove(peerId);
         }
 
@@ -107,7 +209,7 @@ namespace PartyWorld.Modes
             { "phase", "lobby" }, { "phase_end_tick", 0 }, { "party", Party }, { "host", HostId },
             { "round_start_tick", 0 }, { "tick", Tick }, { "board", new List<object>() }, { "players", new Dictionary<string, object>() },
             { "results", new List<object>() },
-            { "extra", new Dictionary<string, object> { { "open_modes", Routes.Keys.Cast<object>().ToList() } } },
+            { "extra", LobbyExtra() },
         };
     }
 }

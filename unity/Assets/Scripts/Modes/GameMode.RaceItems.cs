@@ -48,7 +48,7 @@ namespace PartyWorld.Modes
         }
 
         /// <summary>들고 있던 아이템을 쓴다. 쓸 수 없으면 false (아이템은 그대로)</summary>
-        public bool UseItem(int peerId, float yawDeg)
+        public virtual bool UseItem(int peerId, float yawDeg)
         {
             string kind = HeldItem(peerId);
             if (kind == "" || Phase != "playing" || !Entries.TryGetValue(peerId, out Entry e) || e.Status != "playing") return false;
@@ -74,13 +74,31 @@ namespace PartyWorld.Modes
 
         // ------------------------------------------------------------------ 바나나
 
-        const int TrapMax = 12, TrapLife = 40 * 60, TrapOwnerSafe = 60;
+        const int TrapLife = 40 * 60, TrapOwnerSafe = 60;
+        /// <summary>바닥에 놓일 수 있는 최대 개수 (넘으면 오래된 바나나부터 사라진다)</summary>
+        protected virtual int TrapMax => 12;
+        /// <summary>지금 밟으면 걸리는지</summary>
+        protected virtual bool TrapsArmed => true;
+        /// <summary>victim 이 함정 t 에 걸렸을 때 (모드별 덤)</summary>
+        protected virtual void OnTrapHit(Trap t, Entry victim) { }
         const float TrapRadius = 0.95f;
 
         public class Trap
         {
             public int Id, Owner, Born;
             public Vector3 Pos;
+            /// <summary>"banana" 미끄러짐, "spring" 뒤로 튕겨 나감</summary>
+            public string Kind = "banana";
+            /// <summary>함정 놓기 레이스: 시간이 지나도 사라지지 않고 여러 번 걸린다</summary>
+            public bool Fixed;
+            public int Uses = 1;
+        }
+
+        protected void AddTrap(Trap t)
+        {
+            t.Id = ++_nextProp;
+            t.Born = Tick;
+            Traps.Add(t);
         }
 
         public readonly List<Trap> Traps = new List<Trap>();
@@ -88,7 +106,7 @@ namespace PartyWorld.Modes
 
         const int GroundMask = ~(1 << PlayerBody.PlayerLayer);
 
-        static bool Ground(Vector3 p, out Vector3 at)
+        protected static bool Ground(Vector3 p, out Vector3 at)
         {
             at = p;
             if (!Physics.Raycast(p + Vector3.up * 1f, Vector3.down, out RaycastHit hit, 6f, GroundMask, QueryTriggerInteraction.Ignore)) return false;
@@ -100,17 +118,19 @@ namespace PartyWorld.Modes
         bool DropBanana(Entry e, Vector3 pos, Vector3 fwd)
         {
             if (!Ground(pos - fwd * 1.5f, out Vector3 at) && !Ground(pos, out at)) return false;
-            if (Traps.Count >= TrapMax) Traps.RemoveAt(0);
-            Traps.Add(new Trap { Id = ++_nextProp, Owner = e.PeerId, Born = Tick, Pos = at });
+            int oldest = Traps.Count >= TrapMax ? Traps.FindIndex(t => !t.Fixed) : -1;
+            if (oldest >= 0) Traps.RemoveAt(oldest);
+            AddTrap(new Trap { Owner = e.PeerId, Pos = at });
             return true;
         }
 
         void TrapsTick()
         {
+            if (!TrapsArmed) return;
             for (int i = Traps.Count - 1; i >= 0; i--)
             {
                 Trap t = Traps[i];
-                if (Tick - t.Born > TrapLife)
+                if (!t.Fixed && Tick - t.Born > TrapLife)
                 {
                     Traps.RemoveAt(i);
                     Dirty = true;
@@ -124,12 +144,19 @@ namespace PartyWorld.Modes
                     Vector3 go = VelocityOf(e.PeerId);
                     go.y = 0f;
                     go = go.magnitude > 1f ? go.normalized : -new Vector3(d.x, 0f, d.z).normalized;
-                    if (Server.KnockPlayer(e.PeerId, go * 6f + Vector3.up * 5f, 1f))
+                    if (t.Fixed && IsShoveSafe(e.PeerId)) continue; // 막 걸린 사람이 같은 자리에서 또 걸리지 않게
+                    bool spring = t.Kind == "spring";
+                    string name = t.Fixed ? "함정" : "바나나";
+                    if (Server.KnockPlayer(e.PeerId, spring ? go * -7f + Vector3.up * 10f : go * 6f + Vector3.up * 5f, 1f))
                     {
                         Server.ShowHit("slip", e.PeerId, new List<int> { e.PeerId });
-                        Server.NotifyPlayer(e.PeerId, "!바나나에 미끄러졌다!");
-                        if (e.PeerId != t.Owner) Server.NotifyPlayer(t.Owner, $"!{e.Nickname}이(가) 내 바나나를 밟았다!");
+                        Server.NotifyPlayer(e.PeerId, spring ? "!용수철에 튕겼다!" : "!바나나에 미끄러졌다!");
+                        if (e.PeerId != t.Owner) Server.NotifyPlayer(t.Owner, $"!{e.Nickname}이(가) 내 {name}에 걸렸다!");
+                        OnTrapHit(t, e);
                     }
+                    if (t.Fixed) MakeShoveSafe(e.PeerId, 150);
+                    Dirty = true;
+                    if (--t.Uses > 0) continue;
                     Traps.RemoveAt(i);
                     Dirty = true;
                     break;
@@ -290,7 +317,7 @@ namespace PartyWorld.Modes
         void AddRaceState(Dictionary<string, object> extra)
         {
             if (!MysteryItems) return;
-            extra["traps"] = Traps.Select(t => (object)new List<object> { t.Id, Num(t.Pos.x), Num(t.Pos.y), Num(t.Pos.z) }).ToList();
+            extra["traps"] = Traps.Select(t => (object)new List<object> { t.Id, Num(t.Pos.x), Num(t.Pos.y), Num(t.Pos.z), t.Kind == "spring" ? 1 : 0 }).ToList();
             extra["shots"] = Shots.Select(s => (object)new List<object>
             {
                 s.Id, Num(s.From.x), Num(s.From.y), Num(s.From.z), Num(s.To.x), Num(s.To.y), Num(s.To.z), s.Start, s.End,

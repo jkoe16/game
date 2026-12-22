@@ -4,13 +4,13 @@ namespace PartyWorld.UI
 {
     /// <summary>
     /// 시작 메뉴·꾸미기 화면의 배치. 화면 크기만으로 정해지므로 그리지 않고도 검사할 수 있다.
-    /// 가로 화면: 왼쪽 캐릭터, 오른쪽 큰 버튼, 아래 게임 카드 15장 (8장씩 2줄, 그림 위·이름 아래).
-    /// 세로 화면: 위에서 아래로 쌓고 카드는 5장씩 3줄 (그림 위·이름 아래).
+    /// 가로 화면: 왼쪽 캐릭터, 오른쪽 큰 버튼, 아래 게임 카드 16장 (8장씩 2줄, 그림 위·이름 아래).
+    /// 세로 화면: 위에서 아래로 쌓고 카드는 4장씩 4줄 (그림 위·이름 아래).
     /// </summary>
     public struct MenuLayout
     {
-        public const int CardCount = 15;
-        public const int CardsPerRow = 5, CardsPerWideRow = 8;
+        public const int CardCount = 16;
+        public const int CardsPerRow = 4, CardsPerWideRow = 8;
 
         public float S; // 배율 (이 값 × 설계 크기 = 픽셀)
         public bool Wide;
@@ -72,8 +72,8 @@ namespace PartyWorld.UI
             Profile = new Rect(x, 12f, cw - 120f, 52f);
             Settings = new Rect(x + cw - 108f, 16f, 108f, 44f);
 
-            float cardH = Mathf.Clamp(h * 0.085f, 62f, 104f);
-            float fixedH = 72f + 78f + 88f + 60f + 46f + 40f + cardH * 3f + 20f + 48f;
+            float cardH = Mathf.Clamp(h * 0.064f, 48f, 78f);
+            float fixedH = 72f + 78f + 88f + 60f + 46f + 40f + cardH * 4f + 24f + 48f;
             float hero = Mathf.Clamp(h - fixedH, 100f, 440f);
             float y = 72f + Mathf.Max(0f, h - fixedH - hero) * 0.5f;
             Title = new Rect(x, y, cw, 72f);
@@ -91,8 +91,8 @@ namespace PartyWorld.UI
             CardsLabel = new Rect(x, y, cw - 140f, 34f);
             Plaza = new Rect(x + cw - 130f, y - 1f, 130f, 36f);
             y += 40f;
-            float five = (cw - 4f * 8f) / CardsPerRow;
-            for (int i = 0; i < CardCount; i++) Cards[i] = new Rect(x + i % CardsPerRow * (five + 8f), y + i / CardsPerRow * (cardH + 10f), five, cardH);
+            float card = (cw - (CardsPerRow - 1) * 8f) / CardsPerRow;
+            for (int i = 0; i < CardCount; i++) Cards[i] = new Rect(x + i % CardsPerRow * (card + 8f), y + i / CardsPerRow * (cardH + 8f), card, cardH);
             Footer = new Rect(x, h - 40f, cw, 28f);
 
             float panelW = Mathf.Min(cw, 560f), top = Mathf.Max(0f, h - 600f - 24f);

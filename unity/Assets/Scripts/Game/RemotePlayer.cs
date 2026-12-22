@@ -17,6 +17,7 @@ namespace PartyWorld.Game
         public int PeerId;
         public string Nickname;
         public int Level;
+        public int Title;
         public PlayerVisual Visual;
         public GameClient Client;
         public Vector3 LastPosition { get; private set; }

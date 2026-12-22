@@ -183,6 +183,21 @@ namespace PartyWorld.Maps
             return G(p + new Vector3((m - 2) * 1.2f, 0, 0));
         }
 
+        /// <summary>함정을 놓을 수 있는 구간 (Godot z). 움직이는 발판·사라지는 발판·좁은 다리·출발선·결승선에는 못 놓는다</summary>
+        static readonly (float from, float to, float minY)[] TrapZones =
+        {
+            (7f, 13f, -0.5f), (19.4f, 33f, -0.5f), (36.8f, 53f, -0.5f), (102f, 111f, 3f),
+        };
+
+        /// <summary>함정을 놓아도 되는 자리인지 (발이 닿는 바닥 위, 다시 출발하는 자리에서 떨어진 곳)</summary>
+        public bool CanPlaceTrap(Vector3 ground)
+        {
+            Vector3 g = G(ground);
+            foreach (var z in TrapZones)
+                if (g.z >= z.from && g.z <= z.to && g.y >= z.minY && g.y < z.minY + 1f) return true;
+            return false;
+        }
+
         /// <summary>코스 진행률 0~1</summary>
         public float ProgressAt(Vector3 pos) => Mathf.Clamp01(G(pos).z / FinishZ);
 

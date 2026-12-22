@@ -31,7 +31,8 @@ namespace PartyWorld.Player
         /// <summary>모든 캐릭터의 머리 배율 (대소동 규칙 대왕 머리: 2). GameClient 가 모드 상태를 받을 때 정한다</summary>
         public static float HeadScale = 1f;
         float _yaw;
-        float _emoteTime = -1f;
+        float _emoteTime;
+        bool _emoteShown;
         TextMesh _emoteLabel;
         Transform _nameTag;
         float _tagHeight = 2.2f;
@@ -98,6 +99,45 @@ namespace PartyWorld.Player
         public void PlayShove()
         {
             if (_rig != null) _rig.PlayShove();
+        }
+
+        /// <summary>타격감: 맞은 순간 동작만 아주 잠깐 멈춘다 (위치·판정은 그대로)</summary>
+        public void HitStop()
+        {
+            if (_rig != null) _rig.HitStop();
+        }
+
+        /// <summary>머리 위 이름표 바꾸기</summary>
+        public void SetName(string text)
+        {
+            if (_nameTag != null) _nameTag.GetComponent<TextMesh>().text = text;
+        }
+
+        const float SaySeconds = 3f;
+
+        /// <summary>머리 위에 말을 띄운다</summary>
+        public void Say(string text) => ShowWords(text, SaySeconds);
+
+        void ShowWords(string text, float seconds)
+        {
+            if (_emoteLabel == null) return;
+            _emoteTime = EmoteSeconds - seconds; // 감정표현 글자와 같은 자리·같은 시계를 쓴다
+            _emoteShown = true;
+            _emoteLabel.text = text;
+        }
+
+        const float YellSpeed = -9f, YellHeight = -1.5f;
+        bool _yelled;
+
+        /// <summary>코스 밖으로 떨어질 때 한 번 비명을 지른다</summary>
+        void UpdateYell(Vector3 pos, Vector3 vel, bool grounded)
+        {
+            if (_rig == null) return;
+            if (grounded || vel.y >= 0f || pos.y > YellHeight + 1f) _yelled = false;
+            if (_yelled || grounded || vel.y > YellSpeed || pos.y > YellHeight) return;
+            _yelled = true;
+            ShowWords("으아아아!", 1.2f);
+            Sound.GameAudio.Play(Sound.Sfx.Yelp, Nearness(pos));
         }
 
         bool _wasGrounded = true;
@@ -178,8 +218,7 @@ namespace PartyWorld.Player
         public void PlayEmote(int id)
         {
             if (id < 0 || id >= Net.NetConfig.Emotes.Length) return;
-            _emoteTime = 0f;
-            if (_emoteLabel != null) _emoteLabel.text = Net.NetConfig.EmoteLabels[id];
+            ShowWords(Net.NetConfig.EmoteLabels[id], EmoteSeconds);
             if (_rig != null) _rig.PlayEmote(Net.NetConfig.Emotes[id]);
         }
 
@@ -216,6 +255,7 @@ namespace PartyWorld.Player
             UpdateDive(pos, Body != null ? Body.DiveTime : TargetDive);
             UpdateKnock(pos, stunned, Body != null ? Body.OnFloor : TargetGrounded, dt);
             transform.position = pos;
+            UpdateYell(pos, Body != null ? Body.Velocity : TargetVelocity, Body != null ? Body.OnFloor : TargetGrounded);
             UpdateDust(pos, Body != null ? Body.Velocity : TargetVelocity, Body != null ? Body.OnFloor : TargetGrounded, dt);
             _yaw = Mathf.LerpAngle(_yaw, targetYaw, 1f - Mathf.Exp(-TurnRate * dt));
             if (_model != null) _model.rotation = Quaternion.Euler(0f, _yaw, 0f);
@@ -224,10 +264,10 @@ namespace PartyWorld.Player
 
         void UpdateEmoteLabel(float dt)
         {
-            if (_emoteTime < 0f) return;
+            if (!_emoteShown) return;
             _emoteTime += dt;
             if (_emoteTime < EmoteSeconds) return;
-            _emoteTime = -1f;
+            _emoteShown = false;
             if (_emoteLabel != null) _emoteLabel.text = "";
         }
     }

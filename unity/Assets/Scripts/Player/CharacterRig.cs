@@ -619,9 +619,20 @@ namespace PartyWorld.Player
             _fidget = null;
         }
 
+        const float HitStopSeconds = 0.05f;
+        float _hitStop;
+
+        /// <summary>동작을 0.05초 멈춘다 (타격감). 연달아 맞아도 길어지지 않는다</summary>
+        public void HitStop() => _hitStop = HitStopSeconds;
+
         void LateUpdate()
         {
             float dt = Time.deltaTime;
+            if (_hitStop > 0f)
+            {
+                _hitStop -= dt;
+                dt *= 0.02f; // 0 으로 두면 속도를 나누는 계산이 깨진다
+            }
             EnsureClips();
             float hs = new Vector2(_vel.x, _vel.z).magnitude / MovementMath.WalkSpeed;
             _locoTime += dt * GaitTimeScale(hs);

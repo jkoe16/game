@@ -14,13 +14,17 @@ namespace PartyWorld.Net
         public int hat;
         /// <summary>레벨 (0 = 모름: 로그인 없는 서버나 예전 서버)</summary>
         public int level;
+        /// <summary>칭호 번호 (Auth.Titles, 0 = 없음)</summary>
+        public int title;
         public Vector3 pos;
     }
 
     /// <summary>
     /// 신뢰성 메시지 (JSON 텍스트 프레임). Godot RPC 하나가 t 값 하나에 대응한다.
-    ///  클라이언트 → 서버: hello, emote, leave, start(방장: 미니게임 지금 시작)
-    ///  서버 → 클라이언트: welcome, reject, joined, left, emote, notice, shove(target = 맞은 사람 번호들 "3,5")
+    ///  클라이언트 → 서버: hello, emote, leave, start(방장: 미니게임 지금 시작), say(퀵메시지 번호 = emote), cheer, again(한 판 더),
+    ///    rule(방장 규칙 = text), friend(peer_id), unfriend(text = 친구 표시), report(peer_id, 까닭 = emote), social(text = "friends" | "rank")
+    ///  서버 → 클라이언트: welcome, reject, joined, left, emote, notice, shove(target = 맞은 사람 번호들 "3,5"), say, friend_ask(peer_id),
+    ///    friends·rank(text = JSON)
     /// 쓰지 않는 필드는 기본값으로 남는다.
     /// </summary>
     [Serializable]
@@ -35,6 +39,10 @@ namespace PartyWorld.Net
         public string platform;
         public int color;
         public int hat;
+        /// <summary>고른 칭호 (서버가 기록으로 자격을 확인한다)</summary>
+        public int title;
+        /// <summary>방장이 고른 규칙 (방장일 때만 쓰인다)</summary>
+        public string rule;
 
         // welcome
         public int peer_id;

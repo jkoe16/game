@@ -77,6 +77,7 @@ namespace PartyWorld.UI
                 IsTouchActive = Touchscreen.current != null && (Application.isMobilePlatform || Touch.activeTouches.Count > 0);
             }
             if (!IsTouchActive) return;
+            if (_emoteOpen && Client != null && !Client.ChatOpen) _emoteOpen = false; // 퀵메시지를 골랐다
 
             foreach (Touch t in Touch.activeTouches)
             {
@@ -120,6 +121,7 @@ namespace PartyWorld.UI
                 if (Vector2.Distance(pos, EmoteCenter) <= ButtonRadius * 0.7f * Scale)
                 {
                     _emoteOpen = !_emoteOpen;
+                    Client.ChatOpen = _emoteOpen; // 퀵메시지 줄도 함께 (Bootstrap 이 그린다)
                     return;
                 }
                 if (_emoteOpen)
@@ -129,7 +131,7 @@ namespace PartyWorld.UI
                         if (Vector2.Distance(pos, EmoteItemCenter(i)) <= 45f * Scale)
                         {
                             Client.RequestEmote(i);
-                            _emoteOpen = false;
+                            _emoteOpen = Client.ChatOpen = false;
                             return;
                         }
                     }

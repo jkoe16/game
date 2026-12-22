@@ -133,6 +133,14 @@ namespace PartyWorld.Game
             }
         }
 
+        public void VoteAgain() => _mode.VoteAgain(_peerId);
+
+        public void Cheer()
+        {
+            string why = _mode.Cheer(_peerId);
+            if (why != "") _client.ShowNotice(why);
+        }
+
         void OnInteract()
         {
             PlayerBody me = _client.LocalBody;

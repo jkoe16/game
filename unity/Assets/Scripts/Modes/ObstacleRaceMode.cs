@@ -23,7 +23,17 @@ namespace PartyWorld.Modes
         public override string Title => "장애물 레이스";
         public override string RulesText => "공은 점프로 넘고, 주먹 벽과 사라지는 발판을 조심! ? 상자의 아이템은 들고 있다가 Q로 써요. 앞사람 바로 뒤를 달리면 빨라져요. 떨어지면 체크포인트부터";
 
-        RaceCourseMap Course => (RaceCourseMap)Map;
+        protected RaceCourseMap Course => (RaceCourseMap)Map;
+
+        /// <summary>기록을 재기 시작하는 틱</summary>
+        protected virtual int RaceStartTick => RoundStartTick;
+
+        /// <summary>순위를 정하는 기록 (틱)</summary>
+        protected virtual int FinishTicks(Entry e) => e.I("finish_tick");
+
+        /// <summary>꼴찌로 달리다 떨어진 사람: 다시 출발할 때 잠깐 빨라진다 (순간이동이 효과를 지우므로 다음 틱에 준다)</summary>
+        readonly List<int> _chase = new List<int>();
+        const float ChaseSecs = 2f;
 
         protected override void InitEntry(Entry e)
         {
@@ -34,6 +44,12 @@ namespace PartyWorld.Modes
 
         protected override void ModeTick()
         {
+            foreach (int id in _chase)
+            {
+                Server.GiveItem(id, "speed", ChaseSecs);
+                Server.NotifyPlayer(id, "!따라잡기 찬스! 잠깐 빨라져요");
+            }
+            _chase.Clear();
             foreach (Entry e in Entries.Values)
             {
                 if (e.Status != "playing") continue;
@@ -48,7 +64,7 @@ namespace PartyWorld.Modes
                 if (Course.IsFinished(pos))
                 {
                     e.Status = "finished";
-                    e.Data["finish_tick"] = Tick - RoundStartTick;
+                    e.Data["finish_tick"] = Tick - RaceStartTick;
                     e.Data["progress"] = 1f;
                     Dirty = true;
                     if (FinishedCount() == 1) StartFinishTimer(FinishWindow);
@@ -73,6 +89,11 @@ namespace PartyWorld.Modes
         public override Vector3? OnFell(int peerId)
         {
             int cp = Entries.TryGetValue(peerId, out Entry e) ? e.I("checkpoint") : 0;
+            if (e != null && e.Status == "playing" && Phase == "playing" && !_chase.Contains(peerId))
+            {
+                List<Entry> ranked = Ranked();
+                if (ranked.Count >= 2 && ranked[ranked.Count - 1] == e) _chase.Add(peerId);
+            }
             return Course.CheckpointPoint(cp, peerId);
         }
 
@@ -83,14 +104,14 @@ namespace PartyWorld.Modes
             {
                 bool af = a.Status == "finished", bf = b.Status == "finished";
                 if (af != bf) return af ? -1 : 1;
-                if (af) return a.I("finish_tick").CompareTo(b.I("finish_tick"));
+                if (af) return FinishTicks(a).CompareTo(FinishTicks(b));
                 return b.F("progress").CompareTo(a.F("progress"));
             });
             return arr;
         }
 
         protected override string ScoreText(Entry e) =>
-            e.Status == "finished" ? $"완주 {e.I("finish_tick") / 60f:0.0}초" : $"진행 {(int)(e.F("progress") * 100)}%";
+            e.Status == "finished" ? $"완주 {FinishTicks(e) / 60f:0.0}초" : $"진행 {(int)(e.F("progress") * 100)}%";
 
         /// <summary>완주자는 모두 승리 보너스</summary>
         protected override bool IsWin(Entry e, int rank) => e.Status == "finished";

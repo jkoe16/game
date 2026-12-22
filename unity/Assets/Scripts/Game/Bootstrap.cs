@@ -177,6 +177,8 @@ namespace PartyWorld.Game
                 }
             }
             c.Party = PartyEnabled(modeId, routes, c.Lobby);
+            var room = System.Text.RegularExpressions.Regex.Match(modeId == "lobby" ? ArgValue("--route-prefix") ?? "" : c.Lobby, "^/r/([A-Z0-9]{4,8})(/|$)");
+            c.RoomCode = room.Success ? room.Groups[1].Value : "";
             return c;
         }
 
@@ -270,6 +272,18 @@ namespace PartyWorld.Game
                 _nickname = "";
                 _color = Appearance.RandomFreeColor();
                 _hat = 0;
+                // 초대 링크로 온 게스트: 캐릭터 만들기를 건너뛰고 바로 친구 방으로 (이름은 나중에 꾸미기에서 바꾼다)
+                if (_invite.Pending && Auth.IsAnonymous)
+                {
+                    _nickname = "손님" + UnityEngine.Random.Range(1000, 9999);
+                    if (await Data.SaveProfile(_nickname, _color, _hat) == "")
+                    {
+                        _screen = Screen.Menu;
+                        MaybeJoinInvite();
+                        return;
+                    }
+                    _nickname = "";
+                }
                 _screen = Screen.Profile;
                 return;
             }
@@ -372,6 +386,7 @@ namespace PartyWorld.Game
             _client.Token = token;
             _client.ColorIndex = _color;
             _client.HatIndex = _hat;
+            _client.TitleId = ChosenTitle;
             _client.Offline = offline;
             _client.BotMode = bot;
             _client.OfflineModeId = offlineMode;
@@ -644,6 +659,11 @@ namespace PartyWorld.Game
             float half = (x + w - left - gap) / 2f;
             if (Button(new Rect(left, y, half, 42 * s), "켬", s, 16, Options.CameraShake) && !Options.CameraShake) Options.SetCameraShake(true);
             if (Button(new Rect(left + half + gap, y, half, 42 * s), "끔", s, 16, !Options.CameraShake) && Options.CameraShake) Options.SetCameraShake(false);
+            y += 54 * s;
+            if (!Application.isMobilePlatform) return y; // 진동은 휴대폰에만 있다
+            GUI.Label(new Rect(x, y, LabelWidth * s, 42 * s), "진동", UiStyle.Label(Mathf.RoundToInt(18 * s), Color.white, TextAnchor.MiddleLeft));
+            if (Button(new Rect(left, y, half, 42 * s), "켬", s, 16, Options.Vibration) && !Options.Vibration) Options.SetVibration(true);
+            if (Button(new Rect(left + half + gap, y, half, 42 * s), "끔", s, 16, !Options.Vibration) && Options.Vibration) Options.SetVibration(false);
             return y + 54 * s;
         }
 
@@ -755,18 +775,20 @@ namespace PartyWorld.Game
                 y = _hud.DrawInfo(s, _client, y, _fps);
                 // 친구 방이면 초대 링크 복사 (?room=코드 링크로 들어오면 바로 그 방 코드가 채워진다)
                 string code = _client.Offline ? "" : GatewayApi.RoomCodeOf(_client.Url);
-                if (code != "" && Button(new Rect(UnityEngine.Screen.width - 386 * s, 8 * s, 170 * s, 40 * s), "초대 링크 복사", s, 18))
+                if (!_client.Offline && Button(new Rect(UnityEngine.Screen.width - 296 * s, 8 * s, 80 * s, 40 * s), "함께", s, 18)) OpenSocial(!_client.SocialOpen);
+                if (code != "" && Button(new Rect(UnityEngine.Screen.width - 474 * s, 8 * s, 170 * s, 40 * s), "초대 링크 복사", s, 18))
                 {
                     string link = GameHud.InviteLink(code);
                     Clipboard.Copy(link);
                     _hud.Toast("복사했어요! 친구에게 보내 주세요\n" + link);
                 }
                 DrawModeHud(s, y);
+                if (_client.Welcomed) DrawPlayTogether(s);
             }
             if (_client != null && _client.Welcomed && !TouchControls.IsTouchActive)
             {
                 UiStyle.Text(new Rect(12 * s, UnityEngine.Screen.height - 38 * s, UnityEngine.Screen.width, 30 * s),
-                    $"WASD 이동 · Space 점프 · F 다이브{(_client.CanShove ? " · E 밀치기" : "")}{(_client.HasItemSlot ? " · Q 아이템" : "")} · 1~4 감정표현 · 클릭: 시점 회전 · Esc: 마우스 풀기",
+                    $"WASD 이동 · Space 점프 · F 다이브{(_client.CanShove ? " · E 밀치기" : "")}{(_client.HasItemSlot ? " · Q 아이템" : "")} · 1~4 감정표현 · T 말하기{(_client.Offline ? "" : " · Tab 함께")} · 클릭: 시점 회전 · Esc: 마우스 풀기",
                     Mathf.RoundToInt(17 * s), new Color(1, 1, 1, 0.92f));
             }
             if (_client != null) _hud.DrawOverlays(s, _client);
@@ -785,6 +807,7 @@ namespace PartyWorld.Game
                 if (Button(new Rect(x, bottom, w, 48 * s), "닫기", s)) _optionsOpen = false;
                 if (Event.current.type == EventType.Repaint) _optionsHeight = (bottom + 48 * s - top) / s;
             }
+            else if (_client != null && _client.SocialOpen && _client.Welcomed) DrawSocial(s);
             // 버튼이 쓰지 않은 클릭만 여기까지 온다 → 시점 회전용으로 마우스를 잠근다
             else if (Event.current.type == EventType.MouseDown && !TouchControls.IsTouchActive)
             {
@@ -814,7 +837,9 @@ namespace PartyWorld.Game
                         ? "★ 내가 방장이에요 · 포털에 들어가면 모두 함께 그 게임으로 이동해요"
                         : $"★ 방장: {HostName()} · 방장이 게임을 고르면 자동으로 따라가요";
                     UiStyle.Text(new Rect(12 * s, y, sw * 0.7f, 30 * s), hostLine, Mathf.RoundToInt(20 * s), new Color(1f, 0.9f, 0.45f));
+                    y = DrawHostRule(s, y + 30 * s);
                 }
+                DrawPlazaNews(s, y);
                 return;
             }
             string phase = MiniJson.Str(st, "phase");
@@ -837,6 +862,11 @@ namespace PartyWorld.Game
             {
                 UiStyle.Text(new Rect(12 * s, y, sw * 0.6f, 28 * s), "이벤트: " + ev, Mathf.RoundToInt(19 * s), new Color(0.8f, 0.94f, 1f));
                 y += 28 * s;
+            }
+            if (phase == "results")
+            {
+                y = DrawAgain(s, y);
+                if (_client.PartyRoom) y = DrawHostRule(s, y);
             }
             // 쇼 2라운드부터는 방장 버튼 없이 통과한 사람이 다 오면 저절로 시작
             var showInfo = MiniJson.Obj(MiniJson.Obj(st, "extra"), "show");
@@ -867,7 +897,8 @@ namespace PartyWorld.Game
                     y += 28 * s;
                 }
             }
-            if (phase == "waiting" || phase == "countdown") DrawRules(MiniJson.Str(st, "rules"), s, sw, sh);
+            bool guide = DrawGuide(MiniJson.Str(st, "mode"), phase, s, sw, sh);
+            if (!guide && (phase == "waiting" || phase == "countdown")) DrawRules(MiniJson.Str(st, "rules"), s, sw, sh);
             if (phase == "playing" && MiniJson.Str(st, "mode") == "coop") DrawCoopProgress(MiniJson.Obj(st, "extra"), s, sw);
             if (st.TryGetValue("board", out object bo) && bo is List<object> board)
             {

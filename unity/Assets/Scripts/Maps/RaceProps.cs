@@ -11,6 +11,7 @@ namespace PartyWorld.Maps
     /// </summary>
     public class RaceProps : MonoBehaviour
     {
+        static readonly Color Spring = new Color(1f, 0.4f, 0.55f), SpringTop = new Color(0.45f, 0.85f, 0.6f);
         static readonly Color Peel = new Color(1f, 0.85f, 0.2f), PeelDark = new Color(0.75f, 0.55f, 0.2f), Water = new Color(0.35f, 0.7f, 1f);
 
         public GameClient Client;
@@ -49,13 +50,13 @@ namespace PartyWorld.Maps
         {
             Dictionary<string, object> extra = Auth.MiniJson.Obj(state, "extra");
             var keep = new HashSet<int>();
-            foreach (float[] t in Read(extra, "traps", 4))
+            foreach (float[] t in Read(extra, "traps", 5))
             {
                 int id = (int)t[0];
                 keep.Add(id);
                 if (_bananas.ContainsKey(id)) continue;
                 var at = new Vector3(t[1], t[2], t[3]);
-                _bananas[id] = Banana(at);
+                _bananas[id] = t[4] > 0.5f ? Coil(at) : Banana(at);
                 Fx.Dust(at, 4);
             }
             foreach (int id in new List<int>(_bananas.Keys))
@@ -119,6 +120,17 @@ namespace PartyWorld.Maps
             }
             Part(root, new Vector3(0f, 0.36f, 0f), Quaternion.identity, new Vector3(0.28f, 0.3f, 0.28f), Peel);
             Part(root, new Vector3(0f, 0.55f, 0f), Quaternion.identity, new Vector3(0.1f, 0.18f, 0.1f), PeelDark);
+            return root;
+        }
+
+        /// <summary>용수철 함정: 납작한 고리를 쌓고 위에 초록 발판</summary>
+        Transform Coil(Vector3 at)
+        {
+            Transform root = new GameObject("Spring").transform;
+            root.SetParent(transform, false);
+            root.position = at;
+            for (int i = 0; i < 4; i++) Part(root, new Vector3(0f, 0.08f + 0.11f * i, 0f), Quaternion.Euler(0f, 0f, i % 2 == 0 ? 8f : -8f), new Vector3(0.72f, 0.09f, 0.72f), Spring);
+            Part(root, new Vector3(0f, 0.52f, 0f), Quaternion.identity, new Vector3(0.95f, 0.14f, 0.95f), SpringTop);
             return root;
         }
 

@@ -143,6 +143,14 @@ namespace PartyWorld.UI
                     Disc(0.48f, 0.44f, 0.265f, Ink);
                     Disc(0.39f, 0.54f, 0.055f, White);
                     break;
+                case "trap_race": // 용수철 함정과 깃발
+                case "spring":
+                    foreach (float y in new[] { 0.22f, 0.36f, 0.5f }) Box(0.44f, y, 0.24f, 0.045f, 0.04f, y > 0.3f && y < 0.4f ? -8f : 8f, new Color(1f, 0.4f, 0.55f));
+                    Box(0.44f, 0.64f, 0.3f, 0.06f, 0.05f, 0f, new Color(0.45f, 0.9f, 0.6f));
+                    if (mode == "spring") break;
+                    Box(0.84f, 0.5f, 0.02f, 0.34f, 0.015f, 0f, Ink);
+                    Box(0.73f, 0.77f, 0.1f, 0.07f, 0.02f, 0f, Gold);
+                    break;
                 case "team_ball": // 빨강·파랑 줄무늬 공
                     Disc(0.5f, 0.5f, 0.36f, White);
                     Disc(0.5f, 0.5f, 0.32f, new Color(1f, 0.97f, 0.9f));

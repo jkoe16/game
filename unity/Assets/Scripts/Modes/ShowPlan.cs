@@ -101,6 +101,9 @@ namespace PartyWorld.Modes
             return list;
         }
 
+        /// <summary>사람끼리 직접 부딪히는 놀이 (리본·언덕·공·폭탄): 웃긴 순간이 많아 쇼에 두 배 자주 나온다</summary>
+        static readonly HashSet<string> Rowdy = new HashSet<string> { "ribbon_tag", "hill", "team_ball", "bomb_tag" };
+
         /// <summary>다음 라운드에서 무작위로 고른 단계 (결승이면 null)</summary>
         public static Stage PickNext(Stage s, System.Random rng)
         {
@@ -108,6 +111,7 @@ namespace PartyWorld.Modes
             List<Stage> next = Round(s.Index + 1);
             // 방금 한 미니게임이 바로 이어지지 않게
             if (next.Exists(n => n.BaseMode != s.BaseMode)) next.RemoveAll(n => n.BaseMode == s.BaseMode);
+            next.AddRange(next.FindAll(n => Rowdy.Contains(n.BaseMode)));
             return next[rng.Next(next.Count)];
         }
 

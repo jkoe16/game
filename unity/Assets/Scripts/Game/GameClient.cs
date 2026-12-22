@@ -7,7 +7,6 @@ using PartyWorld.Net;
 using PartyWorld.Player;
 using PartyWorld.UI;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace PartyWorld.Game
 {
@@ -17,7 +16,7 @@ namespace PartyWorld.Game
     /// 스냅샷으로 내 캐릭터는 보정하고 다른 플레이어는 보간한다. Offline이면 서버 없이 광장만 걸어 다닌다.
     /// 아직 없는 것: 재접속(6단계), Firebase 로그인(4단계), 미니게임 이동(5단계).
     /// </summary>
-    public class GameClient : MonoBehaviour
+    public partial class GameClient : MonoBehaviour
     {
         public string Url = "ws://127.0.0.1:7777/";
         public string Nickname = "Player";
@@ -306,6 +305,8 @@ namespace PartyWorld.Game
                 token = Token,
                 color = ColorIndex,
                 hat = HatIndex,
+                title = TitleId,
+                rule = HostRule,
                 platform = Application.isMobilePlatform ? "mobile" : "pc",
                 resume = SessionToken,
                 host = PartyHost,
@@ -342,7 +343,7 @@ namespace PartyWorld.Game
                     break;
                 case "emote":
                     EmotesReceived++;
-                    if (m.peer_id != MyId && _remotes.TryGetValue(m.peer_id, out RemotePlayer rp) && rp.Visual != null)
+                    if (m.peer_id != MyId && !IsBlocked(m.peer_id) && _remotes.TryGetValue(m.peer_id, out RemotePlayer rp) && rp.Visual != null)
                     {
                         rp.Visual.PlayEmote(m.emote);
                     }
@@ -360,6 +361,9 @@ namespace PartyWorld.Game
                     break;
                 case "notice":
                     ShowNotice(m.text);
+                    break;
+                default:
+                    OnSocialText(m);
                     break;
             }
         }
@@ -475,6 +479,7 @@ namespace PartyWorld.Game
         {
             string before = ModeState != null ? Auth.MiniJson.Str(ModeState, "phase") : "";
             ModeState = st;
+            WatchFalls(st);
             HashSet<long> winners = ResultPoses.Winners(st);
             if (!winners.SetEquals(_winners))
             {
@@ -508,6 +513,7 @@ namespace PartyWorld.Game
         void OnTransfer(string route, string target)
         {
             if (TransferUrl != "") return; // 이미 옮겨 가는 중 (같은 안내가 두 번 와도 한 번만)
+            if (NextShow && target == "show_over") route = ShowRoute(route, ShowPlan.FirstAt(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
             string url = ResolveRoute(Url, route);
             if (url == "")
             {
@@ -538,16 +544,6 @@ namespace PartyWorld.Game
 
         // ------------------------------------------------------------------ 감정표현
 
-        void HandleEmoteKeys()
-        {
-            if (Controller == null || BotMode != "") return;
-            var kb = Keyboard.current;
-            if (kb == null) return;
-            if (kb.digit1Key.wasPressedThisFrame) RequestEmote(0);
-            if (kb.digit2Key.wasPressedThisFrame) RequestEmote(1);
-            if (kb.digit3Key.wasPressedThisFrame) RequestEmote(2);
-            if (kb.digit4Key.wasPressedThisFrame) RequestEmote(3);
-        }
 
         // ------------------------------------------------------------------ 밀치기
 
@@ -604,7 +600,10 @@ namespace PartyWorld.Game
                 PlayerVisual v = VisualOf(id);
                 if (v == null) continue;
                 HitBurst(v.transform.position);
+                v.HitStop();
                 if (from != MyId && id != MyId) continue;
+                if (from == MyId && _localVisual != null) _localVisual.HitStop();
+                Haptics.Buzz(id == MyId ? 60 : 25);
                 if (_camera != null) _camera.Shake(0.28f);
                 Sound.GameAudio.Play(Sound.Sfx.Bam);
             }
@@ -647,7 +646,10 @@ namespace PartyWorld.Game
             if (kind == "shock") Fx.Burst(at + Vector3.up * 0.5f, new Color(0.5f, 0.8f, 1f), 24, 10f, 0.24f);
             foreach (string part in (targets ?? "").Split(','))
             {
-                if (int.TryParse(part, out int id) && VisualOf(id) is PlayerVisual v && v != null) HitBurst(v.transform.position);
+                if (!int.TryParse(part, out int id) || !(VisualOf(id) is PlayerVisual v) || v == null) continue;
+                HitBurst(v.transform.position);
+                v.HitStop();
+                if (id == MyId) Haptics.Buzz(60);
             }
             if (_camera != null) _camera.Shake(0.22f * near);
             Sound.GameAudio.Play(Sound.Sfx.Bam, near);
@@ -719,6 +721,9 @@ namespace PartyWorld.Game
             color = new Color(1f, 0.92f, 0.5f);
             if (_map == null || ModeState == null || Auth.MiniJson.Str(ModeState, "phase") != "playing") return null;
             int tick = Mathf.RoundToInt(_serverTickEst);
+            long buildEnd = Auth.MiniJson.Long(Auth.MiniJson.Obj(ModeState, "extra"), "build_end");
+            if (buildEnd > 0)
+                return $"함정 놓기!  {Mathf.Max(0, Mathf.CeilToInt((buildEnd - LatestTick) / 60f))}초  ·  {(TouchControls.IsTouchActive ? "아이템 버튼" : "Q")}로 발밑에  ·  {Auth.MiniJson.Long(MyState, "traps_left")}개 남음";
             string line = _map.HudLine(tick);
             if (line != null)
             {
@@ -770,7 +775,8 @@ namespace PartyWorld.Game
 
         void UpdateHeadProps()
         {
-            Dictionary<string, object> extra = ModeState != null && Auth.MiniJson.Str(ModeState, "phase") == "playing" ? Auth.MiniJson.Obj(ModeState, "extra") : null;
+            string phase = ModeState != null ? Auth.MiniJson.Str(ModeState, "phase") : "";
+            Dictionary<string, object> extra = phase == "playing" || phase == "lobby" ? Auth.MiniJson.Obj(ModeState, "extra") : null; // 광장의 왕관 = 별 모으기 1등
             BombHolder = extra != null ? (int)Auth.MiniJson.Long(extra, "bomb") : 0;
             int leader = extra != null ? (int)Auth.MiniJson.Long(extra, "leader") : 0;
             BombLeft = BombHolder != 0 ? Mathf.Max(0f, (Auth.MiniJson.Long(extra, "bomb_end") - LatestTick) / 60f) : -1f;
@@ -917,10 +923,11 @@ namespace PartyWorld.Game
             r.PeerId = info.peer_id;
             r.Nickname = info.nickname;
             r.Level = info.level;
+            r.Title = info.title;
             r.Client = this;
             if (BotMode == "")
             {
-                r.Visual = PlayerVisual.Create(null, Auth.Appearance.BodyColors[Auth.Appearance.SanitizeColor(info.color)], (info.level > 0 ? $"Lv{info.level} " : "") + info.nickname, Auth.Appearance.SanitizeHat(info.hat));
+                r.Visual = PlayerVisual.Create(null, Auth.Appearance.BodyColors[Auth.Appearance.SanitizeColor(info.color)], TagOf(info.nickname, info.level, info.title), Auth.Appearance.SanitizeHat(info.hat));
                 r.Visual.transform.SetParent(_root, true);
                 r.Visual.TargetPosition = info.pos;
             }

@@ -55,6 +55,7 @@ namespace PartyWorld.Maps
             ("별똥별 피하기", new Color(0.4f, 0.5f, 0.95f), "meteor"),
             ("육각 타일", new Color(1f, 0.55f, 0.7f), "hex_fall"),
             ("폭탄 돌리기", new Color(0.5f, 0.45f, 0.7f), "bomb_tag"),
+            ("함정 레이스", new Color(0.25f, 0.75f, 0.78f), "trap_race"),
         };
 
         /// <summary>쇼 포털: 앞쪽 가운데, 다른 포털보다 크다</summary>

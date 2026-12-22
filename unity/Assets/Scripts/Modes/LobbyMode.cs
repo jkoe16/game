@@ -59,12 +59,18 @@ namespace PartyWorld.Modes
                     h.ticks++;
                     if (h.ticks == HoldTicks)
                     {
-                        if (!Routes.TryGetValue(inside, out string route)) Server.NotifyPlayer(e.PeerId, "아직 열리지 않은 게임이에요");
-                        else if (!Party) Server.TransferPlayer(e.PeerId, route, inside);
+                        string target = inside;
+                        if (inside == ShowPlan.First.Id)
+                        {
+                            string pick = ShowPlan.FirstAt(System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()).Id;
+                            if (Routes.ContainsKey(pick)) target = pick;
+                        }
+                        if (!Routes.TryGetValue(target, out string route)) Server.NotifyPlayer(e.PeerId, "아직 열리지 않은 게임이에요");
+                        else if (!Party) Server.TransferPlayer(e.PeerId, route, target);
                         else if (e.PeerId == HostId)
                         {
                             // 친구 방: 방장이 고른 게임으로 모두 함께 이동
-                            Server.TransferAll(route, inside);
+                            Server.TransferAll(route, target);
                             _hold[e.PeerId] = h; // 다음 틱에 또 보내지 않게 (HoldTicks를 지난 상태로 남긴다)
                             break;
                         }

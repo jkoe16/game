@@ -39,14 +39,15 @@ const PORT_BASE = parseInt(process.env.PORT_BASE || "20000", 10);
 const START_TIMEOUT_MS = 30000;
 // unity/Assets/Scripts/Modes/ModeRegistry.cs 의 모드 ID와 같아야 한다
 // 쇼 단계 (ShowPlan.cs 와 같아야 한다): 모드 ID → 라운드 번호. 통과한 사람은 다음 라운드의 무작위 단계로, 탈락하면 광장으로
-const SHOW_ROUNDS = 4;
+const SHOW_ROUNDS = 5;
 const SHOW_STAGES = {
-  show_race: 0,
-  show_survival: 1, show_color: 1, show_ribbon: 1,
-  show_party: 2, show_memory: 2, show_ball: 2,
-  show_final: 3, show_final_color: 3,
+  show_race: 0, show_racing: 0, show_party: 0,
+  show_ribbon: 1, show_hill: 1, show_meteor: 1,
+  show_survival: 2, show_color: 2, show_jump: 2,
+  show_memory: 3, show_ball: 3,
+  show_final: 4, show_final_color: 4, show_final_jump: 4, show_final_meteor: 4,
 };
-const MINIGAMES = ["obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball"];
+const MINIGAMES = ["obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor"];
 const MODES = ["lobby", ...MINIGAMES, ...Object.keys(SHOW_STAGES)];
 const ROOM_RE = /^[A-Z0-9]{4,8}$/;
 const LOBBY_MAX = parseInt(process.env.LOBBY_MAX || "24", 10);

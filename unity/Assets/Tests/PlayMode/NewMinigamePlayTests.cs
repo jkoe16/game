@@ -204,10 +204,9 @@ namespace PartyWorld.Tests
         public void ShowColorRoundEndsWhenOnlyQualifiersRemain()
         {
             var host = new Host();
-            GameMode m = Start("color_floor", 6, host, 120f, "show_color");
+            GameMode m = Start("color_floor", 5, host, 120f, "show_color");
             Assert.AreEqual(4, m.ShowQualify);
             m.OnFell(5);
-            m.OnFell(6);
             Step(m);
             Assert.AreEqual("results", m.Phase);
             Assert.AreEqual(4, m.LastResults.Count(r => (bool)r["qualified"]));
@@ -248,8 +247,8 @@ namespace PartyWorld.Tests
         public void RibbonHoldersWinWhenTimeRunsOut()
         {
             var host = new Host();
-            var m = (RibbonTagMode)Start("ribbon_tag", 6, host, 3f, "show_ribbon");
-            Assert.AreEqual(4, m.Holders.Count(), "쇼에서는 리본 수 = 통과 인원");
+            var m = (RibbonTagMode)Start("ribbon_tag", 7, host, 3f, "show_ribbon");
+            Assert.AreEqual(5, m.Holders.Count(), "쇼에서는 리본 수 = 통과 인원");
             List<int> holders = m.Holders.ToList();
             StepUntilResults(m, 4 * 60);
             Assert.AreEqual("results", m.Phase);
@@ -519,7 +518,7 @@ namespace PartyWorld.Tests
         [Test]
         public void ShowBallLetsTheBestLoserThroughLikeOtherThirdRoundGames()
         {
-            // 쇼 3라운드는 4명 중 3명 통과: 이긴 팀 2명 + 진 팀에서 1명 (다른 3라운드 게임과 같은 탈락 수)
+            // 쇼 4라운드는 4명 중 3명 통과: 이긴 팀 2명 + 진 팀에서 1명 (다른 4라운드 게임과 같은 탈락 수)
             var host = new Host();
             var m = (TeamBallMode)Start("team_ball", 4, host, 2f, "show_ball");
             Assert.AreEqual(3, m.ShowQualify);
@@ -685,8 +684,70 @@ namespace PartyWorld.Tests
             Assert.LessOrEqual(p.x, hw + 0.001f);
         }
 
+        // ------------------------------------------------------------------ 줄넘기 · 언덕 · 별똥별
+
+        [Test]
+        public void LastOneStandingWinsJumpClubAndMeteor([Values("jump_club", "meteor")] string id)
+        {
+            GameMode m = Start(id, 3, new Host());
+            Assert.IsNull(m.OnFell(2), "떨어지면 탈락");
+            Step(m);
+            Assert.AreEqual("playing", m.Phase);
+            Assert.IsNull(m.OnFell(3));
+            Step(m);
+            Assert.AreEqual("results", m.Phase);
+            Assert.AreEqual(1, MiniJson.Long(m.LastResults[0], "peer_id"));
+            Assert.AreEqual(2, MiniJson.Long(m.LastResults[2], "peer_id"), "먼저 떨어진 사람이 꼴찌");
+        }
+
+        [Test]
+        public void HillZoneGivesPointsOnlyInsideAndMovesOn()
+        {
+            var host = new Host();
+            var m = (HillMode)Start("hill", 2, host);
+            var map = (HillMap)m.Map;
+            int first = map.Zone;
+            Assert.GreaterOrEqual(first, 0);
+            host.Pos[1] = HillMap.Spots[first];
+            host.Pos[2] = HillMap.Spots[first] + new Vector3(HillMap.ZoneRadius + 1f, 0f, 0f);
+            Step(m, 120);
+            Assert.GreaterOrEqual(m.Entries[1].I("points"), 3);
+            Assert.AreEqual(0, m.Entries[2].I("points"));
+            Step(m, 12 * 60);
+            Assert.AreNotEqual(first, map.Zone, "원은 다른 자리로 옮겨 간다");
+            var client = (HillMap)MakeMap("hill_island");
+            client.ApplyModeState(m.PublicState());
+            Assert.AreEqual(map.Zone, client.Zone, "화면도 같은 자리");
+            StepUntilResults(m, 130 * 60);
+            Assert.AreEqual(1, MiniJson.Long(m.LastResults[0], "peer_id"));
+        }
+
+        [Test]
+        public void MeteorsAreTheSameOnClientAndHitWhoStandsBelow()
+        {
+            var host = new Host();
+            var m = (MeteorMode)Start("meteor", 2, host);
+            var sky = (MeteorMap)m.Map;
+            var client = (MeteorMap)MakeMap("meteor_isle");
+            client.ApplyModeState(m.PublicState());
+            Assert.Greater(sky.Count, 100);
+            Assert.AreEqual(sky.Count, client.Count);
+            for (int i = 0; i < sky.Count; i++)
+            {
+                Assert.AreEqual(sky.Land(i), client.Land(i));
+                Assert.AreEqual(sky.Spot(i), client.Spot(i));
+                Assert.Less(sky.Spot(i).magnitude, MeteorMap.Radius);
+            }
+            host.Pos[1] = sky.Spot(0);
+            host.Pos[2] = sky.Spot(0) + new Vector3(MeteorMap.HitRadius + 0.5f, 0f, 0f);
+            Step(m, sky.Land(0) - m.Tick - 1);
+            Assert.AreEqual(0, host.Knocked.Count, "떨어지기 전에는 맞지 않는다");
+            Step(m);
+            CollectionAssert.AreEqual(new[] { 1 }, host.Knocked);
+        }
+
         [UnityTest]
-        public IEnumerator OfflineRoundRunsWithBots([Values("color_floor", "memory_tiles", "ribbon_tag", "team_ball")] string id)
+        public IEnumerator OfflineRoundRunsWithBots([Values("color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor")] string id)
         {
             var c = new GameObject("Offline " + id).AddComponent<GameClient>();
             c.Offline = true;
@@ -712,10 +773,10 @@ namespace PartyWorld.Tests
         {
             var plaza = (LobbyPlazaMap)MakeMap("lobby_plaza");
             var modes = plaza.Portals.Select(p => p.Mode).ToList();
-            Assert.AreEqual(10, modes.Count);
+            Assert.AreEqual(13, modes.Count);
             Assert.AreEqual(modes.Count, modes.Distinct().Count());
             foreach (string m in modes) Assert.IsTrue(ModeRegistry.Has(m), m + " 등록됨");
-            foreach (string m in new[] { "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "show_race" }) CollectionAssert.Contains(modes, m);
+            foreach (string m in new[] { "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor", "show_race" }) CollectionAssert.Contains(modes, m);
             LobbyPlazaMap.Portal show = plaza.Portals.Single(p => p.Mode == "show_race");
             Assert.IsTrue(plaza.Portals.All(p => p.Mode == "show_race" || p.Radius < show.Radius), "쇼 포털이 가장 크다");
             for (int i = 0; i < plaza.Portals.Count; i++)

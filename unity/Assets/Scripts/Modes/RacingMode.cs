@@ -78,6 +78,9 @@ namespace PartyWorld.Modes
             return Track.CheckpointPoint(((next - 1) % n + n) % n);
         }
 
+        /// <summary>쇼: 통과 인원만큼 들어오면 바로 끝</summary>
+        protected override bool ShowDecided() => ShowQualify > 0 && Entries.Values.Count(e => e.Status == "finished") >= ShowQualify;
+
         protected override bool IsOver()
         {
             List<Entry> active = PlayingEntries();

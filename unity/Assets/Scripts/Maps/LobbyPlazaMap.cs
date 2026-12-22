@@ -6,7 +6,7 @@ namespace PartyWorld.Maps
     /// <summary>
     /// 메인 로비 "파티 쇼 광장": 하늘에 뜬 둥근 쇼 무대.
     ///  - 가운데: 올라갈 수 있는 3단 케이크 무대 (단 높이 1 · 0.6 · 0.6m, 점프로 오른다)
-    ///  - 앞쪽: 큰 금색 아치의 "파티 쇼" 포털 (4라운드 탈락전)
+    ///  - 앞쪽: 큰 금색 아치의 "파티 쇼" 포털 (5라운드 탈락전)
     ///  - 둘레: 미니게임 포털 9개 (뒤쪽 반원), 막대사탕 나무, 벤치, 가장자리 쿠션 벽
     ///  - 장식: 꼬마전구, 둥실 떠 있는 풍선, 깃발, 관중석, 색종이 (그래픽이 있을 때만)
     /// 충돌(바닥·케이크·포털 기둥·나무 줄기·벤치·쿠션 벽)은 서버와 클라이언트가 같은 코드로 만든다.
@@ -50,6 +50,9 @@ namespace PartyWorld.Maps
             ("기억 타일", new Color(0.48f, 0.58f, 1f), "memory_tiles"),
             ("리본 뺏기", new Color(1f, 0.42f, 0.55f), "ribbon_tag"),
             ("팀 공놀이", new Color(0.35f, 0.8f, 0.48f), "team_ball"),
+            ("줄넘기 무대", new Color(0.72f, 0.45f, 0.95f), "jump_club"),
+            ("언덕 차지하기", new Color(0.95f, 0.75f, 0.25f), "hill"),
+            ("별똥별 피하기", new Color(0.4f, 0.5f, 0.95f), "meteor"),
         };
 
         /// <summary>쇼 포털: 앞쪽 가운데, 다른 포털보다 크다</summary>
@@ -60,8 +63,8 @@ namespace PartyWorld.Maps
 
         public override bool StaticFloor => true;
 
-        /// <summary>미니게임 포털 각도 (도): 뒤쪽 반원 60°~300°, 30° 간격</summary>
-        static float PortalAngle(int i) => 60f + 30f * i;
+        /// <summary>미니게임 포털 각도 (도): 뒤쪽 반원 60°~300°에 고르게</summary>
+        static float PortalAngle(int i) => 60f + 240f * i / (ModePortals.Length - 1);
 
         static Vector3 Dir(float deg) => new Vector3(Mathf.Sin(deg * Mathf.Deg2Rad), 0, Mathf.Cos(deg * Mathf.Deg2Rad));
 
@@ -144,7 +147,7 @@ namespace PartyWorld.Maps
             BuildPortalVisual(center, ang, c, size, mode == ShowMode);
             AddLabel(center + new Vector3(0, 5.6f * size, 0), name, size > 1f ? 120 : 84, Color.Lerp(c, Color.white, 0.55f));
             TextMesh status = AddLabel(center + new Vector3(0, 5.6f * size - 0.75f, 0), "곧 열려요", 44, new Color(1, 1, 1, 0.9f));
-            if (mode == ShowMode) AddLabel(center + new Vector3(0, 5.6f * size + 1.1f, 0), "4라운드 · 판마다 다른 게임 · 마지막 한 명이 우승", 40, Cream);
+            if (mode == ShowMode) AddLabel(center + new Vector3(0, 5.6f * size + 1.1f, 0), "5라운드 · 판마다 다른 게임 · 마지막 한 명이 우승", 40, Cream);
             Portals.Add(new Portal { Name = name, Color = c, Mode = mode, Center = G(center), Radius = 2f * size, Status = status });
         }
 

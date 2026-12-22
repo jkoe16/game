@@ -30,8 +30,11 @@ namespace PartyWorld.Modes
                 { "memory_tiles", new Info { MapId = "memory_grid", Port = 7787, MaxPlayers = 8 } },
                 { "ribbon_tag", new Info { MapId = "tag_garden", Port = 7788, MaxPlayers = 8 } },
                 { "team_ball", new Info { MapId = "ball_field", Port = 7789, MaxPlayers = 8 } },
+                { "jump_club", new Info { MapId = "jump_stage", Port = 7790, MaxPlayers = 8 } },
+                { "hill", new Info { MapId = "hill_island", Port = 7800, MaxPlayers = 8 } },
+                { "meteor", new Info { MapId = "meteor_isle", Port = 7801, MaxPlayers = 8 } },
             };
-            // 쇼 단계: 빌려 온 미니게임의 맵을 쓰고 포트만 따로 (7791~7799)
+            // 쇼 단계: 빌려 온 미니게임의 맵을 쓰고 포트만 따로 (7791~7799, 7802~)
             foreach (ShowPlan.Stage s in ShowPlan.Stages)
             {
                 m[s.Id] = new Info { MapId = m[s.BaseMode].MapId, Port = s.Port, MaxPlayers = 8 };
@@ -62,6 +65,9 @@ namespace PartyWorld.Modes
                 case "memory_tiles": return new MemoryTilesMode();
                 case "ribbon_tag": return new RibbonTagMode();
                 case "team_ball": return new TeamBallMode();
+                case "jump_club": return new JumpClubMode();
+                case "hill": return new HillMode();
+                case "meteor": return new MeteorMode();
                 default: return null;
             }
         }
@@ -84,6 +90,9 @@ namespace PartyWorld.Modes
                 case "memory_grid": map = go.AddComponent<MemoryGridMap>(); break;
                 case "tag_garden": map = go.AddComponent<TagGardenMap>(); break;
                 case "ball_field": map = go.AddComponent<BallFieldMap>(); break;
+                case "jump_stage": map = go.AddComponent<JumpClubMap>(); break;
+                case "hill_island": map = go.AddComponent<HillMap>(); break;
+                case "meteor_isle": map = go.AddComponent<MeteorMap>(); break;
                 default:
                     Object.Destroy(go);
                     return null;

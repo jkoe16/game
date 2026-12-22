@@ -67,8 +67,8 @@ namespace PartyWorld.Tests
         [Test]
         public void QualifyCountsShrinkRoundByRound()
         {
-            Assert.AreEqual(4, ShowPlan.RoundCount);
-            int[] variants = { 1, 3, 3, 2 };
+            Assert.AreEqual(5, ShowPlan.RoundCount);
+            int[] variants = { 3, 3, 3, 2, 4 };
             for (int r = 0; r < ShowPlan.RoundCount; r++)
             {
                 List<ShowPlan.Stage> round = ShowPlan.Round(r);
@@ -78,9 +78,9 @@ namespace PartyWorld.Tests
                 if (r + 1 < ShowPlan.RoundCount)
                     foreach (ShowPlan.Stage s in round) Assert.AreEqual(ShowPlan.Round(r + 1)[0].Size, s.Qualify, $"{s.Id} 통과 인원 = 다음 라운드 인원");
             }
-            ShowPlan.Stage first = ShowPlan.First, final = ShowPlan.Round(3)[0];
+            ShowPlan.Stage first = ShowPlan.First, final = ShowPlan.Round(4)[0];
             Assert.AreEqual("show_race", first.Id);
-            Assert.AreEqual(6, ShowPlan.QualifyCount(first, 8), "꽉 차면 정해진 인원");
+            Assert.AreEqual(7, ShowPlan.QualifyCount(first, 8), "꽉 차면 정해진 인원");
             Assert.AreEqual(3, ShowPlan.QualifyCount(first, 4), "모자라면 같은 비율");
             Assert.AreEqual(1, ShowPlan.QualifyCount(first, 2), "적어도 한 명은 떨어진다");
             Assert.AreEqual(1, ShowPlan.QualifyCount(final, 3), "결승은 우승자 한 명");
@@ -102,6 +102,36 @@ namespace PartyWorld.Tests
                 seen.Add(next.Id);
             }
             CollectionAssert.AreEquivalent(ShowPlan.Round(1).Select(s => s.Id), seen, "2라운드 미니게임이 모두 나온다");
+        }
+
+        [Test]
+        public void FirstRoundIsRandomButTheSameForEveryoneAtTheSameTime()
+        {
+            var seen = new HashSet<string>();
+            for (long t = 1_800_000_000; t < 1_800_000_000 + 90 * 100; t += 90)
+            {
+                ShowPlan.Stage s = ShowPlan.FirstAt(t);
+                Assert.AreEqual(0, s.Index);
+                Assert.AreSame(s, ShowPlan.FirstAt(t / 90 * 90 + 89), "같은 때 들어온 사람은 같은 게임");
+                seen.Add(s.Id);
+            }
+            CollectionAssert.AreEquivalent(ShowPlan.Round(0).Select(s => s.Id), seen);
+        }
+
+        [Test]
+        public void SameGameIsNeverPlayedTwiceInARow()
+        {
+            var rng = new System.Random(5);
+            for (int i = 0; i < 300; i++)
+            {
+                ShowPlan.Stage s = ShowPlan.Round(0)[rng.Next(3)];
+                for (ShowPlan.Stage n = ShowPlan.PickNext(s, rng); n != null; n = ShowPlan.PickNext(s, rng))
+                {
+                    Assert.AreNotEqual(s.BaseMode, n.BaseMode);
+                    s = n;
+                }
+                Assert.IsTrue(s.Final);
+            }
         }
 
         [Test]
@@ -144,41 +174,41 @@ namespace PartyWorld.Tests
         {
             var host = new ShowHost();
             GameMode m = StartStage("show_race", 8, host, "/s/{code}/{next}");
-            Assert.AreEqual(6, m.ShowQualify);
+            Assert.AreEqual(7, m.ShowQualify);
             var state = m.PublicState();
             StringAssert.StartsWith("쇼 1라운드", (string)state["title"]);
-            StringAssert.Contains("상위 6명", (string)state["rules"]);
+            StringAssert.Contains("상위 7명", (string)state["rules"]);
             var show = MiniJson.Obj(MiniJson.Obj(state, "extra"), "show");
             Assert.AreEqual(1, MiniJson.Long(show, "stage"));
-            Assert.AreEqual(4, MiniJson.Long(show, "stages"));
+            Assert.AreEqual(5, MiniJson.Long(show, "stages"));
 
-            // 5명 완주: 아직 진행 / 6명째 완주: 바로 끝
-            for (int i = 1; i <= 6; i++)
+            // 6명 완주: 아직 진행 / 7명째 완주: 바로 끝
+            for (int i = 1; i <= 7; i++)
             {
                 Entry e = m.Entries[i];
                 e.Status = "finished";
                 e.Data["finish_tick"] = 100 + i;
                 m.ServerTick(m.Tick + 1);
-                Assert.AreEqual(i < 6 ? "playing" : "results", m.Phase, $"{i}명 완주");
+                Assert.AreEqual(i < 7 ? "playing" : "results", m.Phase, $"{i}명 완주");
             }
             Assert.AreEqual(8, m.LastResults.Count);
             foreach (var r in m.LastResults)
             {
                 int id = (int)MiniJson.Long(r, "peer_id");
-                Assert.AreEqual(id <= 6, (bool)r["qualified"], $"P{id} 통과 여부");
+                Assert.AreEqual(id <= 7, (bool)r["qualified"], $"P{id} 통과 여부");
             }
             Assert.IsTrue(host.Notices.Any(n => n.id == 1 && n.text.Contains("통과")));
             Assert.IsTrue(host.Notices.Any(n => n.id == 8 && n.text.Contains("탈락")));
 
             RunTo(m, "waiting");
             Assert.AreEqual(1, host.Groups.Count, "통과한 사람은 한 일행으로");
-            CollectionAssert.AreEquivalent(new[] { 1, 2, 3, 4, 5, 6 }, host.Groups[0].ids);
+            CollectionAssert.AreEquivalent(new[] { 1, 2, 3, 4, 5, 6, 7 }, host.Groups[0].ids);
             StringAssert.IsMatch(@"^/s/[A-Z0-9]{5}/show_[a-z]+$", host.Groups[0].route);
             string target = host.Groups[0].target;
             StringAssert.EndsWith("/" + target, host.Groups[0].route, "경로와 옮겨 갈 단계가 같다");
             CollectionAssert.Contains(ShowPlan.Round(1).Select(s => s.Id), target, "다음은 2라운드 미니게임 중 하나");
             Assert.AreSame(m.ShowNextStage, ShowPlan.Get(target));
-            CollectionAssert.AreEquivalent(new[] { 7, 8 }, host.Transfers.Select(t => t.id), "탈락한 사람만 광장으로");
+            CollectionAssert.AreEquivalent(new[] { 8 }, host.Transfers.Select(t => t.id), "탈락한 사람만 광장으로");
             Assert.IsTrue(host.Transfers.All(t => t.route == "/lobby"));
         }
 
@@ -198,10 +228,10 @@ namespace PartyWorld.Tests
         public void SurvivalRoundEndsWhenOnlyQualifiersRemain()
         {
             var host = new ShowHost();
-            GameMode m = StartStage("show_survival", 6, host, ":7793");
+            GameMode m = StartStage("show_survival", 5, host, ":7793");
             Assert.AreEqual(4, m.ShowQualify);
-            Assert.AreEqual(2, m.Entries[1].I("lives"), "2라운드는 목숨 2개");
-            foreach (int id in new[] { 5, 6 })
+            Assert.AreEqual(2, m.Entries[1].I("lives"), "3라운드는 목숨 2개");
+            foreach (int id in new[] { 5 })
             {
                 m.OnFell(id);
                 m.OnFell(id);
@@ -235,8 +265,8 @@ namespace PartyWorld.Tests
         public void HostCannotStartLaterRoundsEarly()
         {
             var host = new ShowHost();
-            GameMode m = ModeRegistry.CreateMode("show_party");
-            m.Setup(host, ModeRegistry.CreateMap("coin_arena", new GameObject("root").transform), new ModeConfig { MinPlayers = 2 });
+            GameMode m = ModeRegistry.CreateMode("show_hill");
+            m.Setup(host, ModeRegistry.CreateMap("hill_island", new GameObject("root").transform), new ModeConfig { MinPlayers = 2 });
             m.Party = true;
             for (int i = 1; i <= 3; i++) m.OnPlayerJoined(i, "P" + i);
             m.HostId = 1;

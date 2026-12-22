@@ -109,6 +109,23 @@ namespace PartyWorld.UI
                     Disc(0.5f, 0.58f, 0.09f, White);
                     Disc(0.5f, 0.58f, 0.065f, new Color(1f, 0.6f, 0.75f));
                     break;
+                case "jump_club": // 막대를 뛰어넘는 친구
+                    Buddy(0.5f, new Color(1f, 0.82f, 0.4f));
+                    Box(0.5f, 0.2f, 0.36f, 0.055f, 0.05f, 8f, White);
+                    Box(0.5f, 0.2f, 0.33f, 0.035f, 0.03f, 8f, new Color(1f, 0.42f, 0.5f));
+                    break;
+                case "hill": // 언덕과 빛나는 원
+                    Box(0.5f, 0.26f, 0.36f, 0.09f, 0.05f, 0f, new Color(0.5f, 0.85f, 0.55f));
+                    Box(0.5f, 0.42f, 0.22f, 0.08f, 0.05f, 0f, new Color(0.72f, 0.93f, 0.66f));
+                    Ring(0.5f, 0.68f, 0.17f, 0.07f, White);
+                    Ring(0.5f, 0.68f, 0.17f, 0.04f, new Color(1f, 0.86f, 0.3f));
+                    break;
+                case "meteor": // 별똥별과 그림자
+                    Box(0.38f, 0.7f, 0.22f, 0.05f, 0.04f, -45f, White);
+                    Disc(0.56f, 0.52f, 0.19f, White);
+                    Disc(0.56f, 0.52f, 0.155f, new Color(1f, 0.85f, 0.35f));
+                    Box(0.56f, 0.17f, 0.22f, 0.045f, 0.04f, 0f, new Color(0.95f, 0.35f, 0.4f));
+                    break;
                 case "team_ball": // 빨강·파랑 줄무늬 공
                     Disc(0.5f, 0.5f, 0.36f, White);
                     Disc(0.5f, 0.5f, 0.32f, new Color(1f, 0.97f, 0.9f));

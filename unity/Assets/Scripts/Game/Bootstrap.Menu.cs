@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using PartyWorld.Auth;
 using PartyWorld.Net;
 using PartyWorld.Sandbox;
@@ -18,7 +19,7 @@ namespace PartyWorld.Game
 
         static readonly GameCard[] GameCards =
         {
-            new GameCard { Mode = "show_race", Name = "파티 쇼", Hint = "4라운드 탈락전", Color = new Color(0.98f, 0.66f, 0.16f) },
+            new GameCard { Mode = "show_race", Name = "파티 쇼", Hint = "5라운드 탈락전", Color = new Color(0.98f, 0.66f, 0.16f) },
             new GameCard { Mode = "obstacle_race", Name = "장애물 레이스", Hint = "피하고 뛰어넘기", Color = new Color(0.3f, 0.66f, 0.98f) },
             new GameCard { Mode = "survival", Name = "최후의 생존자", Hint = "끝까지 버티기", Color = new Color(0.62f, 0.47f, 0.95f) },
             new GameCard { Mode = "racing", Name = "레이싱", Hint = "트랙 달리기", Color = new Color(1f, 0.56f, 0.32f) },
@@ -28,6 +29,9 @@ namespace PartyWorld.Game
             new GameCard { Mode = "memory_tiles", Name = "기억 타일", Hint = "색 자리 기억하기", Color = new Color(0.45f, 0.52f, 0.95f) },
             new GameCard { Mode = "ribbon_tag", Name = "리본 뺏기", Hint = "밀쳐서 뺏기", Color = new Color(0.98f, 0.42f, 0.55f) },
             new GameCard { Mode = "team_ball", Name = "팀 공놀이", Hint = "골대에 넣기", Color = new Color(0.32f, 0.72f, 0.45f) },
+            new GameCard { Mode = "jump_club", Name = "줄넘기 무대", Hint = "막대 뛰어넘기", Color = new Color(0.66f, 0.42f, 0.92f) },
+            new GameCard { Mode = "hill", Name = "언덕 차지하기", Hint = "원 안에서 버티기", Color = new Color(0.9f, 0.66f, 0.2f) },
+            new GameCard { Mode = "meteor", Name = "별똥별 피하기", Hint = "그림자 피하기", Color = new Color(0.36f, 0.44f, 0.88f) },
         };
 
         static readonly Color Pink = new Color(1f, 0.45f, 0.6f);
@@ -95,7 +99,7 @@ namespace PartyWorld.Game
             if (UiStyle.ColorButton(l.Plaza, "혼자 광장", Px(17, s), Blue)) Join(true, "");
             for (int i = 0; i < GameCards.Length; i++)
             {
-                if (DrawCard(l.Cards[i], GameCards[i], s)) Join(true, "", "", null, GameCards[i].Mode);
+                if (DrawCard(l.Cards[i], GameCards[i], s)) Join(true, "", "", null, CardMode(GameCards[i].Mode));
             }
             string server = _wake.Label();
             UiStyle.Text(l.Footer, (server != "" ? server + "  ·  " : "") + "버전 " + BuildInfo.Version, Px(14, s),
@@ -160,6 +164,14 @@ namespace PartyWorld.Game
             GUI.color = Color.white;
         }
 
+        /// <summary>쇼 카드는 1라운드 미니게임을 무작위로 고른다</summary>
+        static string CardMode(string mode)
+        {
+            if (mode != Modes.ShowPlan.First.Id) return mode;
+            List<Modes.ShowPlan.Stage> first = Modes.ShowPlan.Round(0);
+            return first[UnityEngine.Random.Range(0, first.Count)].Id;
+        }
+
         static bool DrawCard(Rect r, GameCard card, float s)
         {
             bool pressed = UiStyle.ColorButton(r, "", 10, card.Color);
@@ -167,7 +179,7 @@ namespace PartyWorld.Game
             {
                 bool hover = GUI.enabled && r.Contains(Event.current.mousePosition);
                 float grow = hover ? 1.08f : 1f;
-                if (r.width >= r.height * 1.8f)
+                if (r.width >= 190 * s)
                 {
                     // 가로로 긴 카드: 그림 왼쪽, 이름·설명 오른쪽
                     float icon = (r.height - 10 * s) * grow;

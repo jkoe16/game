@@ -6,7 +6,7 @@ namespace PartyWorld.Modes
     /// <summary>
     /// 쇼: 미니게임 여러 판을 이어서 하며 판마다 일부가 탈락하고, 마지막 결승에서 한 명이 우승한다.
     /// 라운드마다 같은 유형의 미니게임 중 하나를 무작위로 고른다 (판마다 구성이 다르다):
-    ///   1라운드 레이스 · 2라운드 생존/술래 · 3라운드 기억/팀/점수 · 결승 목숨 하나 생존.
+    ///   1라운드 레이스/점수 · 2라운드 술래/자리/피하기 · 3라운드 생존 · 4라운드 기억/팀 · 결승 목숨 하나 생존.
     /// 단계(Stage) = 라운드 × 미니게임 하나. 단계마다 서버가 따로 돈다 (모드 ID "show_color" 등, 규칙은 기존 미니게임 그대로 + 통과 판정).
     /// 판이 끝나면 통과한 사람은 다음 라운드의 무작위 단계 서버로 함께 옮겨 가고(방장 일행 기능), 탈락한 사람은 광장으로 돌아간다.
     /// 인원은 Size 까지 봇이 채운다 → 통과 인원(Qualify) = 다음 라운드 Size.
@@ -34,21 +34,27 @@ namespace PartyWorld.Modes
             public string Name => (Final ? "결승" : $"{Index + 1}라운드") + " · " + Game;
         }
 
-        public const int RoundCount = 4;
-        static readonly int[] Sizes = { 8, 6, 4, 3 };
-        static readonly int[] Qualifies = { 6, 4, 3, 1 };
+        public const int RoundCount = 5;
+        static readonly int[] Sizes = { 8, 7, 5, 4, 3 };
+        static readonly int[] Qualifies = { 7, 5, 4, 3, 1 };
 
         public static readonly Stage[] Stages =
         {
             S("show_race", "obstacle_race", 0, "장애물 레이스", 7791),
-            S("show_survival", "survival", 1, "최후의 생존자", 7792),
-            S("show_color", "color_floor", 1, "색깔 발판", 7795),
+            S("show_racing", "racing", 0, "레이싱", 7802),
+            S("show_party", "party", 0, "보물 수집", 7793),
             S("show_ribbon", "ribbon_tag", 1, "리본 뺏기", 7796),
-            S("show_party", "party", 2, "보물 수집", 7793),
-            S("show_memory", "memory_tiles", 2, "기억 타일", 7797),
-            S("show_ball", "team_ball", 2, "팀 공놀이", 7798),
-            S("show_final", "survival", 3, "목숨 하나 생존전", 7794),
-            S("show_final_color", "color_floor", 3, "색깔 발판 끝장전", 7799),
+            S("show_hill", "hill", 1, "언덕 차지하기", 7803),
+            S("show_meteor", "meteor", 1, "별똥별 피하기", 7804),
+            S("show_survival", "survival", 2, "최후의 생존자", 7792),
+            S("show_color", "color_floor", 2, "색깔 발판", 7795),
+            S("show_jump", "jump_club", 2, "줄넘기 무대", 7805),
+            S("show_memory", "memory_tiles", 3, "기억 타일", 7797),
+            S("show_ball", "team_ball", 3, "팀 공놀이", 7798),
+            S("show_final", "survival", 4, "목숨 하나 생존전", 7794),
+            S("show_final_color", "color_floor", 4, "색깔 발판 끝장전", 7799),
+            S("show_final_jump", "jump_club", 4, "줄넘기 끝장전", 7806),
+            S("show_final_meteor", "meteor", 4, "별똥별 끝장전", 7807),
         };
 
         static Stage S(string id, string baseMode, int round, string game, int port) => new Stage
@@ -56,7 +62,18 @@ namespace PartyWorld.Modes
             Id = id, BaseMode = baseMode, Index = round, Size = Sizes[round], Qualify = Qualifies[round], Game = game, Port = port,
         };
 
-        /// <summary>광장의 쇼 포털이 여는 첫 단계</summary>
+        const int FirstWindowSec = 90;
+
+        /// <summary>
+        /// 지금 쇼 포털이 여는 1라운드. 90초마다 무작위로 바뀐다: 시각으로 정하므로 같은 때 들어온 사람은 (광장이 달라도) 같은 게임에 모인다.
+        /// </summary>
+        public static Stage FirstAt(long unixSec)
+        {
+            List<Stage> first = Round(0);
+            return first[new System.Random((int)(unixSec / FirstWindowSec)).Next(first.Count)];
+        }
+
+        /// <summary>쇼 포털·카드의 대표 ID (실제로 여는 게임은 FirstAt)</summary>
         public static Stage First => Stages[0];
 
         public static bool IsShow(string modeId) => Get(modeId) != null;
@@ -86,6 +103,8 @@ namespace PartyWorld.Modes
         {
             if (s == null || s.Final) return null;
             List<Stage> next = Round(s.Index + 1);
+            // 방금 한 미니게임이 바로 이어지지 않게
+            if (next.Exists(n => n.BaseMode != s.BaseMode)) next.RemoveAll(n => n.BaseMode == s.BaseMode);
             return next[rng.Next(next.Count)];
         }
 

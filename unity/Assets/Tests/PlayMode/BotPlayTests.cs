@@ -165,7 +165,7 @@ namespace PartyWorld.Tests
 
         /// <summary>균형 확인용: 가만히 있는 사람 1명 + 봇 3으로 한 판을 빠르게 돌려 결과를 적는다</summary>
         [UnityTest, Explicit, Timeout(400000)]
-        public IEnumerator BalanceReport([Values("obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball")] string id)
+        public IEnumerator BalanceReport([Values("obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor")] string id)
         {
             // 판 수: 환경 변수 BALANCE_ROUNDS (기본 2). BALANCE_EVENT 를 주면 그 판 이벤트로 바꿔 대소동 규칙이 봇 놀이를 망치는지 본다
             string force = System.Environment.GetEnvironmentVariable("BALANCE_EVENT");

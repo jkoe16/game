@@ -43,11 +43,11 @@ const SHOW_ROUNDS = 5;
 const SHOW_STAGES = {
   show_race: 0, show_racing: 0, show_party: 0,
   show_ribbon: 1, show_hill: 1, show_meteor: 1,
-  show_survival: 2, show_color: 2, show_jump: 2,
-  show_memory: 3, show_ball: 3,
-  show_final: 4, show_final_color: 4, show_final_jump: 4, show_final_meteor: 4,
+  show_survival: 2, show_color: 2, show_jump: 2, show_hex: 2,
+  show_memory: 3, show_ball: 3, show_bomb: 3,
+  show_final: 4, show_final_color: 4, show_final_jump: 4, show_final_meteor: 4, show_final_hex: 4,
 };
-const MINIGAMES = ["obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor"];
+const MINIGAMES = ["obstacle_race", "survival", "racing", "coop", "party", "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor", "hex_fall", "bomb_tag"];
 const MODES = ["lobby", ...MINIGAMES, ...Object.keys(SHOW_STAGES)];
 const ROOM_RE = /^[A-Z0-9]{4,8}$/;
 const LOBBY_MAX = parseInt(process.env.LOBBY_MAX || "24", 10);

@@ -85,6 +85,20 @@ namespace PartyWorld.Maps
             return go;
         }
 
+        /// <summary>탈락한 사람이 구경하는 자리 (AddSpectatorStand 로 만든 맵만)</summary>
+        public Vector3? SpectatorSpot { get; private set; }
+
+        /// <summary>구경석: 앞에 난간이 있는 떠 있는 발판. dist = 가운데에서 거리, y = 바닥 높이</summary>
+        protected void AddSpectatorStand(float dist, float y)
+        {
+            var c = new Color(0.85f, 0.82f, 0.95f);
+            AddBox(new Vector3(0, y - 0.5f, -dist), new Vector3(10f, 1f, 5f), c);
+            foreach (float z in new[] { -2.4f, 2.4f }) AddBox(new Vector3(0, y + 0.6f, -dist + z), new Vector3(10f, 1.2f, 0.3f), c);
+            foreach (float x in new[] { -4.9f, 4.9f }) AddBox(new Vector3(x, y + 0.6f, -dist), new Vector3(0.3f, 1.2f, 5f), c);
+            SpectatorSpot = G(0, y + 0.5f, -dist);
+            if (!Headless) AddLabel(new Vector3(0, y + 2.8f, -dist), "구경석", 60, Color.white);
+        }
+
         /// <summary>시각 전용 원뿔대 (위 반지름, 아래 반지름)</summary>
         public GameObject AddCone(Vector3 pos, float topRadius, float bottomRadius, float height, Color color, int segments = 32, Transform parent = null)
         {

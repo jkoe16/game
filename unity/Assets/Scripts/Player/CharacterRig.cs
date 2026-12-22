@@ -77,7 +77,7 @@ namespace PartyWorld.Player
         {
             Material bodyMat = Mat(color);
             Material bellyMat = Mat(Lighten(color, 0.45f));
-            Material limbMat = Mat(Darken(color, 0.12f));
+            Material limbMat = Mat(Accent(color));
             Material eyeMat = Mat(new Color(0.12f, 0.1f, 0.16f), 0f);
             Material shineMat = Mat(Color.white, 0f);
             Material cheekMat = Mat(new Color(1f, 0.6f, 0.66f), 0f);
@@ -107,6 +107,8 @@ namespace PartyWorld.Player
                 Sphere(body, 0.28f, G(0f, -0.05f, 0.25f), new Vector3(1f, 1f, 0.45f), bellyMat);
             }
 
+            BuildScarf(body, Mat(Accent(color)));
+
             Transform head = _parts[Head];
             if (model) ModelPart(head, "Head", bodyMat);
             else Sphere(head, 0.46f, Vector3.zero, new Vector3(1f, 0.92f, 0.95f), bodyMat);
@@ -123,12 +125,12 @@ namespace PartyWorld.Player
                 // 볼터치: 눈 바로 아래 바깥쪽, 납작한 타원
                 Sphere(head, 0.07f, G(0.255f * side, -0.075f, 0.345f), new Vector3(1.2f, 0.65f, 0.35f), cheekMat);
             }
-            // 웃는 입: 작은 구슬을 호 모양으로
-            for (int i = 0; i < 5; i++)
+            // 웃는 입: 이어진 곡선 하나
+            Shape(_smile, "Mouth", _smileMesh != null ? _smileMesh : _smileMesh = Tube(12, 6, false, t =>
             {
-                float t = (i - 2) / 2f;
-                Sphere(_smile, 0.017f, G(t * 0.045f, -0.09f - 0.022f * (1f - t * t), 0.43f - 0.01f * t * t), Vector3.one, mouthMat);
-            }
+                float s = t * 2f - 1f;
+                return G(s * 0.058f, -0.088f - 0.03f * (1f - s * s), 0.432f - 0.012f * s * s);
+            }, t => 0.012f), mouthMat);
             BuildFaceExtras(head, eyeMat, shineMat, mouthMat);
             // 모자는 머리 꼭대기의 회전축(HatPivot)에 달아 늦게 따라오며 출렁이게 한다. 부품 위치는 그대로
             _hatPivot = new GameObject("HatPivot").transform;
@@ -882,6 +884,75 @@ namespace PartyWorld.Player
                     m.SetFloat("_Edge", edge);
                 }
             }
+            return m;
+        }
+
+        /// <summary>목도리·신발 색: 몸 색의 반대편 색 → 멀리서도 내 캐릭터가 눈에 띈다 (회색·흰색 몸은 산호색)</summary>
+        public static Color Accent(Color c)
+        {
+            Color.RGBToHSV(c, out float h, out float s, out float v);
+            return s < 0.22f ? new Color(1f, 0.45f, 0.42f) : Color.HSVToRGB((h + 0.47f) % 1f, 0.62f, v < 0.75f ? 1f : 0.88f);
+        }
+
+        static Mesh _smileMesh, _scarfMesh;
+
+        /// <summary>목도리: 목둘레 고리 + 앞쪽 매듭과 짧은 두 가닥</summary>
+        void BuildScarf(Transform body, Material mat)
+        {
+            if (_scarfMesh == null)
+                _scarfMesh = Tube(24, 8, true, t => new Vector3(Mathf.Sin(t * Mathf.PI * 2f) * 0.30f, 0.315f, Mathf.Cos(t * Mathf.PI * 2f) * 0.285f), t => 0.075f);
+            Shape(body, "Scarf", _scarfMesh, mat);
+            Sphere(body, 0.075f, G(0.17f, 0.29f, 0.29f), new Vector3(1f, 0.9f, 0.8f), mat);
+            Sphere(body, 0.1f, G(0.14f, 0.17f, 0.36f), new Vector3(0.55f, 1.15f, 0.3f), mat).localRotation = R(-12f, 0f, -8f);
+            Sphere(body, 0.09f, G(0.24f, 0.18f, 0.32f), new Vector3(0.55f, 1.1f, 0.3f), mat).localRotation = R(-12f, 25f, 16f);
+        }
+
+        static void Shape(Transform parent, string name, Mesh mesh, Material mat)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        /// <summary>곡선을 따라가는 둥근 관 (closed = 고리). 열린 관의 끝은 한 점으로 오므린다</summary>
+        static Mesh Tube(int steps, int sides, bool closed, System.Func<float, Vector3> path, System.Func<float, float> radius)
+        {
+            var v = new List<Vector3>();
+            var n = new List<Vector3>();
+            var tri = new List<int>();
+            for (int i = 0; i <= steps; i++)
+            {
+                float t = i / (float)steps, e = 0.5f / steps;
+                Vector3 c = path(t);
+                Vector3 along = (closed ? path(t + e) - path(t - e) : path(Mathf.Min(1f, t + e)) - path(Mathf.Max(0f, t - e))).normalized;
+                Vector3 a = Vector3.Cross(along, Mathf.Abs(along.y) > 0.9f ? Vector3.forward : Vector3.up).normalized, b = Vector3.Cross(a, along);
+                float r = radius(t) * (closed ? 1f : Mathf.Sqrt(Mathf.Max(0f, 1f - Mathf.Pow(Mathf.Abs(t * 2f - 1f), 6f))));
+                for (int k = 0; k <= sides; k++)
+                {
+                    float g = Mathf.PI * 2f * k / sides;
+                    Vector3 d = a * Mathf.Cos(g) + b * Mathf.Sin(g);
+                    v.Add(c + d * r);
+                    n.Add(d);
+                    if (i == steps || k == sides) continue;
+                    int p = i * (sides + 1) + k, q = p + sides + 1;
+                    tri.AddRange(new[] { p, p + 1, q, p + 1, q + 1, q });
+                }
+            }
+            var m = new Mesh { name = "Tube" };
+            m.SetVertices(v);
+            m.SetNormals(n);
+            m.SetTriangles(tri, 0);
+            // 바깥을 보게: 첫 삼각형이 법선과 반대면 뒤집는다
+            Vector3 face = Vector3.Cross(v[tri[steps / 2 * sides * 6 + 1]] - v[tri[steps / 2 * sides * 6]], v[tri[steps / 2 * sides * 6 + 2]] - v[tri[steps / 2 * sides * 6]]);
+            if (Vector3.Dot(face, n[tri[steps / 2 * sides * 6]]) < 0f)
+            {
+                tri.Reverse();
+                m.SetTriangles(tri, 0);
+            }
+            m.RecalculateBounds();
             return m;
         }
 

@@ -33,6 +33,8 @@ namespace PartyWorld.Modes
                 { "jump_club", new Info { MapId = "jump_stage", Port = 7790, MaxPlayers = 8 } },
                 { "hill", new Info { MapId = "hill_island", Port = 7800, MaxPlayers = 8 } },
                 { "meteor", new Info { MapId = "meteor_isle", Port = 7801, MaxPlayers = 8 } },
+                { "hex_fall", new Info { MapId = "hex_tower", Port = 7808, MaxPlayers = 8 } },
+                { "bomb_tag", new Info { MapId = "bomb_garden", Port = 7809, MaxPlayers = 8 } },
             };
             // 쇼 단계: 빌려 온 미니게임의 맵을 쓰고 포트만 따로 (7791~7799, 7802~)
             foreach (ShowPlan.Stage s in ShowPlan.Stages)
@@ -68,6 +70,8 @@ namespace PartyWorld.Modes
                 case "jump_club": return new JumpClubMode();
                 case "hill": return new HillMode();
                 case "meteor": return new MeteorMode();
+                case "hex_fall": return new HexFallMode();
+                case "bomb_tag": return new BombTagMode();
                 default: return null;
             }
         }
@@ -93,6 +97,8 @@ namespace PartyWorld.Modes
                 case "jump_stage": map = go.AddComponent<JumpClubMap>(); break;
                 case "hill_island": map = go.AddComponent<HillMap>(); break;
                 case "meteor_isle": map = go.AddComponent<MeteorMap>(); break;
+                case "hex_tower": map = go.AddComponent<HexFallMap>(); break;
+                case "bomb_garden": map = go.AddComponent<BombGardenMap>(); break;
                 default:
                     Object.Destroy(go);
                     return null;

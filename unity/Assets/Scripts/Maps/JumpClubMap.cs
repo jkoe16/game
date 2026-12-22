@@ -25,6 +25,7 @@ namespace PartyWorld.Maps
                 float a = Mathf.PI * 2f * i / 8f + 0.35f;
                 SpawnPoints.Add(G(Mathf.Sin(a) * 5f, 0.5f, Mathf.Cos(a) * 5f));
             }
+            AddSpectatorStand(15f, 4f);
             if (Headless) return;
             AddCone(new Vector3(0, -2.4f, 0), Radius, Radius * 0.55f, 2.8f, new Color(0.38f, 0.3f, 0.68f), 48);
             // 겹친 원 무늬 (위로 갈수록 작게)
@@ -42,6 +43,9 @@ namespace PartyWorld.Maps
             }
             AddSphere(new Vector3(0, 7.5f, 0), 1.2f, new Color(0.92f, 0.95f, 1f));
         }
+
+        /// <summary>처음 6초는 밀치기 없음: 막대에 익숙해지기도 전에 밀려 떨어지지 않게</summary>
+        public override bool ShoveOpen(int tick) => tick - RoundStartTick > 360;
 
         public override Vector3? GetBotTarget(Vector3 pos, Dictionary<string, object> state, int myId)
         {

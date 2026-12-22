@@ -49,12 +49,15 @@ namespace PartyWorld.Modes
             S("show_survival", "survival", 2, "최후의 생존자", 7792),
             S("show_color", "color_floor", 2, "색깔 발판", 7795),
             S("show_jump", "jump_club", 2, "줄넘기 무대", 7805),
+            S("show_hex", "hex_fall", 2, "사라지는 육각 타일", 7811),
             S("show_memory", "memory_tiles", 3, "기억 타일", 7797),
             S("show_ball", "team_ball", 3, "팀 공놀이", 7798),
+            S("show_bomb", "bomb_tag", 3, "폭탄 돌리기", 7810),
             S("show_final", "survival", 4, "목숨 하나 생존전", 7794),
             S("show_final_color", "color_floor", 4, "색깔 발판 끝장전", 7799),
             S("show_final_jump", "jump_club", 4, "줄넘기 끝장전", 7806),
             S("show_final_meteor", "meteor", 4, "별똥별 끝장전", 7807),
+            S("show_final_hex", "hex_fall", 4, "육각 타일 끝장전", 7812),
         };
 
         static Stage S(string id, string baseMode, int round, string game, int port) => new Stage

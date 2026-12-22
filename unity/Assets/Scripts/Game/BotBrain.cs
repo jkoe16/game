@@ -167,6 +167,7 @@ namespace PartyWorld.Game
             if (mode is CoopMode coop) return JellyGoal(pos, coop, map, state, tick);
             if (map is TileFloorMap floor) return TileGoal(pos, floor, mode, state, tick);
             if (mode is RibbonTagMode ribbon) return RibbonGoal(pos, ribbon, (TagGardenMap)map, state, tick);
+            if (mode is BombTagMode tag) return BombTagGoal(pos, tag, (TagGardenMap)map, state, tick);
             if (mode is TeamBallMode ballGame) return BallGoal(pos, ballGame);
             if (mode is SurvivalMode survival)
             {
@@ -224,6 +225,38 @@ namespace PartyWorld.Game
             away = away.magnitude > 0.05f ? away.normalized : Vector3.forward;
             Vector3 to = garden.ClampInside(pos + away * 4f);
             // 벽에 몰리면 옆으로 돌아 빠져나간다
+            if (Flat(to - pos) < 2f) to = garden.ClampInside(pos + Quaternion.Euler(0f, Id % 2 == 0 ? 80f : -80f, 0f) * away * 4f);
+            return to;
+        }
+
+        /// <summary>폭탄 돌리기: 들고 있으면 가까운 사람을 쫓고, 아니면 든 사람에게서 달아난다</summary>
+        Vector3? BombTagGoal(Vector3 pos, BombTagMode mode, TagGardenMap garden, Dictionary<string, object> state, int tick)
+        {
+            if (mode.BombHolder != _bombSeen)
+            {
+                _bombSeen = mode.BombHolder;
+                if (_bombSeen == Id) _nextShove = tick + _rng.Next(10, 30 + (int)(40 * (1f - Skill)));
+            }
+            if (mode.BombHolder == Id)
+            {
+                Vector3? near = null;
+                float nearD = float.PositiveInfinity;
+                foreach (Entry e in mode.Entries.Values)
+                {
+                    if (e.PeerId == Id || e.Status != "playing") continue;
+                    Vector3 p = mode.Server.GetPlayerPos(e.PeerId);
+                    if (Flat(p - pos) >= nearD) continue;
+                    nearD = Flat(p - pos);
+                    near = p;
+                }
+                return near;
+            }
+            if (mode.BombHolder == 0) return garden.GetBotTarget(pos, state, Id);
+            Vector3 away = pos - mode.Server.GetPlayerPos(mode.BombHolder);
+            away.y = 0f;
+            if (away.magnitude > 8f) return garden.GetBotTarget(pos, state, Id);
+            away = away.magnitude > 0.05f ? away.normalized : Vector3.forward;
+            Vector3 to = garden.ClampInside(pos + away * 4f);
             if (Flat(to - pos) < 2f) to = garden.ClampInside(pos + Quaternion.Euler(0f, Id % 2 == 0 ? 80f : -80f, 0f) * away * 4f);
             return to;
         }
@@ -467,7 +500,7 @@ namespace PartyWorld.Game
                 Vector3 d = mode.Server.GetPlayerPos(e.PeerId) - pos;
                 if (Flat(d) > 2.4f || Mathf.Abs(d.y) > 1.5f) continue;
                 inp.Interact = true;
-                bool bomb = mode is SurvivalMode sm && sm.BombHolder == Id;
+                bool bomb = (mode is SurvivalMode sm && sm.BombHolder == Id) || (mode is BombTagMode bt && bt.BombHolder == Id);
                 _nextShove = tick + (bomb || ribbon ? GameMode.ShoveCooldownTicks + _rng.Next(5, 30 + (int)(60 * (1f - Skill))) : _rng.Next(150, 420));
                 return;
             }

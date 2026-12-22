@@ -60,6 +60,7 @@ namespace PartyWorld.Maps
                 float a = Mathf.PI * 2f * i / 8f + 0.4f;
                 SpawnPoints.Add(G(Mathf.Sin(a) * 5f, 0.5f, Mathf.Cos(a) * 5f));
             }
+            AddSpectatorStand(17f, 4f);
             if (Headless) return;
             AddCone(new Vector3(0, -2.6f, 0), Radius, Radius * 0.5f, 3.2f, new Color(0.4f, 0.38f, 0.66f), 48);
             AddCone(new Vector3(0, 0.012f, 0), Radius - 1.2f, Radius - 1.2f, 0.02f, new Color(0.6f, 0.63f, 0.92f), 48);

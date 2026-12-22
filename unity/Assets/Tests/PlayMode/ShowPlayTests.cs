@@ -68,7 +68,7 @@ namespace PartyWorld.Tests
         public void QualifyCountsShrinkRoundByRound()
         {
             Assert.AreEqual(5, ShowPlan.RoundCount);
-            int[] variants = { 3, 3, 3, 2, 4 };
+            int[] variants = { 3, 3, 4, 3, 5 };
             for (int r = 0; r < ShowPlan.RoundCount; r++)
             {
                 List<ShowPlan.Stage> round = ShowPlan.Round(r);

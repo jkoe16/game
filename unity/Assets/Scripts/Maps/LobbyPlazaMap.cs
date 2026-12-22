@@ -53,6 +53,8 @@ namespace PartyWorld.Maps
             ("줄넘기 무대", new Color(0.72f, 0.45f, 0.95f), "jump_club"),
             ("언덕 차지하기", new Color(0.95f, 0.75f, 0.25f), "hill"),
             ("별똥별 피하기", new Color(0.4f, 0.5f, 0.95f), "meteor"),
+            ("육각 타일", new Color(1f, 0.55f, 0.7f), "hex_fall"),
+            ("폭탄 돌리기", new Color(0.5f, 0.45f, 0.7f), "bomb_tag"),
         };
 
         /// <summary>쇼 포털: 앞쪽 가운데, 다른 포털보다 크다</summary>
@@ -132,7 +134,52 @@ namespace PartyWorld.Maps
                 AddBox(bp, new Vector3(2.4f, 0.5f, 0.7f), Wood, new Vector3(0, angDeg, 0));
             }
 
+            BuildPlayground();
             Decorate();
+        }
+
+        // ---------------------------------------------------------------- 놀이터: 기다리는 동안 노는 곳 (구름 계단 오르기, 트램펄린)
+
+        const int CloudSteps = 15;
+        const float CloudRing = 25.4f;
+        /// <summary>구름 계단 꼭대기 (Unity 좌표, 윗면)</summary>
+        public static readonly Vector3 CloudTop = G(CloudPos(CloudSteps));
+        public const float CloudTopRadius = 2.4f;
+
+        /// <summary>구름 i 의 윗면 가운데 (Godot). 트램펄린으로 첫 구름에 올라 포털 뒤쪽 둘레를 반 바퀴 돌며 올라간다</summary>
+        public static Vector3 CloudPos(int i) => Dir(42f + 11.4f * i) * CloudRing + new Vector3(0, 3.6f + 0.75f * i, 0);
+
+        void BuildPlayground()
+        {
+            AddPad("jump", Dir(30f) * CloudRing, new Vector3(1.1f, 0.2f, 1.1f), 17f);
+            for (int i = 0; i <= CloudSteps; i++)
+            {
+                bool top = i == CloudSteps;
+                float r = top ? CloudTopRadius : 1.6f;
+                Vector3 p = CloudPos(i);
+                AddCylinder(p + new Vector3(0, -0.25f, 0), r, 0.5f, top ? Gold : i % 2 == 0 ? Cream : new Color(0.84f, 0.9f, 1f), true, 24);
+                if (Headless) continue;
+                for (int k = 0; k < 6; k++)
+                {
+                    float a = Mathf.PI * 2f * k / 6f + i;
+                    AddSphere(p + new Vector3(Mathf.Sin(a) * r * 0.8f, -0.45f, Mathf.Cos(a) * r * 0.8f), 0.75f, Color.white, new Vector3(1.1f, 0.6f, 1.1f));
+                }
+            }
+            AddLabel(CloudPos(CloudSteps) + new Vector3(0, 3f, 0), "구름 꼭대기!", 90, Gold);
+            AddLabel(Dir(30f) * CloudRing + new Vector3(0, 2.4f, 0), "구름 계단 오르기", 56, Cream);
+            // 둘레 트램펄린
+            foreach (float a in new[] { 100f, 150f, 210f, 260f }) AddPad("jump", Dir(a) * 25.2f, new Vector3(0.9f, 0.2f, 0.9f), 16f);
+            if (Headless) return;
+            // 둘레 젤리 언덕
+            for (int i = 0; i < 24; i++)
+            {
+                float a = i * 15f + 6f;
+                if (Mathf.Abs(Mathf.DeltaAngle(a, 0f)) < 14f) continue;
+                Vector3 p = Dir(a) * (IslandRadius - 1.6f);
+                float s = 0.45f + i % 3 * 0.15f;
+                AddCone(p + new Vector3(0, s * 0.8f, 0), s * 0.55f, s, s * 1.6f, Candy[i % Candy.Length], 18);
+                AddSphere(p + new Vector3(0, s * 1.6f, 0), s * 0.55f, Candy[i % Candy.Length]);
+            }
         }
 
         /// <summary>포털: 충돌 기둥 2개 + 모습 + 이름·상태 글자. size 1 = 보통 (쇼는 1.45)</summary>

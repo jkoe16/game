@@ -10,6 +10,7 @@ namespace PartyWorld.Maps
     public class TagGardenMap : GameMap
     {
         public const float Radius = 15f;
+        protected virtual string Sign => "리본을 지켜라!";
         static readonly Color Floor = new Color(0.62f, 0.9f, 0.62f);
         static readonly Color Fence = new Color(1f, 0.95f, 0.88f);
         static readonly Color Candy1 = new Color(1f, 0.55f, 0.7f), Candy2 = new Color(0.55f, 0.75f, 1f), Candy3 = new Color(1f, 0.85f, 0.35f);
@@ -55,6 +56,7 @@ namespace PartyWorld.Maps
                 SpawnPoints.Add(G(Mathf.Sin(a) * 7f, 0.5f, Mathf.Cos(a) * 7f));
             }
             foreach (Vector3 p in new[] { new Vector3(0, 2.6f, 0), new Vector3(11, 1.2f, 0), new Vector3(-11, 1.2f, 0) }) ItemSpawns.Add(G(p));
+            AddSpectatorStand(21f, 5f);
             Decorate();
         }
 
@@ -96,7 +98,21 @@ namespace PartyWorld.Maps
                 AddSphere(p, 1.2f, i % 2 == 0 ? Candy1 : Candy2, new Vector3(1f, 1.2f, 1f));
                 AddBox(p + new Vector3(0, -2.2f, 0), new Vector3(0.05f, 3f, 0.05f), Color.white, default, false);
             }
-            AddLabel(new Vector3(0, 4.2f, 0), "리본을 지켜라!", 64, Candy1);
+            AddLabel(new Vector3(0, 4.2f, 0), Sign, 64, Candy1);
+        }
+    }
+
+    /// <summary>폭탄 돌리기: 사탕 정원을 저녁 하늘 아래에서</summary>
+    public class BombGardenMap : TagGardenMap
+    {
+        protected override string Sign => "폭탄을 넘겨라!";
+
+        public override void Build()
+        {
+            base.Build();
+            MapId = "bomb_garden";
+            DisplayName = "폭탄 정원";
+            SkyColor = new Color(0.85f, 0.55f, 0.75f);
         }
     }
 }

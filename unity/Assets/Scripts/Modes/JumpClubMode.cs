@@ -8,7 +8,7 @@ namespace PartyWorld.Modes
         public override string ModeId => "jump_club";
         public override string Title => "줄넘기 무대";
         public override string RulesText => "빙글빙글 도는 막대를 점프로 넘어요! 점점 빨라지고, 두 막대가 겹치는 순간을 조심해요. 떨어지면 탈락!";
-        public override string[] EventPool => new[] { "보호막 출발", BrawlEvent, ChaosRules.LowGravity, ChaosRules.BigHead };
+        public override string[] EventPool => new[] { "보호막 출발", ChaosRules.LowGravity, ChaosRules.BigHead };
 
         protected override void ModeTick()
         {

@@ -43,6 +43,7 @@ namespace PartyWorld.Modes
             foreach (Entry e in _scan)
             {
                 Vector3 pos = Server.GetPlayerPos(e.PeerId);
+                Climb(e, pos);
                 string inside = "";
                 foreach (LobbyPlazaMap.Portal p in portals)
                 {
@@ -81,9 +82,22 @@ namespace PartyWorld.Modes
             }
         }
 
+        readonly Dictionary<int, int> _climbed = new Dictionary<int, int>();
+
+        /// <summary>구름 계단 꼭대기에 오르면 모두에게 알린다 (한 사람이 1분에 한 번)</summary>
+        void Climb(Entry e, Vector3 pos)
+        {
+            Vector3 d = pos - LobbyPlazaMap.CloudTop;
+            if (d.y < -0.2f || d.y > 0.5f || new Vector2(d.x, d.z).magnitude > LobbyPlazaMap.CloudTopRadius) return;
+            if (_climbed.TryGetValue(e.PeerId, out int at) && Tick - at < 3600) return;
+            _climbed[e.PeerId] = Tick;
+            Announce($"{e.Nickname}, 구름 꼭대기 정복!");
+        }
+
         public override void OnPlayerLeft(int peerId)
         {
             base.OnPlayerLeft(peerId);
+            _climbed.Remove(peerId);
             _hold.Remove(peerId);
         }
 

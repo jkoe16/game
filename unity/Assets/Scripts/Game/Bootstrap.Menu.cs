@@ -32,6 +32,8 @@ namespace PartyWorld.Game
             new GameCard { Mode = "jump_club", Name = "줄넘기 무대", Hint = "막대 뛰어넘기", Color = new Color(0.66f, 0.42f, 0.92f) },
             new GameCard { Mode = "hill", Name = "언덕 차지하기", Hint = "원 안에서 버티기", Color = new Color(0.9f, 0.66f, 0.2f) },
             new GameCard { Mode = "meteor", Name = "별똥별 피하기", Hint = "그림자 피하기", Color = new Color(0.36f, 0.44f, 0.88f) },
+            new GameCard { Mode = "hex_fall", Name = "육각 타일", Hint = "멈추면 떨어져요", Color = new Color(0.95f, 0.5f, 0.66f) },
+            new GameCard { Mode = "bomb_tag", Name = "폭탄 돌리기", Hint = "밀쳐서 넘기기", Color = new Color(0.42f, 0.38f, 0.58f) },
         };
 
         static readonly Color Pink = new Color(1f, 0.45f, 0.6f);

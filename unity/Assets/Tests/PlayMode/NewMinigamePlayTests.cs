@@ -687,7 +687,7 @@ namespace PartyWorld.Tests
         // ------------------------------------------------------------------ 줄넘기 · 언덕 · 별똥별
 
         [Test]
-        public void LastOneStandingWinsJumpClubAndMeteor([Values("jump_club", "meteor")] string id)
+        public void LastOneStandingWinsJumpClubAndMeteor([Values("jump_club", "meteor", "hex_fall", "bomb_tag")] string id)
         {
             GameMode m = Start(id, 3, new Host());
             Assert.IsNull(m.OnFell(2), "떨어지면 탈락");
@@ -698,6 +698,71 @@ namespace PartyWorld.Tests
             Assert.AreEqual("results", m.Phase);
             Assert.AreEqual(1, MiniJson.Long(m.LastResults[0], "peer_id"));
             Assert.AreEqual(2, MiniJson.Long(m.LastResults[2], "peer_id"), "먼저 떨어진 사람이 꼴찌");
+        }
+
+        [Test]
+        public void HexTileVanishesAfterBeingStoodOnAndClientAgrees()
+        {
+            var host = new Host();
+            var m = (HexFallMode)Start("hex_fall", 2, host);
+            var map = (HexFallMap)m.Map;
+            host.Pos[1] = map.Top(30);
+            host.Pos[2] = map.Top(0) + Vector3.up * 2f; // 뛰는 중
+            Step(m, 100);
+            Assert.AreEqual(0, map.VanishAt(30), "시작하고 잠깐은 사라지지 않는다");
+            Step(m, 60);
+            int at = map.VanishAt(30);
+            Assert.Greater(at, 0);
+            Assert.AreEqual(0, map.VanishAt(0), "공중에서는 밟지 않은 것");
+            var client = (HexFallMap)MakeMap("hex_tower");
+            client.ApplyModeState(m.PublicState());
+            Assert.AreEqual(at, client.VanishAt(30), "사라질 때를 미리 안다");
+            Assert.AreEqual(30, client.StoodOn(map.Top(30), at - 1));
+            Assert.AreNotEqual(30, client.StoodOn(map.Top(30), at));
+            Step(m, 400);
+            var late = (HexFallMap)MakeMap("hex_tower");
+            late.ApplyModeState(m.PublicState());
+            for (int i = 0; i < map.Count; i++) Assert.AreEqual(map.VanishAt(i) != 0, late.VanishAt(i) != 0, "늦게 들어와도 같은 바닥");
+        }
+
+        [Test]
+        public void BombPassesByShoveAndHolderIsOutWhenItBlows()
+        {
+            var host = new Host();
+            var m = (BombTagMode)Start("bomb_tag", 3, host);
+            Step(m, 160);
+            int first = m.BombHolder, second = first % 3 + 1;
+            Assert.AreNotEqual(0, first);
+            foreach (int id in m.Entries.Keys) host.Pos[id] = new Vector3(id == first ? 0f : id == second ? 0f : 9f, 0f, id == second ? 1.2f : 0f);
+            m.Shove(first, 0f);
+            Assert.AreEqual(second, m.BombHolder, "밀치면 폭탄이 넘어간다");
+            Step(m, m.BombEnd - m.Tick + 1);
+            Assert.AreEqual("out", m.Entries[second].Status);
+            Assert.AreEqual("playing", m.Entries[first].Status);
+            Assert.AreEqual("playing", m.Phase, "두 명 남아 계속");
+        }
+
+        [Test]
+        public void EliminatedPlayersWatchFromOutsideTheArena([Values("jump_club", "meteor", "hex_fall", "bomb_tag")] string id)
+        {
+            GameMode m = Start(id, 3, new Host());
+            Vector3 p = m.SpectatorPoint();
+            Assert.Greater(new Vector2(p.x, p.z).magnitude, 14f);
+            Physics.SyncTransforms();
+            Assert.IsTrue(Physics.Raycast(p + Vector3.up, Vector3.down, 3f), "구경석 바닥이 있다");
+        }
+
+        [Test]
+        public void CloudStairsCanBeClimbedByJumping()
+        {
+            for (int i = 1; ; i++)
+            {
+                Vector3 a = LobbyPlazaMap.CloudPos(i - 1), b = LobbyPlazaMap.CloudPos(i);
+                Assert.Less(b.y - a.y, 1.6f, "점프 높이(1.9m) 안");
+                Assert.Less(new Vector2(b.x - a.x, b.z - a.z).magnitude - 3.2f, 3f, "건너뛸 수 있는 틈");
+                if ((GameMap.G(b) - LobbyPlazaMap.CloudTop).magnitude < 0.01f) break;
+                Assert.Less(i, 40);
+            }
         }
 
         [Test]
@@ -747,7 +812,7 @@ namespace PartyWorld.Tests
         }
 
         [UnityTest]
-        public IEnumerator OfflineRoundRunsWithBots([Values("color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor")] string id)
+        public IEnumerator OfflineRoundRunsWithBots([Values("color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor", "hex_fall", "bomb_tag")] string id)
         {
             var c = new GameObject("Offline " + id).AddComponent<GameClient>();
             c.Offline = true;
@@ -773,10 +838,10 @@ namespace PartyWorld.Tests
         {
             var plaza = (LobbyPlazaMap)MakeMap("lobby_plaza");
             var modes = plaza.Portals.Select(p => p.Mode).ToList();
-            Assert.AreEqual(13, modes.Count);
+            Assert.AreEqual(15, modes.Count);
             Assert.AreEqual(modes.Count, modes.Distinct().Count());
             foreach (string m in modes) Assert.IsTrue(ModeRegistry.Has(m), m + " 등록됨");
-            foreach (string m in new[] { "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor", "show_race" }) CollectionAssert.Contains(modes, m);
+            foreach (string m in new[] { "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor", "hex_fall", "bomb_tag", "show_race" }) CollectionAssert.Contains(modes, m);
             LobbyPlazaMap.Portal show = plaza.Portals.Single(p => p.Mode == "show_race");
             Assert.IsTrue(plaza.Portals.All(p => p.Mode == "show_race" || p.Radius < show.Radius), "쇼 포털이 가장 크다");
             for (int i = 0; i < plaza.Portals.Count; i++)

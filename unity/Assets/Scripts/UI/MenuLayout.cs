@@ -4,13 +4,13 @@ namespace PartyWorld.UI
 {
     /// <summary>
     /// 시작 메뉴·꾸미기 화면의 배치. 화면 크기만으로 정해지므로 그리지 않고도 검사할 수 있다.
-    /// 가로 화면: 왼쪽 캐릭터, 오른쪽 큰 버튼, 아래 게임 카드 13장 (7장씩 2줄, 그림 위·이름 아래).
+    /// 가로 화면: 왼쪽 캐릭터, 오른쪽 큰 버튼, 아래 게임 카드 15장 (8장씩 2줄, 그림 위·이름 아래).
     /// 세로 화면: 위에서 아래로 쌓고 카드는 5장씩 3줄 (그림 위·이름 아래).
     /// </summary>
     public struct MenuLayout
     {
-        public const int CardCount = 13;
-        public const int CardsPerRow = 5, CardsPerWideRow = 7;
+        public const int CardCount = 15;
+        public const int CardsPerRow = 5, CardsPerWideRow = 8;
 
         public float S; // 배율 (이 값 × 설계 크기 = 픽셀)
         public bool Wide;

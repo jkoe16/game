@@ -71,9 +71,10 @@ Shader "PartyWorld/Soft"
                 half shadow = lerp(0.12h, 1.0h, light.shadowAttenuation);
                 half lit = smoothstep(0.2h, 0.72h, wrap) * shadow;
                 // 툰(캐릭터): 밝은 면과 그늘 두 단으로 또렷하게
-                half band = smoothstep(0.44h, 0.5h, wrap) * 0.82h + 0.18h * smoothstep(0.1h, 0.2h, wrap);
+                half band = smoothstep(0.38h, 0.54h, wrap) * 0.82h + 0.18h * smoothstep(0.1h, 0.2h, wrap);
                 lit = lerp(lit, band * shadow, _Toon);
                 half3 shade = lerp(half3(0.36h, 0.35h, 0.52h), half3(0.52h, 0.58h, 0.80h), n.y * 0.5h + 0.5h);
+                shade += _Toon * half3(0.13h, 0.08h, 0.06h); // 말랑한 느낌: 캐릭터 그늘은 탁하지 않고 따뜻하게
                 half3 col = base * lerp(shade, light.color, lit);
                 half3 view = normalize(GetWorldSpaceViewDir(i.ws));
                 half rim = pow(1.0h - saturate(dot(n, view)), 3.0h) * _Rim * (n.y * 0.5h + 0.5h);

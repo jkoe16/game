@@ -36,6 +36,8 @@ namespace PartyWorld.Modes
             return IsOut(peerId) ? SpectatorPoint() : Map.GetSpawnPoint(0);
         }
 
+        public override Vector3 SpectatorPoint() => Map.SpectatorSpot ?? Map.GetSpawnPoint(0);
+
         protected int Alive() => Entries.Values.Count(e => e.Status == "playing");
 
         protected override bool IsOver() => _startedWith >= 2 ? Alive() <= 1 : Alive() == 0;

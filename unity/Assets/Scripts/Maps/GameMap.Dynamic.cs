@@ -99,7 +99,19 @@ namespace PartyWorld.Maps
         /// </summary>
         public virtual bool StaticFloor => false;
 
-        public bool CanSkipIdle => StaticFloor && !HasDynamicWorld;
+        public bool CanSkipIdle => StaticFloor && _sweepers.Count + _movers.Count + _pushers.Count + _rollers.Count + _blinkers.Count == 0;
+
+        /// <summary>패드 위인지 (Unity 좌표). 패드는 움직이지 않으므로, 그 위에 있지 않으면 가만히 선 사람의 계산은 건너뛰어도 된다</summary>
+        public bool OnPad(Vector3 pos)
+        {
+            Vector3 p = G(pos);
+            foreach (Pad pad in _pads)
+            {
+                Vector3 d = p - pad.Center;
+                if (Mathf.Abs(d.x) <= pad.Half.x && Mathf.Abs(d.z) <= pad.Half.z && Mathf.Abs(d.y) <= pad.Half.y + 0.3f) return true;
+            }
+            return false;
+        }
 
         static float PosMod(float a, float b) => a - b * Mathf.Floor(a / b);
 

@@ -126,6 +126,23 @@ namespace PartyWorld.UI
                     Disc(0.56f, 0.52f, 0.155f, new Color(1f, 0.85f, 0.35f));
                     Box(0.56f, 0.17f, 0.22f, 0.045f, 0.04f, 0f, new Color(0.95f, 0.35f, 0.4f));
                     break;
+                case "hex_fall": // 육각 타일
+                    void Hex(float cx, float cy, Color c)
+                    {
+                        Fill((x, y) => Mathf.Max(Mathf.Abs(x - cx) - 0.15f, Mathf.Abs(x - cx) * 0.5f + Mathf.Abs(y - cy) * 0.866f - 0.15f), White);
+                        Fill((x, y) => Mathf.Max(Mathf.Abs(x - cx) - 0.125f, Mathf.Abs(x - cx) * 0.5f + Mathf.Abs(y - cy) * 0.866f - 0.125f), c);
+                    }
+                    Hex(0.34f, 0.64f, new Color(1f, 0.86f, 0.3f));
+                    Hex(0.66f, 0.64f, new Color(0.45f, 0.88f, 0.55f));
+                    Hex(0.5f, 0.36f, new Color(0.45f, 0.7f, 1f));
+                    break;
+                case "bomb_tag": // 폭탄
+                    Box(0.62f, 0.74f, 0.05f, 0.1f, 0.02f, -30f, new Color(0.95f, 0.85f, 0.65f));
+                    Disc(0.68f, 0.84f, 0.07f, new Color(1f, 0.8f, 0.25f));
+                    Disc(0.48f, 0.44f, 0.3f, White);
+                    Disc(0.48f, 0.44f, 0.265f, Ink);
+                    Disc(0.39f, 0.54f, 0.055f, White);
+                    break;
                 case "team_ball": // 빨강·파랑 줄무늬 공
                     Disc(0.5f, 0.5f, 0.36f, White);
                     Disc(0.5f, 0.5f, 0.32f, new Color(1f, 0.97f, 0.9f));

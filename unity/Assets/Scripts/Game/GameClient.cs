@@ -44,7 +44,9 @@ namespace PartyWorld.Game
         public int SnapshotsReceived { get; private set; }
         public int EmotesReceived { get; private set; }
         public int LatestTick { get; private set; }
-        public float RenderTick => _serverTickEst - NetConfig.InterpDelayTicks;
+        public float RenderTick => _clock.RenderTick;
+        /// <summary>지금 보간 지연 (틱): 인터넷이 들쭉날쭉하면 늘어난다</summary>
+        public float InterpDelay => _clock.TargetDelay;
         public string Status { get; private set; } = "";
         public PlayerBody LocalBody { get; private set; }
         public LocalPlayerController Controller { get; private set; }
@@ -94,7 +96,8 @@ namespace PartyWorld.Game
         ThirdPersonCamera _camera;
         TouchControls _touch;
         PlayerVisual _localVisual;
-        float _serverTickEst;
+        readonly PlaybackClock _clock = new PlaybackClock();
+        float _serverTickEst => _clock.ServerTick;
         float _lastSnapshotTime;
         Transform _root;
 
@@ -236,12 +239,10 @@ namespace PartyWorld.Game
                     }
                 }
             }
+            if (Welcomed && !Offline) _clock.Advance(Time.unscaledTimeAsDouble);
             ShareRemotes();
             if (Welcomed && !Offline)
             {
-                _serverTickEst += Time.deltaTime * NetConfig.TickRate;
-                // 받은 틱보다 너무 앞서 나가지 않도록 완만하게 당김
-                if (_serverTickEst > LatestTick + 3) _serverTickEst = Mathf.Lerp(_serverTickEst, LatestTick + 3, 0.2f);
                 if (!Disconnected && Time.realtimeSinceStartup - _lastSnapshotTime > NetConfig.SnapshotSilenceMs / 1000f)
                 {
                     if (CanReconnect) BeginReconnect($"no snapshots for {NetConfig.SnapshotSilenceMs}ms", 0.1f);
@@ -381,7 +382,7 @@ namespace PartyWorld.Game
         public void SetOfflineTick(int tick)
         {
             LatestTick = tick;
-            _serverTickEst = tick;
+            _clock.Set(tick);
         }
 
         public void RequestOfflineTransfer(string modeId) => OfflineTransferRequested?.Invoke(modeId);
@@ -402,7 +403,7 @@ namespace PartyWorld.Game
             MyId = d.peer_id;
             ServerVersion = string.IsNullOrEmpty(d.server_version) ? "-" : d.server_version;
             LatestTick = d.tick;
-            _serverTickEst = LatestTick;
+            _clock.Reset(LatestTick, Time.unscaledTimeAsDouble);
             _lastSnapshotTime = Time.realtimeSinceStartup;
             MapId = d.map_id;
             ModeId = d.mode_id ?? "";
@@ -433,7 +434,7 @@ namespace PartyWorld.Game
             LatestTick = tick;
             SnapshotsReceived++;
             _lastSnapshotTime = Time.realtimeSinceStartup;
-            if (Mathf.Abs(_serverTickEst - tick) > 8f) _serverTickEst = tick;
+            _clock.OnSnapshot(tick, Time.unscaledTimeAsDouble, _remotes.Count >= NetConfig.BusyRoomPlayers);
             foreach (SnapshotEntry e in _snap)
             {
                 if (e.Id == MyId)

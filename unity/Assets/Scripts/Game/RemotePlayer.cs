@@ -6,7 +6,7 @@ using UnityEngine;
 namespace PartyWorld.Game
 {
     /// <summary>
-    /// 원격 플레이어 보간 (Godot RemoteInterpolator 이식): 서버 스냅샷을 쌓아 두고 약 100ms 과거 시점을
+    /// 원격 플레이어 보간 (Godot RemoteInterpolator 이식): 서버 스냅샷을 쌓아 두고 조금 과거 시점(PlaybackClock: 100~300ms)을
     /// 두 스냅샷 사이에서 보간해 그린다. 원격 플레이어는 물리 시뮬레이션을 하지 않는다 (충돌 없음).
     /// </summary>
     public class RemotePlayer : MonoBehaviour

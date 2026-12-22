@@ -43,7 +43,7 @@ namespace PartyWorld.Net
         public const int MaxViolations = 30;
         public const int HelloTimeoutMs = 5000;
         public const int EmoteCooldownMs = 1200;
-        /// <summary>원격 플레이어 보간 지연 100ms</summary>
+        /// <summary>원격 플레이어 보간 지연의 기본값 100ms (인터넷이 들쭉날쭉하면 PlaybackClock 이 늘린다)</summary>
         public const int InterpDelayTicks = 6;
         /// <summary>서버: 이 시간 동안 입력이 없으면 끊긴 것으로 본다</summary>
         public const int InputSilenceMs = 10000;

@@ -18,7 +18,7 @@ namespace PartyWorld.Maps
 
             AddCylinder(new Vector3(0, -0.5f, 0), Radius, 1f, Stage, true, 64);
             AddCylinder(new Vector3(0, 0.6f, 0), 0.9f, 1.2f, Gold, true, 24);
-            AddSweeper(Vector3.zero, Radius + 0.4f, 0.5f, 60f, 0f, 2.2f, 2, 0.42f, new Color(1f, 0.42f, 0.5f));
+            AddSweeper(Vector3.zero, Radius + 0.4f, 0.5f, 46f, 0f, 2.2f, 2, 0.42f, new Color(1f, 0.42f, 0.5f));
             AddSweeper(Vector3.zero, Radius + 0.4f, 0.5f, -28f, 90f, -1.1f, 1, 0.42f, Gold);
             for (int i = 0; i < 8; i++)
             {

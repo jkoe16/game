@@ -12,7 +12,7 @@ namespace PartyWorld.Maps
         public const float Radius = 10.5f, HitRadius = 2.1f;
         /// <summary>떨어지기 전 그림자가 보이는 시간 (틱)</summary>
         public const int WarnTicks = 72;
-        const int BoomTicks = 14, PoolSize = 14, FirstTicks = 120, LastTicks = 76 * 60;
+        const int BoomTicks = 14, PoolSize = 18, FirstTicks = 120, LastTicks = 76 * 60;
         static readonly Color Ground = new Color(0.52f, 0.55f, 0.85f), Shade = new Color(0.95f, 0.35f, 0.4f), Star = new Color(1f, 0.85f, 0.35f);
 
         struct Meteor
@@ -31,7 +31,7 @@ namespace PartyWorld.Maps
         public int Land(int i) => Start + _list[i].At;
         public Vector3 Spot(int i) => _list[i].Pos;
 
-        /// <summary>판 시작: 떨어질 목록을 만든다 (씨앗 0 = 없음). 간격은 0.7초에서 0.2초로 줄어든다</summary>
+        /// <summary>판 시작: 떨어질 목록을 만든다 (씨앗 0 = 없음). 간격은 0.7초에서 0.13초로 줄어든다</summary>
         public void Begin(int seed, int start)
         {
             if (seed == Seed && start == Start) return;
@@ -40,7 +40,7 @@ namespace PartyWorld.Maps
             _list.Clear();
             if (seed == 0) return;
             var rng = new System.Random(seed);
-            for (float t = FirstTicks; t < LastTicks; t += Mathf.Lerp(42f, 12f, t / (55f * 60f)))
+            for (float t = FirstTicks; t < LastTicks; t += Mathf.Lerp(40f, 8f, t / (55f * 60f)))
             {
                 float a = (float)rng.NextDouble() * Mathf.PI * 2f, r = Mathf.Sqrt((float)rng.NextDouble()) * (Radius - 0.5f);
                 _list.Add(new Meteor { At = (int)t, Pos = new Vector3(Mathf.Sin(a) * r, 0f, Mathf.Cos(a) * r) });

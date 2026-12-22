@@ -157,6 +157,71 @@ namespace PartyWorld.Tests
             }
         }
 
+        static List<SnapshotEntry> Unpack(byte[] bytes, int wantTick)
+        {
+            var list = new List<SnapshotEntry>();
+            Assert.IsTrue(SnapshotCodec.Decode(bytes, out int tick, list));
+            Assert.AreEqual(wantTick, tick);
+            return list;
+        }
+
+        [Test]
+        public void PackerSendsAckOnlyToItsOwner()
+        {
+            var a = new SnapshotEntry { Id = 1, Pos = new Vector3(1f, 0f, 0f), Vel = Vector3.right, Ack = 10, AckTick = 20 };
+            var b = new SnapshotEntry { Id = 2, Pos = new Vector3(2f, 0f, 0f), Shield = 1.5f, Ack = 30, AckTick = 40 };
+            var all = new List<SnapshotEntry> { a, b };
+            var packer = new SnapshotPacker();
+            packer.Begin(7, all);
+            byte[] bytes = packer.For(2, false);
+            Assert.AreEqual(SnapshotCodec.Encode(7, all).Length - 8, bytes.Length, "남의 ack 8바이트가 빠진다");
+            List<SnapshotEntry> got = Unpack(bytes, 7);
+            Assert.AreEqual(2, got.Count);
+            Assert.AreEqual(0, got[0].Ack);
+            Assert.AreEqual(0, got[0].AckTick);
+            Assert.AreEqual(a.Pos, got[0].Pos);
+            Assert.AreEqual(a.Vel, got[0].Vel);
+            Assert.AreEqual(30, got[1].Ack);
+            Assert.AreEqual(40, got[1].AckTick);
+            Assert.AreEqual(1.5f, got[1].Shield);
+        }
+
+        [Test]
+        public void PackerThinsOnlyFarPlayers()
+        {
+            float far = NetConfig.FarPlayerDistance + 1f;
+            var all = new List<SnapshotEntry>
+            {
+                new SnapshotEntry { Id = 1, Ack = 5, AckTick = 6 },
+                new SnapshotEntry { Id = 2, Pos = new Vector3(NetConfig.FarPlayerDistance - 1f, 0f, 0f) },
+                new SnapshotEntry { Id = 3, Pos = new Vector3(far, 0f, 0f) },
+                new SnapshotEntry { Id = 4, Pos = new Vector3(0f, 0f, far) },
+            };
+            var packer = new SnapshotPacker();
+            var seen = new Dictionary<int, List<int>> { { 1, new List<int>() }, { 2, new List<int>() }, { 3, new List<int>() }, { 4, new List<int>() } };
+            for (int n = 0; n < 10; n++)
+            {
+                packer.Begin(100 + n, all);
+                foreach (SnapshotEntry e in Unpack(packer.For(1, true), 100 + n)) seen[e.Id].Add(n);
+                Assert.AreEqual(4, Unpack(packer.For(1, false), 100 + n).Count, "한산한 방에서는 모두 싣는다");
+                Assert.AreEqual(4, Unpack(packer.For(999, true), 100 + n).Count, "내 위치를 모르면 모두 싣는다");
+            }
+            Assert.AreEqual(10, seen[1].Count, "나는 늘 실린다");
+            Assert.AreEqual(10, seen[2].Count, "가까운 사람은 늘 실린다");
+            foreach (int id in new[] { 3, 4 })
+            {
+                Assert.AreEqual(5, seen[id].Count, "먼 사람은 절반만");
+                for (int k = 1; k < seen[id].Count; k++) Assert.AreEqual(2, seen[id][k] - seen[id][k - 1], "간격이 고르다");
+            }
+            Assert.AreNotEqual(seen[3][0], seen[4][0], "먼 사람끼리 엇갈려 실린다");
+        }
+
+        [Test]
+        public void FarPlayersStillArriveWithinInterpolationDelay()
+        {
+            Assert.LessOrEqual(NetConfig.SnapshotEveryNTicksBusy * 2, NetConfig.InterpDelayTicks);
+        }
+
         [Test]
         public void SnapshotFarValuesFallBackToFloat()
         {

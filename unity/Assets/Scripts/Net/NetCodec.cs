@@ -181,29 +181,38 @@ namespace PartyWorld.Net
             int o = HeaderBytes;
             for (int i = 0; i < entries.Count; i++)
             {
-                SnapshotEntry e = entries[i];
-                byte m = MaskOf(e);
-                bool exact = NeedsExact(e);
-                InputCodec.PutU32(b, o, (uint)e.Id); o += 4;
-                b[o++] = m;
-                b[o++] = (byte)((e.Flags & SnapshotEntry.KnownFlags) | (exact ? SnapshotEntry.FlagExact : 0));
-                b[o++] = (byte)e.Mover;
-                o = exact ? PutVec(b, o, e.Pos) : PutQVec(b, o, e.Pos);
-                o = PutYaw(b, o, e.Yaw);
-                if ((m & HasVel) != 0) o = exact ? PutVec(b, o, e.Vel) : PutQVec(b, o, e.Vel);
-                if ((m & HasAir) != 0) o = PutF(b, o, e.Air);
-                if ((m & HasStun) != 0) o = PutF(b, o, e.Stun);
-                if ((m & HasBoost) != 0) o = PutF(b, o, e.Boost);
-                if ((m & HasJumpBoost) != 0) o = PutF(b, o, e.JumpBoost);
-                if ((m & HasShield) != 0) o = PutF(b, o, e.Shield);
-                if ((m & HasAck) != 0)
-                {
-                    InputCodec.PutU32(b, o, (uint)e.Ack); o += 4;
-                    InputCodec.PutU32(b, o, (uint)e.AckTick); o += 4;
-                }
-                if ((m & HasDive) != 0) o = PutF(b, o, e.Dive);
+                o = PutEntry(b, o, entries[i]);
             }
             return b;
+        }
+
+        /// <summary>항목 하나의 크기 (바이트)</summary>
+        internal static int EntrySize(in SnapshotEntry e) => SizeOf(MaskOf(e), NeedsExact(e));
+
+        /// <summary>항목 하나를 쓰고 다음 위치를 돌려준다</summary>
+        internal static int PutEntry(byte[] b, int o, in SnapshotEntry e)
+        {
+            byte m = MaskOf(e);
+            bool exact = NeedsExact(e);
+            InputCodec.PutU32(b, o, (uint)e.Id); o += 4;
+            b[o++] = m;
+            b[o++] = (byte)((e.Flags & SnapshotEntry.KnownFlags) | (exact ? SnapshotEntry.FlagExact : 0));
+            b[o++] = (byte)e.Mover;
+            o = exact ? PutVec(b, o, e.Pos) : PutQVec(b, o, e.Pos);
+            o = PutYaw(b, o, e.Yaw);
+            if ((m & HasVel) != 0) o = exact ? PutVec(b, o, e.Vel) : PutQVec(b, o, e.Vel);
+            if ((m & HasAir) != 0) o = PutF(b, o, e.Air);
+            if ((m & HasStun) != 0) o = PutF(b, o, e.Stun);
+            if ((m & HasBoost) != 0) o = PutF(b, o, e.Boost);
+            if ((m & HasJumpBoost) != 0) o = PutF(b, o, e.JumpBoost);
+            if ((m & HasShield) != 0) o = PutF(b, o, e.Shield);
+            if ((m & HasAck) != 0)
+            {
+                InputCodec.PutU32(b, o, (uint)e.Ack); o += 4;
+                InputCodec.PutU32(b, o, (uint)e.AckTick); o += 4;
+            }
+            if ((m & HasDive) != 0) o = PutF(b, o, e.Dive);
+            return o;
         }
 
         /// <summary>실패 시 false (모르는 표시·길이 불일치)</summary>
@@ -321,6 +330,84 @@ namespace PartyWorld.Net
             int q = b[o] | (b[o + 1] << 8);
             o += 2;
             return q / YawScale;
+        }
+    }
+
+    /// <summary>
+    /// 받는 사람마다 다른 스냅샷을 싸게 만든다 (서버 전용, 형식은 SnapshotCodec 그대로라 프로토콜은 같다).
+    /// - ack·ackTick(8바이트)은 본인 항목에만 싣는다. 남의 입력 확인 번호는 쓰는 곳이 없다.
+    /// - 사람이 많은 방에서 먼 사람은 두 번에 한 번만 싣는다 (관심 영역).
+    /// 남의 항목은 틱마다 한 번만 인코딩해 두고 사람마다 복사만 한다.
+    /// </summary>
+    public sealed class SnapshotPacker
+    {
+        readonly List<SnapshotEntry> _entries = new List<SnapshotEntry>();
+        byte[] _shared = new byte[1024];
+        readonly int[] _start = new int[SnapshotCodec.MaxPlayersPerSnapshot + 1];
+        readonly bool[] _include = new bool[SnapshotCodec.MaxPlayersPerSnapshot];
+        int _tick;
+        int _round;
+
+        /// <summary>이번 스냅샷의 모든 사람 상태를 준비한다. 스냅샷마다 한 번 부른다</summary>
+        public void Begin(int tick, IReadOnlyList<SnapshotEntry> entries)
+        {
+            _tick = tick;
+            _round++;
+            _entries.Clear();
+            int n = Mathf.Min(entries.Count, SnapshotCodec.MaxPlayersPerSnapshot);
+            if (_shared.Length < n * SnapshotCodec.MaxBytesPerPlayer) _shared = new byte[n * SnapshotCodec.MaxBytesPerPlayer];
+            int o = 0;
+            for (int i = 0; i < n; i++)
+            {
+                SnapshotEntry e = entries[i];
+                _entries.Add(e);
+                e.Ack = 0;
+                e.AckTick = 0;
+                _start[i] = o;
+                o = SnapshotCodec.PutEntry(_shared, o, e);
+            }
+            _start[n] = o;
+        }
+
+        /// <summary>먼 사람을 이번 스냅샷에 실을 차례인가. 사람마다 엇갈리게 해서 크기를 고르게 한다</summary>
+        public static bool FarTurn(int round, int viewerId, int otherId) => ((round ^ viewerId ^ otherId) & 1) == 0;
+
+        /// <summary>viewerId 가 받을 스냅샷. thinFar = 먼 사람을 두 번에 한 번만</summary>
+        public byte[] For(int viewerId, bool thinFar)
+        {
+            int self = -1;
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                if (_entries[i].Id == viewerId) self = i;
+            }
+            const float farSq = NetConfig.FarPlayerDistance * NetConfig.FarPlayerDistance;
+            int size = SnapshotCodec.HeaderBytes, count = 0;
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                bool far = thinFar && self >= 0 && i != self && (_entries[i].Pos - _entries[self].Pos).sqrMagnitude > farSq;
+                _include[i] = !far || FarTurn(_round, viewerId, _entries[i].Id);
+                if (!_include[i]) continue;
+                count++;
+                size += i == self ? SnapshotCodec.EntrySize(_entries[i]) : _start[i + 1] - _start[i];
+            }
+            var b = new byte[size];
+            b[0] = NetConfig.MsgSnapshot;
+            InputCodec.PutU32(b, 1, (uint)_tick);
+            b[5] = (byte)count;
+            int o = SnapshotCodec.HeaderBytes;
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                if (!_include[i]) continue;
+                if (i == self)
+                {
+                    o = SnapshotCodec.PutEntry(b, o, _entries[i]);
+                    continue;
+                }
+                int len = _start[i + 1] - _start[i];
+                Buffer.BlockCopy(_shared, _start[i], b, o, len);
+                o += len;
+            }
+            return b;
         }
     }
 }

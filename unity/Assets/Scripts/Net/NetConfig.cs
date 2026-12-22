@@ -21,6 +21,11 @@ namespace PartyWorld.Net
         /// <summary>사람이 이보다 많으면 스냅샷을 20Hz로 (스냅샷 크기·받는 사람이 둘 다 늘어 보내는 양이 인원²)</summary>
         public const int BusyRoomPlayers = 12;
         public const int SnapshotEveryNTicksBusy = 3; // 20 Hz (보간 지연 6틱 안에 스냅샷 2개가 들어온다)
+        /// <summary>
+        /// 관심 영역: 사람이 많은 방(BusyRoomPlayers 초과)에서 이 거리(m)보다 먼 사람은 스냅샷 두 번에 한 번만 싣는다 (10Hz).
+        /// 간격 6틱 = 보간 지연 6틱이라 끊겨 보이지 않는다. 광장 반지름 28 m
+        /// </summary>
+        public const float FarPlayerDistance = 20f;
         /// <summary>mode_state는 바뀌어도 이 틱 간격보다 자주 보내지 않는다 (20Hz)</summary>
         public const int StateMinIntervalTicks = 3;
         /// <summary>패킷마다 서버가 아직 확인하지 않은 입력을 최대 16개까지 함께 보냄</summary>

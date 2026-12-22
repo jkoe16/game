@@ -99,6 +99,7 @@ namespace PartyWorld.Game
         /// <summary>끊긴 플레이어 자리 유지 시간 (ms). 0이면 재접속 기능 끔</summary>
         public int ReconnectGraceMs = NetConfig.ReconnectGraceMs;
         readonly List<SnapshotEntry> _entries = new List<SnapshotEntry>();
+        readonly SnapshotPacker _packer = new SnapshotPacker();
         readonly List<(int peer, int atMs)> _closeLater = new List<(int, int)>();
         WsServer _net;
         TokenVerifier _verifier;
@@ -961,19 +962,23 @@ namespace PartyWorld.Game
                     AckTick = sp.AckTick,
                 });
             }
-            // 프레임은 한 번만 만들어 모두에게 같은 배열을 넘긴다. 밀린 연결에서는 건너뛰어도 되는 메시지(droppable)
-            byte[] frame = WsServer.BinaryFrame(SnapshotCodec.Encode(Tick, _entries));
-            LastSnapshotBytes = frame.Length;
+            // 받는 사람마다 다르다: ack 는 본인 것만, 붐비는 방에서 먼 사람은 두 번에 한 번 (SnapshotPacker).
+            // 탈락해서 구경하는 사람은 자기 몸에서 먼 곳을 볼 수 있으므로 모두 그대로 보낸다.
+            // 밀린 연결에서는 건너뛰어도 되는 메시지(droppable)
+            _packer.Begin(Tick, _entries);
+            bool busy = _players.Count > NetConfig.BusyRoomPlayers;
             foreach (ServerPlayer sp in _players.Values)
             {
                 if (!Reachable(sp)) continue;
+                byte[] frame = WsServer.BinaryFrame(_packer.For(sp.PeerId, busy && !Mode.IsOut(sp.PeerId)));
+                LastSnapshotBytes = frame.Length;
                 _net.SendFrame(sp.Conn, frame, true);
                 SentSnapshotBytes += frame.Length;
                 _perfSnapBytes += frame.Length;
             }
         }
 
-        /// <summary>점검용: 마지막 스냅샷 한 개의 크기 (바이트)</summary>
+        /// <summary>점검용: 마지막으로 보낸 스냅샷 한 개의 크기 (바이트, 받는 사람마다 다름)</summary>
         public int LastSnapshotBytes { get; private set; }
 
         void OnEmote(int peerId, int emoteId)

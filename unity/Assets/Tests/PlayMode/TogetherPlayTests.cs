@@ -167,6 +167,7 @@ namespace PartyWorld.Tests
             host.Pos[1] = Vector3.zero;
             host.Pos[2] = new Vector3(0f, 0f, 1.5f);
             host.Pos[3] = new Vector3(0f, 0f, 200f);
+            Run(m, () => m.CanShove(1), 400); // 줄넘기 무대는 처음 6초 동안 못 민다
             CollectionAssert.AreEqual(new[] { 2 }, m.Shove(1, 0f));
             float normal = host.Knocked[0].push.z;
             for (int i = 0; i < 180; i++) m.ServerTick(m.Tick + 1);
@@ -232,6 +233,7 @@ namespace PartyWorld.Tests
             Run(m, () => !m.IsFrozen(1), 200);
             Vector3 goal = GameMap.G(0f, 3.6f, RaceCourseMap.FinishZ + 1f);
             m.Entries[2].Data["bonus"] = 1;
+            for (int i = 0; i < 600; i++) m.ServerTick(m.Tick + 1); // 10초쯤 달린 뒤
             host.Pos[1] = goal;
             m.ServerTick(m.Tick + 1);
             for (int i = 0; i < 60; i++) m.ServerTick(m.Tick + 1);
@@ -425,8 +427,10 @@ namespace PartyWorld.Tests
             Time.timeScale = 4f;
             try
             {
-                yield return WaitUntil(() => c.RaceProps != null && c.RaceProps.BananaCount > 0, 15f);
-                Assert.Greater(c.RaceProps.BananaCount, 0, "봇도 함정을 놓는다");
+                // 화면 없는 실행에서는 RaceProps 를 만들지 않으므로 상태로 확인한다
+                Func<int> traps = () => MiniJson.Obj(c.ModeState, "extra") is Dictionary<string, object> x && x.TryGetValue("traps", out object t) && t is List<object> l ? l.Count : 0;
+                yield return WaitUntil(() => traps() > 0, 15f);
+                Assert.Greater(traps(), 0, "봇도 함정을 놓는다");
                 yield return WaitUntil(() => MiniJson.Long(MiniJson.Obj(c.ModeState, "extra"), "build_end") == 0, 20f);
                 Assert.AreEqual(0, MiniJson.Long(MiniJson.Obj(c.ModeState, "extra"), "build_end"), "달리기로 넘어간다");
             }

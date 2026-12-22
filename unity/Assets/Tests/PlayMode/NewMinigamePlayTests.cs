@@ -838,7 +838,7 @@ namespace PartyWorld.Tests
         {
             var plaza = (LobbyPlazaMap)MakeMap("lobby_plaza");
             var modes = plaza.Portals.Select(p => p.Mode).ToList();
-            Assert.AreEqual(15, modes.Count);
+            Assert.AreEqual(16, modes.Count);
             Assert.AreEqual(modes.Count, modes.Distinct().Count());
             foreach (string m in modes) Assert.IsTrue(ModeRegistry.Has(m), m + " 등록됨");
             foreach (string m in new[] { "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor", "hex_fall", "bomb_tag", "trap_race", "show_race" }) CollectionAssert.Contains(modes, m);

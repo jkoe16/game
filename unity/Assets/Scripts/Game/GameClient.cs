@@ -723,7 +723,11 @@ namespace PartyWorld.Game
             int tick = Mathf.RoundToInt(_serverTickEst);
             long buildEnd = Auth.MiniJson.Long(Auth.MiniJson.Obj(ModeState, "extra"), "build_end");
             if (buildEnd > 0)
-                return $"함정 놓기!  {Mathf.Max(0, Mathf.CeilToInt((buildEnd - LatestTick) / 60f))}초  ·  {(TouchControls.IsTouchActive ? "아이템 버튼" : "Q")}로 발밑에  ·  {Auth.MiniJson.Long(MyState, "traps_left")}개 남음";
+            {
+                int secs = Mathf.Max(0, Mathf.CeilToInt((buildEnd - LatestTick) / 60f));
+                long traps = Auth.MiniJson.Long(MyState, "traps_left");
+                return traps > 0 ? $"함정 놓기!  {secs}초  ·  {(TouchControls.IsTouchActive ? "아이템 버튼" : "Q")}로 발밑에  ·  {traps}개 남음" : $"곧 달려요!  {secs}초";
+            }
             string line = _map.HudLine(tick);
             if (line != null)
             {

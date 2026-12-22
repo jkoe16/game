@@ -71,12 +71,15 @@ namespace PartyWorld.Game
             Apply();
         }
 
-        /// <summary>0.5초마다: 자동이면 4초 넘게 30프레임을 못 넘을 때 한 단계씩 낮춘다</summary>
+        /// <summary>이보다 느리면 낮춘다. 가장 흐린 마지막 단계는 정말 느릴 때만</summary>
+        static float SlowFps => _level < MaxLevel - 1 ? 45f : 30f;
+
+        /// <summary>0.5초마다: 자동이면 4초 넘게 느릴 때 한 단계씩 낮춘다</summary>
         public static void Watch(float fps, float dt) => WatchFocused(fps, dt, Application.isFocused);
 
         public static void WatchFocused(float fps, float dt, bool focused)
         {
-            _slowTime = fps < 30f && focused ? _slowTime + dt : 0f;
+            _slowTime = fps < SlowFps && focused ? _slowTime + dt : 0f;
             if (Options.Quality != GraphicsQuality.Auto || _slowTime < 4f || _level >= MaxLevel) return;
             _slowTime = 0f;
             _level++;

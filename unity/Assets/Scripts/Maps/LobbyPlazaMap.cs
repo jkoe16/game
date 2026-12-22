@@ -137,6 +137,7 @@ namespace PartyWorld.Maps
 
             BuildPlayground();
             Decorate();
+            MergeStatic();
         }
 
         // ---------------------------------------------------------------- 놀이터: 기다리는 동안 노는 곳 (구름 계단 오르기, 트램펄린)

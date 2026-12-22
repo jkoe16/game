@@ -62,7 +62,7 @@ namespace PartyWorld.Game
         void DrawQuickChat(float s, float sw, float sh)
         {
             float w = 164 * s, h = 38 * s, gap = 8 * s, x0 = (sw - (w * 4f + gap * 3f)) * 0.5f;
-            float y0 = TouchControls.IsTouchActive ? sh * 0.2f : sh - 240 * s;
+            float y0 = GameHud.QuickChatTop(sh, s, TouchControls.IsTouchActive, _client.HasItemSlot);
             UiStyle.Panel(new Rect(x0 - 12 * s, y0 - 10 * s, w * 4f + gap * 3f + 24 * s, h * 2f + gap + 20 * s), new Color(0.16f, 0.17f, 0.36f, 0.8f));
             for (int i = 0; i < QuickChat.Messages.Length; i++)
             {

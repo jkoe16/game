@@ -43,8 +43,9 @@ namespace PartyWorld.UI
             float hero = Mathf.Min(h - 324f, 460f);
             float y = 72f + (h - 324f - hero) * 0.5f;
             float left = cw * 0.4f, gap = 24f;
-            Character = new Rect(x, y, left, hero - 54f);
-            Dress = new Rect(x + left * 0.5f - 90f, y + hero - 48f, 180f, 46f);
+            float inset = Mathf.Min(130f, left * 0.27f); // 왼쪽 위 미션 판이 얼굴을 가리지 않게 오른쪽으로
+            Character = new Rect(x + inset, y, left - inset, hero - 54f);
+            Dress = new Rect(Character.center.x - 90f, y + hero - 48f, 180f, 46f);
             Daily = new Rect(x, y, Mathf.Min(250f, left * 0.55f), Mathf.Min(112f, hero - 110f));
 
             float rx = x + left + gap, rw = cw - left - gap, ry = y + (hero - 326f) * 0.5f;

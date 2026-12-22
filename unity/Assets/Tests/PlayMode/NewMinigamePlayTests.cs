@@ -842,6 +842,15 @@ namespace PartyWorld.Tests
             Assert.AreEqual(modes.Count, modes.Distinct().Count());
             foreach (string m in modes) Assert.IsTrue(ModeRegistry.Has(m), m + " 등록됨");
             foreach (string m in new[] { "color_floor", "memory_tiles", "ribbon_tag", "team_ball", "jump_club", "hill", "meteor", "hex_fall", "bomb_tag", "trap_race", "show_race" }) CollectionAssert.Contains(modes, m);
+            if (!GameMap.Headless)
+            {
+                // 웹에서는 물체 하나가 그리기 명령 하나 (그림자까지 둘). 합치기 전에는 천 개쯤이었다
+                MeshRenderer[] shown = plaza.GetComponentsInChildren<MeshRenderer>().Where(r => r.enabled).ToArray();
+                long tris = shown.Select(r => r.GetComponent<MeshFilter>()).Where(f => f != null && f.sharedMesh != null).Sum(f => (long)f.sharedMesh.GetIndexCount(0) / 3);
+                Debug.Log($"[PLAZA] renderers={shown.Length} tris={tris}");
+                Assert.Less(shown.Length, 260, "광장에서 따로 그리는 물체 수");
+                Assert.Less(tris, 260000, "광장 삼각형 수");
+            }
             LobbyPlazaMap.Portal show = plaza.Portals.Single(p => p.Mode == "show_race");
             Assert.IsTrue(plaza.Portals.All(p => p.Mode == "show_race" || p.Radius < show.Radius), "쇼 포털이 가장 크다");
             for (int i = 0; i < plaza.Portals.Count; i++)

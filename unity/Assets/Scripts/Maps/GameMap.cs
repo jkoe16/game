@@ -120,6 +120,8 @@ namespace PartyWorld.Maps
             go.transform.localPosition = parent != null ? pos : G(pos);
             go.transform.localScale = (scale == default ? Vector3.one : scale) * radius * 2f;
             go.GetComponent<Renderer>().sharedMaterial = Mat(color);
+            Mesh light = SphereMeshFor(radius);
+            if (light != null) go.GetComponent<MeshFilter>().sharedMesh = light;
             return go;
         }
 

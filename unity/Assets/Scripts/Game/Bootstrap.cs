@@ -820,10 +820,9 @@ namespace PartyWorld.Game
         void DrawModeHud(float s, float y)
         {
             float sw = UnityEngine.Screen.width, sh = UnityEngine.Screen.height;
-            if (_client.Announce != "" && Time.realtimeSinceStartup < _client.AnnounceUntil)
+            if (GameHud.ShowsAnnounce(_client))
             {
-                // 협동은 위쪽 가운데에 발판 진행 막대가 있으므로 그 아래에
-                float top = _client.ModeState != null && MiniJson.Str(_client.ModeState, "mode") == "coop" ? Mathf.Max(sh * 0.2f, 176 * s) : sh * 0.2f;
+                float top = GameHud.AnnounceTop(sh, s, GameHud.IsCoop(_client), GameHud.HasLine(_client));
                 UiStyle.Text(new Rect(0, top, sw, 60 * s), _client.Announce, Mathf.RoundToInt(34 * s), new Color(1f, 0.92f, 0.45f), TextAnchor.MiddleCenter);
             }
             Dictionary<string, object> st = _client.ModeState;

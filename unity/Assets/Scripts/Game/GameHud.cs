@@ -103,6 +103,30 @@ namespace PartyWorld.Game
             return y + 24 * s;
         }
 
+        // 화면 위쪽 가운데 글자는 위에서부터 안내 줄 → 알림 → 돌풍 → 큰 글자 순서로 쌓는다 (서로 겹치지 않게)
+
+        /// <summary>안내 줄이 있으면 알림은 그 아래, 협동은 발판 진행 막대 아래</summary>
+        public static float AnnounceTop(float sh, float s, bool coop, bool line) =>
+            Mathf.Max(sh * 0.2f, Mathf.Max(coop ? 176f * s : 0f, line ? sh * 0.15f + 48f * s : 0f));
+
+        /// <summary>돌풍 예고 자리</summary>
+        public static float GustTop(float sh, float s, bool coop, bool line, bool announce) =>
+            announce ? AnnounceTop(sh, s, coop, line) + 56f * s : Mathf.Max(sh * 0.22f, line ? sh * 0.15f + 48f * s : 0f);
+
+        /// <summary>큰 글자의 가운데 높이</summary>
+        public static float BigCenter(float sh, float s, bool coop, bool line, bool announce) =>
+            Mathf.Max(sh * 0.32f, announce ? AnnounceTop(sh, s, coop, line) + 118f * s : 0f);
+
+        public static bool ShowsAnnounce(GameClient c) => c.Announce != "" && Time.realtimeSinceStartup < c.AnnounceUntil;
+        public static bool IsCoop(GameClient c) => c.ModeState != null && MiniJson.Str(c.ModeState, "mode") == "coop";
+        public static bool HasLine(GameClient c) => !string.IsNullOrEmpty(c.HudLine(out _)) || c.StarsLeft(out _) > 0f;
+
+        /// <summary>퀵메시지 판의 맨 위 (판 높이 104). 아이템 칸이 있으면 그 이름 위로 올린다</summary>
+        public static float QuickChatTop(float sh, float s, bool touch, bool item) => touch ? sh * 0.2f : sh - (item ? 280f : 240f) * s;
+
+        /// <summary>아이템 이름 줄의 맨 위</summary>
+        public static float ItemNameTop(float sh, float s) => sh - (92f + 46f + 34f) * s;
+
         /// <summary>가운데 큰 글자·결과 배너·색종이·쪽지·덮개 (다른 UI 위에 맨 나중에)</summary>
         public void DrawOverlays(float s, GameClient c)
         {
@@ -128,7 +152,8 @@ namespace PartyWorld.Game
                 float scale = Mathf.Lerp(1.7f, 1f, BackOut(t));
                 float a = Mathf.Clamp01((now - _bigAt) / 0.15f);
                 int size = Mathf.RoundToInt(96 * s * scale);
-                DrawShadowed(new Rect(0, sh * 0.32f - size * 0.6f, sw, size * 1.2f), _big, size, new Color(_bigColor.r, _bigColor.g, _bigColor.b, a));
+                float mid = BigCenter(sh, s, IsCoop(c), HasLine(c), ShowsAnnounce(c));
+                DrawShadowed(new Rect(0, mid - size * 0.6f, sw, size * 1.2f), _big, size, new Color(_bigColor.r, _bigColor.g, _bigColor.b, a));
             }
 
             // 결과 배너: 0.3배에서 튀어나와 커진다
@@ -262,7 +287,7 @@ namespace PartyWorld.Game
             if (item == "") return;
             float icon = size * 0.8f * pop;
             GUI.DrawTexture(new Rect(box.center.x - icon * 0.5f, box.center.y - icon * 0.5f, icon, icon), UI.MenuArt.Icon(item));
-            DrawShadowed(new Rect(box.x - 150 * s, box.y - 34 * s, size + 300 * s, 32 * s), $"Q  {Modes.GameMode.ItemName(item)} 쓰기", Mathf.RoundToInt(21 * s), new Color(1f, 0.92f, 0.5f));
+            DrawShadowed(new Rect(box.x - 150 * s, ItemNameTop(sh, s), size + 300 * s, 32 * s), $"Q  {Modes.GameMode.ItemName(item)} 쓰기", Mathf.RoundToInt(21 * s), new Color(1f, 0.92f, 0.5f));
         }
 
         /// <summary>미니게임 안내 한 줄 (부른 색, 팀 점수, 리본): 화면 위쪽 가운데</summary>
@@ -295,7 +320,7 @@ namespace PartyWorld.Game
             string arrow = Arrows[((Mathf.RoundToInt(ang / 45f) % 8) + 8) % 8];
             string text = secs > 0f ? $"돌풍 온다! {arrow}" : $"돌풍! {arrow}";
             float beat = 1f + 0.08f * Mathf.Abs(Mathf.Sin(now * 9f));
-            DrawShadowed(new Rect(0, sh * 0.22f, sw, 60 * s), text, Mathf.RoundToInt(38 * s * beat), new Color(0.6f, 0.9f, 1f));
+            DrawShadowed(new Rect(0, GustTop(sh, s, IsCoop(c), HasLine(c), ShowsAnnounce(c)), sw, 60 * s), text, Mathf.RoundToInt(38 * s * beat), new Color(0.6f, 0.9f, 1f));
         }
 
         /// <summary>폭탄 돌리기: 내가 들었으면 크게, 아니면 누가 들었는지</summary>

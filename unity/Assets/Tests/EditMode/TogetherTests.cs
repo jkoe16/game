@@ -113,6 +113,19 @@ namespace PartyWorld.Tests
         }
 
         [Test]
+        public void ScreenTextsDoNotOverlap([Values(600f, 855f, 1080f, 1440f)] float sh, [Values(0.7f, 1f, 1.3f)] float s, [Values] bool coop)
+        {
+            foreach (bool line in new[] { false, true })
+            {
+                float announce = GameHud.AnnounceTop(sh, s, coop, line);
+                if (line) Assert.GreaterOrEqual(announce, sh * 0.15f + 46f * s, "안내 줄 아래에 알림");
+                Assert.GreaterOrEqual(GameHud.GustTop(sh, s, coop, line, true), announce + 50f * s, "알림 아래에 돌풍");
+                Assert.GreaterOrEqual(GameHud.BigCenter(sh, s, coop, line, true) - 58f * s, announce + 55f * s, "알림 아래에 큰 글자");
+            }
+            Assert.LessOrEqual(GameHud.QuickChatTop(sh, s, false, true) + 94f * s, GameHud.ItemNameTop(sh, s), "퀵메시지는 아이템 이름 위에");
+        }
+
+        [Test]
         public void QuickMessagesAndReportsAreBounded()
         {
             Assert.IsFalse(QuickChat.IsValid(-1));

@@ -52,7 +52,7 @@ namespace PartyWorld.Player
         public bool ExternalJump;
         public bool ExternalInteract;
         public bool ExternalUse;
-        /// <summary>테스트·화면 버튼용 다이브 입력</summary>
+        /// <summary>다이브 버튼 (터치·테스트)</summary>
         public bool ExternalDive;
         /// <summary>들고 있는 아이템을 쓴 틱과, 지금 쓸 수 있는지</summary>
         public event Action ItemUsed;

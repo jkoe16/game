@@ -1,9 +1,11 @@
 using System.Collections;
 using System.Collections.Generic;
 using NUnit.Framework;
+using PartyWorld.Auth;
 using PartyWorld.Game;
 using PartyWorld.Maps;
 using PartyWorld.Player;
+using PartyWorld.UI;
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -38,6 +40,29 @@ namespace PartyWorld.Tests
         {
             float end = Time.realtimeSinceStartup + seconds;
             while (!cond() && Time.realtimeSinceStartup < end) yield return null;
+        }
+
+        /// <summary>휴대폰: 다이브 버튼을 누르면 몸을 던진다 ("다이브 10번 하기" 미션을 휴대폰에서도 깰 수 있게)</summary>
+        [UnityTest]
+        public IEnumerator TouchDiveButtonDives()
+        {
+            GameClient c = Offline("lobby");
+            yield return WaitUntil(() => c.LocalBody != null && c.LocalBody.OnFloor, 5f);
+            var touch = new GameObject("Touch").AddComponent<TouchControls>();
+            touch.Controller = c.Controller;
+            touch.Client = c;
+            touch.Press(1, touch.CenterOf(TouchControls.DiveSpot));
+            yield return WaitUntil(() => c.LocalBody.DiveTime > 0f, 1f);
+            Assert.Greater(c.LocalBody.DiveTime, 0f, "다이브했다");
+        }
+
+        [UnityTest]
+        public IEnumerator PracticeBotsDoNotLookLikeMe()
+        {
+            GameClient c = Offline("ribbon_tag");
+            yield return WaitUntil(() => c.Remotes.Count == 3, 5f);
+            Assert.AreEqual(3, c.Remotes.Count);
+            foreach (RemotePlayer r in c.Remotes.Values) Assert.IsFalse(Appearance.LooksAlike(r.Color, c.ColorIndex), r.Nickname);
         }
 
         static string Phase(GameClient c) => c.ModeState != null && c.ModeState.TryGetValue("phase", out object p) ? p as string : "";

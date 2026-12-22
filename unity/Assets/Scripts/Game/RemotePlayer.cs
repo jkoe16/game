@@ -18,6 +18,8 @@ namespace PartyWorld.Game
         public string Nickname;
         public int Level;
         public int Title;
+        /// <summary>몸 색 번호 (Appearance.BodyColors)</summary>
+        public int Color;
         public PlayerVisual Visual;
         public GameClient Client;
         public Vector3 LastPosition { get; private set; }

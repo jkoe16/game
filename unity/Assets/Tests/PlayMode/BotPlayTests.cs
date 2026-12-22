@@ -86,6 +86,23 @@ namespace PartyWorld.Tests
         }
 
         [UnityTest]
+        public IEnumerator BotsChangeColorWhenALookalikeJoins()
+        {
+            GameServer s = StartMode("survival", new ModeConfig { WaitSec = 60f, FillTo = 4 });
+            GameClient a = AddClient(s, "딸기");
+            yield return WaitUntil(() => s.BotCount == 3 && a.Remotes.Count == 3, 6f);
+            foreach (RemotePlayer r in a.Remotes.Values) Assert.IsFalse(Appearance.LooksAlike(r.Color, a.ColorIndex), r.Nickname);
+
+            GameClient b = AddClient(s, "흉내");
+            b.ColorIndex = a.Remotes.Values.First(r => BotBrain.IsBot(r.PeerId)).Color; // 봇과 같은 색으로 들어온다
+            yield return WaitUntil(() => b.Welcomed, 6f);
+            yield return new WaitForSeconds(2f);
+            Assert.AreEqual(2, s.BotCount, "빈자리는 다시 채워진다");
+            foreach (RemotePlayer r in a.Remotes.Values)
+                if (BotBrain.IsBot(r.PeerId)) Assert.IsFalse(Appearance.LooksAlike(r.Color, b.ColorIndex), r.Nickname);
+        }
+
+        [UnityTest]
         public IEnumerator OneHumanCanStartARoundWithBots()
         {
             GameServer s = StartMode("party", new ModeConfig { WaitSec = 2f, CountdownSec = 1f, RoundSec = 25f, ResultsSec = 5f, FillTo = 4 });

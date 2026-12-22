@@ -128,6 +128,16 @@ async function main() {
     socks.forEach((s) => s.destroy());
     gw.kill("SIGTERM");
   }
+  // Render 무료(512MB)에 맞춘 기본값: Unity 서버는 하나가 약 100MB 라 4개까지
+  const unity = spawn(process.execPath, [path.join(ROOT, "server/cloud/gateway.js")], {
+    env: { ...process.env, PORT: String(PORT + 1), MAX_SERVERS: "", UNITY_SERVER_BIN: path.join(__dirname, "fake_godot.js") },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  let ready = "";
+  unity.stdout.on("data", (d) => (ready += d));
+  for (let i = 0; i < 50 && !ready.includes("GATEWAY_READY"); i++) await sleep(100);
+  unity.kill("SIGTERM");
+  check(/max_servers=4 /.test(ready), "Unity servers default to 4 at once", ready);
   console.log(`GATEWAY_API_RESULT passed=${pass} failed=${fail}`);
   if (fail) { console.log(log.split("\n").slice(-30).join("\n")); process.exit(1); }
 }

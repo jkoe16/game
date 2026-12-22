@@ -46,12 +46,32 @@ namespace PartyWorld.Game
         string _phase = "";
         int _emoteAt;
 
-        public BotBrain(int index, System.Random rng)
+        /// <summary>
+        /// 봇 몸 색: 원래 차례의 색부터 보면서, 사람과 헷갈리게 비슷하거나 다른 봇이 이미 쓰는 색은 건너뛴다.
+        /// 사람이 많아 그런 색이 없으면 아무도 쓰지 않는 색, 그것도 없으면 원래 차례의 색.
+        /// </summary>
+        public static int PickColor(int index, ICollection<int> people, ICollection<int> bots)
+        {
+            const int n = Appearance.FreeColors;
+            int unused = -1;
+            for (int k = 0; k < n; k++)
+            {
+                int c = (index + k) % n;
+                if (bots.Contains(c) || people.Contains(c)) continue;
+                if (unused < 0) unused = c;
+                bool similar = false;
+                foreach (int p in people) similar |= Appearance.LooksAlike(c, p);
+                if (!similar) return c;
+            }
+            return unused >= 0 ? unused : index % n;
+        }
+
+        public BotBrain(int index, System.Random rng, int color = -1)
         {
             _rng = new System.Random(rng.Next());
             Id = FirstId + index;
             Nickname = Names[index % Names.Length];
-            Color = index % 8;
+            Color = color >= 0 ? color : index % 8;
             Hat = index % 5;
             _index = index;
             StartRound(0);

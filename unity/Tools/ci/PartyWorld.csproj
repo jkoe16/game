@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 게임 코드 (Assets/Scripts). Platform 심볼은 run-tests.sh 가 정한다: 시험은 리눅스, 문법 확인은 WebGL 로도 한 번 -->
+  <PropertyGroup>
+    <AssemblyName>PartyWorld</AssemblyName>
+    <DefineConstants>UNITY_6000_7_OR_NEWER;UNITY_6000_0_OR_NEWER;ENABLE_INPUT_SYSTEM;$(PlatformSymbols)</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Assets)/Scripts/**/*.cs" />
+  </ItemGroup>
+</Project>

@@ -211,6 +211,7 @@ namespace PartyWorld.Game
         void Update()
         {
             UpdateHeadProps();
+            UpdateWatch();
             UpdateWind();
             if (_connectAt >= 0f && Time.realtimeSinceStartup >= _connectAt)
             {
@@ -741,7 +742,7 @@ namespace PartyWorld.Game
                 color = new Color(1f, 0.55f, 0.75f);
                 return "리본을 지켜요! 끝날 때 가지고 있으면 승리";
             }
-            return "리본 단 사람을 밀쳐서(E) 뺏어요!";
+            return TouchControls.IsTouchActive ? "리본 단 사람을 밀쳐서 뺏어요!" : "리본 단 사람을 밀쳐서(E) 뺏어요!";
         }
 
         public JellyProps Jellies { get; private set; }
@@ -928,6 +929,7 @@ namespace PartyWorld.Game
             r.Nickname = info.nickname;
             r.Level = info.level;
             r.Title = info.title;
+            r.Color = Auth.Appearance.SanitizeColor(info.color);
             r.Client = this;
             if (BotMode == "")
             {

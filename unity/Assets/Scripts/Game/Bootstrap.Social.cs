@@ -30,8 +30,16 @@ namespace PartyWorld.Game
             if (_client.ChatOpen) DrawQuickChat(s, sw, sh);
 
             float bw = 230 * s, y = sh * 0.6f;
-            bool cheer = _client.CanCheer, next = _client.CanPickNextShow;
-            float x = (sw - (cheer && next ? bw * 2f + 12 * s : bw)) * 0.5f;
+            bool cheer = _client.CanCheer, next = _client.CanPickNextShow, watch = _client.CanWatchNext;
+            int n = (cheer ? 1 : 0) + (next ? 1 : 0) + (watch ? 1 : 0);
+            float x = (sw - (bw + 12 * s) * n + 12 * s) * 0.5f;
+            if (_client.WatchName != "")
+                UiStyle.Text(new Rect(0, y - 40 * s, sw, 34 * s), $"{_client.WatchName} 관전 중", Px(23, s), Color.white, TextAnchor.MiddleCenter);
+            if (watch)
+            {
+                if (UiStyle.ColorButton(new Rect(x, y, bw, 48 * s), KeyHint("다음 사람 보기", "V"), Px(20, s), Blue)) _client.WatchNext();
+                x += bw + 12 * s;
+            }
             if (cheer)
             {
                 float wait = _client.CheerWait;
@@ -152,7 +160,7 @@ namespace PartyWorld.Game
             var big = new GUIStyle(UiStyle.Label(Px(25, s), new Color(1f, 0.92f, 0.5f), TextAnchor.MiddleLeft)) { wordWrap = true };
             GUI.Label(new Rect(tx, y + 12 * s, tw, 78 * s), line, big);
             bool shove = mode != "coop";
-            string keys = TouchControls.IsTouchActive ? "왼쪽: 움직이기 · 오른쪽: 점프" + (shove ? "·밀치기" : "") : "WASD 이동 · Space 점프" + (shove ? " · E 밀치기" : "");
+            string keys = TouchControls.IsTouchActive ? "왼쪽: 움직이기 · 오른쪽: 점프·다이브" + (shove ? "·밀치기" : "") : "WASD 이동 · Space 점프" + (shove ? " · E 밀치기" : "");
             GUI.Label(new Rect(tx, y + 96 * s, tw, 36 * s), keys, UiStyle.Label(Px(17, s), Color.white, TextAnchor.MiddleLeft));
             return true;
         }

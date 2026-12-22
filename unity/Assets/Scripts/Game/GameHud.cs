@@ -117,9 +117,63 @@ namespace PartyWorld.Game
         public static float BigCenter(float sh, float s, bool coop, bool line, bool announce) =>
             Mathf.Max(sh * 0.32f, announce ? AnnounceTop(sh, s, coop, line) + 118f * s : 0f);
 
+        /// <summary>큰 글자가 보이는 정도: 숫자는 계속, 말은 2초 뒤 사라져 경기를 가리지 않는다</summary>
+        public static float BigAlpha(string big, float age) => int.TryParse(big, out _) ? 1f : Mathf.Clamp01((2.4f - age) / 0.4f);
+
         public static bool ShowsAnnounce(GameClient c) => c.Announce != "" && Time.realtimeSinceStartup < c.AnnounceUntil;
         public static bool IsCoop(GameClient c) => c.ModeState != null && MiniJson.Str(c.ModeState, "mode") == "coop";
         public static bool HasLine(GameClient c) => !string.IsNullOrEmpty(c.HudLine(out _)) || c.StarsLeft(out _) > 0f;
+
+        // ---- 순위표와 겹치지 않기
+
+        /// <summary>이번 프레임의 순위표 자리 (내 순위 글자 포함, 없으면 폭 0). Bootstrap 이 위쪽 글자보다 먼저 정한다</summary>
+        public Rect Board;
+
+        /// <summary>순위표 폭: 가장 긴 줄이 들어가게 넓히되 limit 까지만. 조금씩 바뀌는 숫자에 폭이 떨리지 않게 20단위로 올린다</summary>
+        public static float BoardWidth(float longestRow, float s, float least, float limit) =>
+            Mathf.Min(Mathf.Max(least, Mathf.Ceil((longestRow + 28f * s) / (20f * s)) * 20f * s), limit);
+
+        /// <summary>
+        /// 가운데 글자를 놓을 자리와 크기 배율: 순위표와 높이가 겹치면 닿지 않을 만큼만 왼쪽으로 밀고, 그래도 넘치면 줄인다.
+        /// 순위표가 없거나 높이가 다르면 화면 폭에만 맞춘다.
+        /// </summary>
+        public static (Rect rect, float shrink) FitCenter(float textWidth, float y, float h, float sw, float s, Rect board)
+        {
+            float gap = 12f * s;
+            bool beside = board.width > 0f && y < board.yMax && y + h > board.yMin;
+            float right = beside ? board.xMin - gap : sw - gap;
+            float shrink = Mathf.Min(1f, (right - gap) / Mathf.Max(1f, textWidth));
+            float w = textWidth * shrink;
+            float x = Mathf.Max(gap, Mathf.Min((sw - w) * 0.5f, right - w));
+            return (new Rect(x, y, w, h), shrink);
+        }
+
+        const float SmallestShrink = 0.7f;
+
+        /// <summary>가운데에서 가장 가까운 빈칸에서 두 줄로 나눈다 (빈칸이 없으면 그대로)</summary>
+        public static string SplitMiddle(string text)
+        {
+            int best = -1;
+            for (int i = 1; i < text.Length - 1; i++)
+                if (text[i] == ' ' && (best < 0 || Mathf.Abs(i * 2 - text.Length) < Mathf.Abs(best * 2 - text.Length))) best = i;
+            return best < 0 ? text : text.Substring(0, best).TrimEnd() + "\n" + text.Substring(best).TrimStart();
+        }
+
+        /// <summary>화면 위쪽 가운데 글자. 순위표를 피해 그린다. steady = 자리를 잴 때 쓰는 크기 (톡톡 튀는 글자가 좌우로 흔들리지 않게)</summary>
+        public void DrawCentered(float s, float y, float h, string text, int size, Color color, int steady = 0)
+        {
+            GUIStyle style = UiStyle.Label(steady > 0 ? steady : size, Color.white);
+            var (r, shrink) = FitCenter(style.CalcSize(new GUIContent(text)).x, y, h, Screen.width, s, Board);
+            string two = shrink < SmallestShrink ? SplitMiddle(text) : text;
+            if (two != text)
+            {
+                // 세로로 든 휴대폰: 읽을 수 없게 작아지느니 같은 높이 안에 두 줄로
+                (r, shrink) = FitCenter(style.CalcSize(new GUIContent(two)).x, y, h, Screen.width, s, Board);
+                shrink = Mathf.Min(shrink, h / (2.5f * size));
+                text = two;
+            }
+            UiStyle.Text(r, text, Mathf.Max(1, Mathf.FloorToInt(size * shrink)), color, TextAnchor.MiddleCenter);
+        }
 
         /// <summary>퀵메시지 판의 맨 위 (판 높이 104). 아이템 칸이 있으면 그 이름 위로 올린다</summary>
         public static float QuickChatTop(float sh, float s, bool touch, bool item) => touch ? sh * 0.2f : sh - (item ? 280f : 240f) * s;
@@ -150,10 +204,10 @@ namespace PartyWorld.Game
             {
                 float t = Mathf.Clamp01((now - _bigAt) / 0.35f);
                 float scale = Mathf.Lerp(1.7f, 1f, BackOut(t));
-                float a = Mathf.Clamp01((now - _bigAt) / 0.15f);
+                float a = Mathf.Clamp01((now - _bigAt) / 0.15f) * BigAlpha(_big, now - _bigAt);
                 int size = Mathf.RoundToInt(96 * s * scale);
                 float mid = BigCenter(sh, s, IsCoop(c), HasLine(c), ShowsAnnounce(c));
-                DrawShadowed(new Rect(0, mid - size * 0.6f, sw, size * 1.2f), _big, size, new Color(_bigColor.r, _bigColor.g, _bigColor.b, a));
+                DrawCentered(s, mid - size * 0.6f, size * 1.2f, _big, size, new Color(_bigColor.r, _bigColor.g, _bigColor.b, a), Mathf.RoundToInt(96 * s));
             }
 
             // 결과 배너: 0.3배에서 튀어나와 커진다
@@ -162,7 +216,7 @@ namespace PartyWorld.Game
                 float t = Mathf.Clamp01((now - _bannerAt) / 0.5f);
                 float scale = Mathf.Lerp(0.3f, 1f, ElasticOut(t));
                 int size = Mathf.RoundToInt(64 * s * scale);
-                DrawShadowed(new Rect(0, sh * 0.14f, sw, 90 * s), _banner, size, _bannerColor);
+                DrawCentered(s, sh * 0.14f, 90 * s, _banner, size, _bannerColor, Mathf.RoundToInt(64 * s));
             }
 
             DrawConfetti(dt, s);
@@ -201,7 +255,7 @@ namespace PartyWorld.Game
                 else if (phase == "playing")
                 {
                     string my = MyStatus(st, c.MyId);
-                    if (my == "out") big = "탈락! 관전 중";
+                    if (my == "out") big = "탈락!";
                     else if (my == "finished") big = "완주!";
                     else if (my == "late") big = "다음 판을 기다려요";
                     else if (secs > 0f && secs <= 5f) big = Mathf.CeilToInt(secs).ToString(); // 마지막 5초 카운트
@@ -295,7 +349,7 @@ namespace PartyWorld.Game
         {
             string line = c.HudLine(out Color color);
             if (string.IsNullOrEmpty(line)) return;
-            DrawShadowed(new Rect(0, sh * 0.15f, sw, 50 * s), line, Mathf.RoundToInt(34 * s), color);
+            DrawCentered(s, sh * 0.15f, 50 * s, line, Mathf.RoundToInt(34 * s), color);
         }
 
         bool _gustWarned;
@@ -320,7 +374,7 @@ namespace PartyWorld.Game
             string arrow = Arrows[((Mathf.RoundToInt(ang / 45f) % 8) + 8) % 8];
             string text = secs > 0f ? $"돌풍 온다! {arrow}" : $"돌풍! {arrow}";
             float beat = 1f + 0.08f * Mathf.Abs(Mathf.Sin(now * 9f));
-            DrawShadowed(new Rect(0, GustTop(sh, s, IsCoop(c), HasLine(c), ShowsAnnounce(c)), sw, 60 * s), text, Mathf.RoundToInt(38 * s * beat), new Color(0.6f, 0.9f, 1f));
+            DrawCentered(s, GustTop(sh, s, IsCoop(c), HasLine(c), ShowsAnnounce(c)), 60 * s, text, Mathf.RoundToInt(38 * s * beat), new Color(0.6f, 0.9f, 1f), Mathf.RoundToInt(38 * s));
         }
 
         /// <summary>폭탄 돌리기: 내가 들었으면 크게, 아니면 누가 들었는지</summary>
@@ -355,6 +409,7 @@ namespace PartyWorld.Game
 
         void OnResults(GameClient c, Dictionary<string, object> st, float now)
         {
+            c.ClearAnnounce();
             Dictionary<string, object> mine = null;
             foreach (object o in (List<object>)st["results"])
                 if (o is Dictionary<string, object> r && MiniJson.Long(r, "peer_id") == c.MyId) mine = r;

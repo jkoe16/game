@@ -67,7 +67,13 @@ namespace PartyWorld.Game
                 var rng = new System.Random();
                 int bots = _mode.Show != null ? _mode.Show.Size - 1 : BotOpponents;
                 if (_mode is TeamBallMode) bots = Mathf.Max(bots, 3); // 팀 공놀이는 2 대 2 이상
-                for (int i = 0; i < bots; i++) AddBot(new BotBrain(i, rng));
+                var people = new List<int> { client.ColorIndex };
+                var used = new List<int>();
+                for (int i = 0; i < bots; i++)
+                {
+                    used.Add(BotBrain.PickColor(i, people, used));
+                    AddBot(new BotBrain(i, rng, used[i]));
+                }
             }
             Push();
         }

@@ -27,6 +27,8 @@ namespace PartyWorld.CameraRig
 
         public PlayerBody Target;
         public PlayerVisual TargetVisual;
+        /// <summary>관전: 내 캐릭터 대신 따라갈 사람 (null = 나)</summary>
+        public Transform Watch;
         /// <summary>Unity 각도(도). 0 = +Z를 바라봄. 이동 입력은 이 방향 기준으로 돌린다.</summary>
         public float YawDegrees;
         public float Pitch = -0.32f;
@@ -99,7 +101,7 @@ namespace PartyWorld.CameraRig
         {
             if (Target == null) return;
             float delta = Time.deltaTime;
-            Vector3 body = TargetVisual != null ? TargetVisual.transform.position : Target.InterpolatedPosition();
+            Vector3 body = Watch != null ? Watch.position : TargetVisual != null ? TargetVisual.transform.position : Target.InterpolatedPosition();
             Vector3 tp = body + new Vector3(0f, PivotHeight, 0f);
             if (!_snapped || Vector3.Distance(_follow, tp) > 15f)
             {
@@ -113,7 +115,7 @@ namespace PartyWorld.CameraRig
             _follow.y = Mathf.Lerp(_follow.y, tp.y, ky);
 
             _idleInputTime += delta;
-            bool moving = new Vector2(Target.Velocity.x, Target.Velocity.z).magnitude > 1f;
+            bool moving = Watch == null && new Vector2(Target.Velocity.x, Target.Velocity.z).magnitude > 1f;
             if (moving && _idleInputTime > AutoRecenterDelay)
             {
                 YawDegrees = Mathf.LerpAngle(YawDegrees, Target.FacingYaw, 1f - Mathf.Exp(-1.2f * delta));

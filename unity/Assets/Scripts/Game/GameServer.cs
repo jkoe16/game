@@ -627,6 +627,7 @@ namespace PartyWorld.Game
             _players[peerId] = sp;
             _connToPlayer[peerId] = peerId;
             sp.Body.Teleport(Mode.OnPlayerJoined(peerId, nickname));
+            ReplaceLookalikeBots(color);
             ConsiderHost(sp, d.host, d.party_size);
             if (Mode.HostId == peerId && !string.IsNullOrEmpty(d.rule)) Mode.SetHostRule(d.rule);
             Count("joined");
@@ -677,11 +678,21 @@ namespace PartyWorld.Game
             }
         }
 
+        /// <summary>새로 온 사람과 색이 비슷한 봇은 내보낸다. FillWithBots 가 곧 다른 색으로 다시 채운다 (시작 전에만)</summary>
+        void ReplaceLookalikeBots(int color)
+        {
+            if (Mode.Phase != "waiting") return;
+            foreach (ServerPlayer p in new List<ServerPlayer>(_players.Values))
+                if (p.Bot != null && Appearance.LooksAlike(p.Color, color)) RemovePlayer(p);
+        }
+
         void AddBot()
         {
             int i = 0;
             while (_players.ContainsKey(BotBrain.FirstId + i)) i++;
-            var brain = new BotBrain(i, _botRng);
+            List<int> people = new List<int>(), bots = new List<int>();
+            foreach (ServerPlayer p in _players.Values) (p.Bot != null ? bots : people).Add(p.Color);
+            var brain = new BotBrain(i, _botRng, BotBrain.PickColor(i, people, bots));
             var sp = new ServerPlayer
             {
                 PeerId = brain.Id, Bot = brain, Nickname = brain.Nickname, Color = brain.Color, Hat = brain.Hat,

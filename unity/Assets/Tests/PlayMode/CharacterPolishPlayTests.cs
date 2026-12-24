@@ -284,7 +284,7 @@ namespace PartyWorld.Tests
                 Vector3 p = head.InverseTransformPoint(mr.transform.position);
                 if (p.z > 0.35f && !UnderFace(mr.transform, head)) front.Add((mr.transform, p));
             }
-            Assert.Greater(front.Count, 2, "얼굴 앞 부품");
+            Assert.Greater(front.Count, 0, "얼굴 앞 부품 (한 메시로 합쳐져 있다)");
             float worst = 0f;
             for (float t = 0f; t < 2f; t += Time.deltaTime)
             {

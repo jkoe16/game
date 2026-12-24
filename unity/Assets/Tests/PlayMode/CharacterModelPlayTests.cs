@@ -52,6 +52,27 @@ namespace PartyWorld.Tests
             Assert.Greater(hand.center.z, 0f, "엄지가 앞으로");
         }
 
+        /// <summary>웹에서는 조각 하나가 그리기 명령 하나라, 사람이 많은 방에서 렉이 되지 않게 조각 수를 지킨다</summary>
+        [UnityTest]
+        public IEnumerator EveryHatIsDrawnInFewPieces()
+        {
+            _root = new GameObject("PiecesTest");
+            for (int hat = 0; hat < CharacterRig.Hats.Length; hat++)
+            {
+                CharacterRig rig = CharacterRig.Build(_root.transform, Color.cyan, hat);
+                yield return null;
+                int shown = 0;
+                foreach (MeshRenderer r in rig.GetComponentsInChildren<MeshRenderer>())
+                {
+                    shown++;
+                    Assert.IsNotNull(r.GetComponent<MeshFilter>().sharedMesh, r.name);
+                }
+                Assert.That(shown, Is.InRange(12, 17), CharacterRig.Hats[hat] + ": 보이는 조각 수");
+                Object.Destroy(rig.gameObject);
+                yield return null;
+            }
+        }
+
         [Test]
         public void ModelStaysInPolygonBudget()
         {

@@ -60,7 +60,8 @@
       const barFill = document.querySelector("#bar-fill");
       const statusText = document.querySelector("#status");
       const fullscreenButton = document.querySelector("#fullscreen");
-      const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+      const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+        || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1; // 요즘 iPad 는 자기를 Mac 이라고 한다
 
       function showBanner(msg, type) {
         const div = document.createElement("div");
@@ -111,7 +112,8 @@
       };
 
       // 4K 같은 큰 화면에서 느려지지 않게 그리는 픽셀 수를 2560x1440 정도로 제한한다 (화면 크기는 그대로)
-      const maxPixels = 2560 * 1440;
+      // 휴대폰은 화면이 촘촘해서 그대로 그리면 작은 화면에 QHD 만큼 그린다 → 1600x900 정도로 (작은 화면이라 차이가 거의 안 보인다)
+      const maxPixels = isMobile ? 1600 * 900 : 2560 * 1440;
       const ratio = window.devicePixelRatio || 1;
       config.devicePixelRatio = Math.min(ratio, Math.sqrt(maxPixels / (screen.width * screen.height)));
 

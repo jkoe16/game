@@ -164,7 +164,7 @@ namespace PartyWorld.Maps
                 for (int k = 0; k < 6; k++)
                 {
                     float a = Mathf.PI * 2f * k / 6f + i;
-                    AddSphere(p + new Vector3(Mathf.Sin(a) * r * 0.8f, -0.45f, Mathf.Cos(a) * r * 0.8f), 0.75f, Color.white, new Vector3(1.1f, 0.6f, 1.1f));
+                    NoShadow(AddSphere(p + new Vector3(Mathf.Sin(a) * r * 0.8f, -0.45f, Mathf.Cos(a) * r * 0.8f), 0.75f, Color.white, new Vector3(1.1f, 0.6f, 1.1f))); // 그림자는 발판이 만든다
                 }
             }
             AddLabel(CloudPos(CloudSteps) + new Vector3(0, 3f, 0), "구름 꼭대기!", 90, Gold);
@@ -326,10 +326,13 @@ namespace PartyWorld.Maps
         void AddCloud(Vector3 p, float s)
         {
             Color white = new Color(1f, 1f, 1f);
-            AddSphere(p, 2.2f * s, white, new Vector3(1.4f, 0.7f, 1f));
-            AddSphere(p + new Vector3(2f * s, -0.3f * s, 0), 1.6f * s, white, new Vector3(1.3f, 0.7f, 1f));
-            AddSphere(p + new Vector3(-2f * s, -0.4f * s, 0.4f * s), 1.5f * s, white, new Vector3(1.3f, 0.7f, 1f));
+            NoShadow(AddSphere(p, 2.2f * s, white, new Vector3(1.4f, 0.7f, 1f)));
+            NoShadow(AddSphere(p + new Vector3(2f * s, -0.3f * s, 0), 1.6f * s, white, new Vector3(1.3f, 0.7f, 1f)));
+            NoShadow(AddSphere(p + new Vector3(-2f * s, -0.4f * s, 0.4f * s), 1.5f * s, white, new Vector3(1.3f, 0.7f, 1f)));
         }
+
+        /// <summary>그림자가 땅에 닿지 않는 장식: 그림자 지도에 그리지 않는다</summary>
+        static void NoShadow(GameObject go) => go.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
         /// <summary>포털 모습: 받침 + 빛나는 원판 + 둥근 아치(구슬 고리). 쇼 포털은 꼬마전구 아치·별·조명 기둥</summary>
         void BuildPortalVisual(Vector3 center, float ang, Color c, float size, bool show)

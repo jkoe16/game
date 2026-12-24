@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using PartyWorld.CameraRig;
 using PartyWorld.Game;
+using PartyWorld.UI;
 using UnityEngine;
 
 namespace PartyWorld.Tests
@@ -81,6 +82,21 @@ namespace PartyWorld.Tests
         }
 
         [Test]
+        public void GrowingTextUsesOnlyAFewFontSizes()
+        {
+            var sizes = new System.Collections.Generic.HashSet<int>();
+            for (int size = 96; size <= 163; size++) sizes.Add(UiStyle.DrawnSize(size)); // "출발!" 이 튀어나올 때의 크기들
+            Assert.LessOrEqual(sizes.Count, 10);
+            for (int size = 8; size <= 200; size++)
+            {
+                int drawn = UiStyle.DrawnSize(size);
+                Assert.AreEqual(drawn, UiStyle.DrawnSize(drawn), "맞춘 크기는 더 바뀌지 않는다");
+                Assert.Less(Mathf.Abs(drawn - size) / (float)size, 0.13f, "눈에 띄게 늘이지 않는다");
+                if (size < 32) Assert.AreEqual(size, drawn, "작은 글자는 또렷하게 그대로");
+            }
+        }
+
+        [Test]
         public void OnlyAutoQualityMayLowerItself()
         {
             Assert.AreEqual(0, GraphicsTuning.StartLevel(GraphicsQuality.Auto, false));
@@ -93,7 +109,7 @@ namespace PartyWorld.Tests
                 int start = GraphicsTuning.StartLevel(q, Application.isMobilePlatform);
                 Assert.AreEqual(start, GraphicsTuning.Level, q + ": 고르면 바로 적용");
                 for (int i = 0; i < 20; i++) GraphicsTuning.WatchFocused(10f, 0.5f, true);
-                Assert.AreEqual(q == GraphicsQuality.Auto ? start + 2 : start, GraphicsTuning.Level, q + ": 느린 화면 10초 뒤");
+                Assert.AreEqual(q == GraphicsQuality.Auto ? GraphicsTuning.MaxLevel : start, GraphicsTuning.Level, q + ": 아주 느린 화면은 2초마다 낮춘다");
             }
             Options.SetQuality(GraphicsQuality.Auto);
             for (int i = 0; i < 60; i++) GraphicsTuning.WatchFocused(38f, 0.5f, true);

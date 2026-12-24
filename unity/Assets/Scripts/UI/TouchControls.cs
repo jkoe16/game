@@ -52,6 +52,7 @@ namespace PartyWorld.UI
 
         void Awake()
         {
+            useGUILayout = false; // 자리를 직접 정해 그린다 (Bootstrap 과 같은 이유)
             _circle = MakeCircleTexture(128, false);
             _ring = MakeCircleTexture(128, true);
         }
@@ -208,7 +209,7 @@ namespace PartyWorld.UI
 
         void OnGUI()
         {
-            if (!IsTouchActive) return;
+            if (!IsTouchActive || Event.current.type != EventType.Repaint) return; // 누르기는 Update 가 처리한다
             float s = Scale;
             Color white = new Color(1f, 1f, 1f, 0.55f);
             Color dark = new Color(0.15f, 0.15f, 0.3f, 0.35f);

@@ -35,7 +35,7 @@ namespace PartyWorld.Player
         };
 
         readonly Transform[] _parts = new Transform[PartCount];
-        readonly List<Transform> _eyes = new List<Transform>();
+        Transform _eyes; // 두 눈 묶음 (깜빡임은 세로 크기만 바꾼다)
         Transform _shadow;
         static Material _shadowMat;
 
@@ -57,7 +57,7 @@ namespace PartyWorld.Player
         float _blinkT = -1f;
         Vector3 _vel;
 
-        static Mesh _sphere;
+        static Mesh _sphere, _smallSphere, _tinySphere;
         static Dictionary<string, Clip> _clips;
 
         // ------------------------------------------------------------------ 만들기
@@ -115,11 +115,13 @@ namespace PartyWorld.Player
             // 표정 묶음: 보통(눈 + 웃는 입)은 늘 만들어 두고, 나머지 표정은 보일 때만 켠다 (꺼진 렌더러는 그리지 않는다)
             _faceNormal = Group(head, "FaceNormal", true);
             _smile = Group(_faceNormal, "Smile", true);
+            _eyes = Group(_faceNormal, "Eyes", true);
+            _eyes.localPosition = G(0f, 0.03f, 0f);
+            SetEyeY(_eyeOpen);
             foreach (float side in new[] { -1f, 1f })
             {
-                // 큰 눈 + 반짝임 두 개 (눈 로컬 좌표)
-                Transform eye = Sphere(_faceNormal, 0.075f, G(0.155f * side, 0.03f, 0.39f), new Vector3(1f, 1.35f, 0.6f), eyeMat);
-                _eyes.Add(eye);
+                // 큰 눈 + 반짝임 두 개 (눈 로컬 좌표). 세로로 긴 모양(1.35)은 두 눈 묶음의 크기로 준다
+                Transform eye = Sphere(_eyes, 0.075f, G(0.155f * side, 0f, 0.39f), new Vector3(1f, 1f, 0.6f), eyeMat);
                 Sphere(eye, 0.028f, G(0.025f, 0.032f, 0.06f), new Vector3(1f, 0.85f, 1f), shineMat);
                 Sphere(eye, 0.012f, G(-0.02f, -0.035f, 0.065f), Vector3.one, shineMat);
                 // 볼터치: 눈 바로 아래 바깥쪽, 납작한 타원
@@ -156,6 +158,115 @@ namespace PartyWorld.Player
                 Sphere(_parts[FootL], 0.16f, Vector3.zero, new Vector3(1f, 0.6f, 1.3f), limbMat);
                 Sphere(_parts[FootR], 0.16f, Vector3.zero, new Vector3(1f, 0.6f, 1.3f), limbMat);
             }
+
+            // 따로 움직이지 않는 조각은 합친다. 안쪽 묶음부터 (바깥 묶음은 안쪽 묶음을 건드리지 않는다)
+            _groups.AddRange(new[] { _eyes, _smile, _faceNormal, _faceRun, _faceHit, _faceStunned, _faceWin, hatBase, _hatPivot });
+            Combine(_eyes, "eyes");
+            Combine(_faceHit, "hit");
+            Combine(_faceStunned, "stunned");
+            Combine(_faceWin, "win");
+            Combine(hatBase, "hat-" + hat);
+            Combine(head, "head-" + (hat == "shades" ? hat : ""));
+            Combine(body, "body");
+        }
+
+        // ------------------------------------------------------------------ 조각 합치기
+
+        readonly List<Transform> _groups = new List<Transform>();
+        static readonly Dictionary<string, Mesh> CombinedMeshes = new Dictionary<string, Mesh>();
+
+        /// <summary>
+        /// root 아래에서 함께 움직이는 조각을 재질마다 메시 하나로 합친다 (웹에서는 조각 하나마다 그리기 명령이 나가서 사람이 많으면 느려진다).
+        /// 조각의 자리·크기는 모든 캐릭터가 같고 색만 다르므로, 합친 메시는 key 마다 한 번만 만들어 함께 쓴다.
+        /// Blender 부위(…Mesh)와 따로 켜고 끄거나 움직이는 묶음(_groups)은 그대로 둔다.
+        /// </summary>
+        void Combine(Transform root, string key)
+        {
+            var materials = new List<Material>();
+            var parts = new List<List<MeshRenderer>>();
+            foreach (MeshRenderer r in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (r.name.EndsWith("Mesh") && r.name != "Mesh" || InnerGroup(r.transform, root)) continue;
+                int i = materials.IndexOf(r.sharedMaterial);
+                if (i < 0)
+                {
+                    i = materials.Count;
+                    materials.Add(r.sharedMaterial);
+                    parts.Add(new List<MeshRenderer>());
+                }
+                parts[i].Add(r);
+            }
+            var old = new HashSet<GameObject>();
+            for (int i = 0; i < materials.Count; i++)
+            {
+                // 같은 key 라도 재질이 겹치는 색이면 묶음 수가 달라질 수 있어 조각 수까지 넣는다
+                string id = $"{key}/{materials.Count}/{i}/{parts[i].Count}";
+                if (!CombinedMeshes.TryGetValue(id, out Mesh mesh) || mesh == null) CombinedMeshes[id] = mesh = CombineMeshes(root, parts[i]);
+                var go = new GameObject("Combined");
+                go.transform.SetParent(root, false);
+                go.transform.localPosition = CombinedCenters[mesh];
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var to = go.AddComponent<MeshRenderer>();
+                to.sharedMaterial = materials[i];
+                to.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                to.receiveShadows = parts[i][0].receiveShadows;
+                foreach (MeshRenderer r in parts[i])
+                {
+                    Transform top = r.transform;
+                    while (top.parent != root) top = top.parent;
+                    old.Add(top.gameObject);
+                }
+            }
+            foreach (GameObject go in old) DestroyImmediate(go);
+        }
+
+        bool InnerGroup(Transform t, Transform root)
+        {
+            for (; t != root; t = t.parent)
+                if (_groups.Contains(t)) return true;
+            return false;
+        }
+
+        static readonly Dictionary<Mesh, Vector3> CombinedCenters = new Dictionary<Mesh, Vector3>();
+
+        /// <summary>root 좌표로 합친 메시. 원점은 조각들의 가운데 (그리는 순서를 정하는 거리가 맞게)</summary>
+        static Mesh CombineMeshes(Transform root, List<MeshRenderer> parts)
+        {
+            var verts = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var tris = new List<int>();
+            var v = new List<Vector3>();
+            var n = new List<Vector3>();
+            foreach (MeshRenderer r in parts)
+            {
+                Mesh mesh = r.GetComponent<MeshFilter>().sharedMesh;
+                Matrix4x4 m = LocalMatrix(r.transform, root);
+                Matrix4x4 nm = m.inverse.transpose; // 납작한 공도 빛이 바르게
+                int start = verts.Count;
+                mesh.GetVertices(v);
+                mesh.GetNormals(n);
+                foreach (Vector3 p in v) verts.Add(m.MultiplyPoint3x4(p));
+                foreach (Vector3 p in n) normals.Add(nm.MultiplyVector(p).normalized);
+                foreach (int i in mesh.triangles) tris.Add(start + i);
+            }
+            var bounds = new Bounds(verts[0], Vector3.zero);
+            foreach (Vector3 p in verts) bounds.Encapsulate(p);
+            for (int i = 0; i < verts.Count; i++) verts[i] -= bounds.center;
+            var combined = new Mesh { name = "Combined" };
+            combined.SetVertices(verts);
+            combined.SetNormals(normals);
+            combined.SetTriangles(tris, 0);
+            combined.RecalculateBounds();
+            CombinedCenters[combined] = bounds.center;
+            return combined;
+        }
+
+        /// <summary>t → root 좌표 변환 (캐릭터가 놓인 자리·크기와 상관없이 늘 같은 값)</summary>
+        static Matrix4x4 LocalMatrix(Transform t, Transform root)
+        {
+            Matrix4x4 m = Matrix4x4.identity;
+            for (; t != root; t = t.parent) m = Matrix4x4.TRS(t.localPosition, t.localRotation, t.localScale) * m;
+            return m;
         }
 
         // ------------------------------------------------------------------ Blender 모델
@@ -286,12 +397,7 @@ namespace PartyWorld.Player
 
         void SetEyeY(float y)
         {
-            foreach (Transform e in _eyes)
-            {
-                Vector3 s = e.localScale;
-                s.y = y;
-                e.localScale = s;
-            }
+            _eyes.localScale = new Vector3(1f, y, 1f);
         }
 
         void BuildHat(Transform head, string hat, Color color)
@@ -443,6 +549,7 @@ namespace PartyWorld.Player
                 var mr = disc.GetComponent<MeshRenderer>();
                 mr.receiveShadows = false;
             }
+            Combine(_shadow, "shadow");
         }
 
         // ------------------------------------------------------------------ 매 프레임
@@ -537,6 +644,7 @@ namespace PartyWorld.Player
                 float a = i * Mathf.PI * 2f / 3f;
                 Sphere(_stars, 0.07f, new Vector3(Mathf.Cos(a) * 0.35f, 0f, Mathf.Sin(a) * 0.35f), Vector3.one, gold);
             }
+            Combine(_stars, "stars");
         }
 
         void ApplyTumble(float dt)
@@ -797,7 +905,6 @@ namespace PartyWorld.Player
         /// <summary>2~5초마다 눈을 깜빡인다</summary>
         void UpdateBlink(float dt)
         {
-            if (_eyes.Count == 0) return;
             if (_blinkT >= 0f)
             {
                 _blinkT += dt;
@@ -838,14 +945,22 @@ namespace PartyWorld.Player
 
         // ------------------------------------------------------------------ 도형
 
-        Transform Sphere(Transform parent, float radius, Vector3 pos, Vector3 scl, Material mat)
+        /// <summary>작은 조각일수록 면이 적은 공 (Unity 기본 공은 눈의 반짝임 하나에도 삼각형 768개)</summary>
+        static Mesh SphereFor(float radius)
         {
+            if (radius < 0.05f) return _tinySphere != null ? _tinySphere : _tinySphere = GameMap.SphereMesh(10, 6);
+            if (radius < 0.2f) return _smallSphere != null ? _smallSphere : _smallSphere = GameMap.SphereMesh(16, 10);
             if (_sphere == null)
             {
                 var probe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 _sphere = probe.GetComponent<MeshFilter>().sharedMesh;
                 Destroy(probe);
             }
+            return _sphere;
+        }
+
+        Transform Sphere(Transform parent, float radius, Vector3 pos, Vector3 scl, Material mat)
+        {
             var go = new GameObject("Sphere");
             go.transform.SetParent(parent, false);
             go.transform.localPosition = pos;
@@ -854,7 +969,7 @@ namespace PartyWorld.Player
             var mesh = new GameObject("Mesh");
             mesh.transform.SetParent(go.transform, false);
             mesh.transform.localScale = Vector3.one * radius * 2f;
-            mesh.AddComponent<MeshFilter>().sharedMesh = _sphere;
+            mesh.AddComponent<MeshFilter>().sharedMesh = SphereFor(radius);
             var r = mesh.AddComponent<MeshRenderer>();
             r.sharedMaterial = mat;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -984,9 +1099,21 @@ namespace PartyWorld.Player
             public Quaternion[] Rot;
             public Vector3[] Scl;
 
+            // 한 프레임에 캐릭터마다 자세를 10개쯤 만들었다 버리면 쓰레기가 쌓여 웹에서 가끔 화면이 멈칫한다 → 돌려쓴다.
+            // 자세는 LateUpdate 한 번 안에서만 쓰고 (한 번에 최대 17개), 한 바퀴 돌면 앞의 것을 덮어쓴다.
+            static readonly Pose[] Pool = new Pose[32];
+            static int _next;
+
+            static Pose Take()
+            {
+                _next = (_next + 1) % Pool.Length;
+                if (Pool[_next].Pos == null) Pool[_next] = new Pose { Pos = new Vector3[PartCount], Rot = new Quaternion[PartCount], Scl = new Vector3[PartCount] };
+                return Pool[_next];
+            }
+
             public static Pose RestPose()
             {
-                var p = new Pose { Pos = new Vector3[PartCount], Rot = new Quaternion[PartCount], Scl = new Vector3[PartCount] };
+                Pose p = Take();
                 for (int i = 0; i < PartCount; i++)
                 {
                     p.Pos[i] = Rest[i];
@@ -998,7 +1125,7 @@ namespace PartyWorld.Player
 
             public static Pose Lerp(Pose a, Pose b, float t)
             {
-                var p = new Pose { Pos = new Vector3[PartCount], Rot = new Quaternion[PartCount], Scl = new Vector3[PartCount] };
+                Pose p = Take();
                 for (int i = 0; i < PartCount; i++)
                 {
                     p.Pos[i] = Vector3.LerpUnclamped(a.Pos[i], b.Pos[i], t);

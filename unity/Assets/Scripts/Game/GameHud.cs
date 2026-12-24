@@ -82,6 +82,7 @@ namespace PartyWorld.Game
         public float DrawInfo(float s, GameClient c, float y, float fps)
         {
             float w = Screen.width - 300 * s;
+            if (Event.current.type != EventType.Repaint) return c.Offline ? y : y + (c.LocalBody != null ? 49 : 24) * s; // 글자는 그릴 때만 만든다
             if (!c.Offline && c.LocalBody != null)
             {
                 var names = new List<string> { $"나({c.Nickname})" };

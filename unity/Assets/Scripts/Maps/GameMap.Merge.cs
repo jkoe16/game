@@ -11,13 +11,14 @@ namespace PartyWorld.Maps
     /// </summary>
     public abstract partial class GameMap
     {
-        static Mesh _smallSphere, _midSphere;
+        static Mesh _tinySphere, _smallSphere, _midSphere;
 
         /// <summary>반지름에 맞는 공 메시. 큰 공은 null (기본 메시 그대로)</summary>
         static Mesh SphereMeshFor(float radius)
         {
+            if (radius < 0.3f) return _tinySphere != null ? _tinySphere : _tinySphere = SphereMesh(10, 6);
             if (radius < 0.4f) return _smallSphere != null ? _smallSphere : _smallSphere = SphereMesh(12, 8);
-            if (radius < 1.2f) return _midSphere != null ? _midSphere : _midSphere = SphereMesh(18, 12);
+            if (radius < 1.2f) return _midSphere != null ? _midSphere : _midSphere = SphereMesh(16, 10);
             return null;
         }
 
@@ -64,18 +65,19 @@ namespace PartyWorld.Maps
             if (Headless) return;
             var mine = new HashSet<Material>(_materials.Values);
             mine.UnionWith(_groundMaterials.Values);
-            var groups = new Dictionary<Material, List<MeshRenderer>>();
+            var groups = new Dictionary<(Material, ShadowCastingMode), List<MeshRenderer>>();
             foreach (MeshRenderer r in GetComponentsInChildren<MeshRenderer>())
             {
                 Material m = r.sharedMaterial;
                 if (!r.enabled || m == null || !mine.Contains(m) || m.renderQueue >= (int)RenderQueue.Transparent || Moves(r.transform)) continue;
                 var mf = r.GetComponent<MeshFilter>();
                 if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
-                if (!groups.TryGetValue(m, out List<MeshRenderer> list)) groups[m] = list = new List<MeshRenderer>();
+                var key = (m, r.shadowCastingMode); // 그림자를 만들지 않는 것은 따로 (그림자 그릴 때 빠지게)
+                if (!groups.TryGetValue(key, out List<MeshRenderer> list)) groups[key] = list = new List<MeshRenderer>();
                 list.Add(r);
             }
             foreach (var kv in groups)
-                if (kv.Value.Count > 1) Merge(kv.Key, kv.Value);
+                if (kv.Value.Count > 1) Merge(kv.Key.Item1, kv.Key.Item2, kv.Value);
         }
 
         bool Moves(Transform t)
@@ -85,7 +87,7 @@ namespace PartyWorld.Maps
             return false;
         }
 
-        void Merge(Material material, List<MeshRenderer> parts)
+        void Merge(Material material, ShadowCastingMode shadows, List<MeshRenderer> parts)
         {
             var verts = new List<Vector3>();
             var normals = new List<Vector3>();
@@ -121,7 +123,9 @@ namespace PartyWorld.Maps
             var go = new GameObject("Merged");
             go.transform.SetParent(transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = merged;
-            go.AddComponent<MeshRenderer>().sharedMaterial = material;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = shadows;
         }
 
         readonly List<Mesh> _merged = new List<Mesh>();

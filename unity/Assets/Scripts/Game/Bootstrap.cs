@@ -55,6 +55,7 @@ namespace PartyWorld.Game
         async void Start()
         {
             Application.targetFrameRate = 60;
+            useGUILayout = false; // 자리를 직접 정해 그리므로 배치 계산이 필요 없다 → OnGUI 가 프레임마다 두 번이 아니라 한 번 돈다
             if (HasArg("--server"))
             {
                 StartServer();
@@ -558,7 +559,7 @@ namespace PartyWorld.Game
             if (_fpsTimer >= 0.5f)
             {
                 _fps = _fpsFrames / _fpsTimer;
-                if (_client != null && _client.LocalBody != null) GraphicsTuning.Watch(_fps, _fpsTimer);
+                if (_client != null && _client.LocalBody != null) GraphicsTuning.Watch(_fps, Mathf.Min(_fpsTimer, 0.6f));
                 _fpsFrames = 0;
                 _fpsTimer = 0f;
             }

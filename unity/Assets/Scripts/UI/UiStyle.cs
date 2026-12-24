@@ -48,15 +48,45 @@ namespace PartyWorld.UI
 
         public static GUIStyle TextField(int size) => new GUIStyle(GUI.skin.textField) { font = Font, fontSize = size };
 
+        static readonly Dictionary<(int, TextAnchor), GUIStyle> _texts = new Dictionary<(int, TextAnchor), GUIStyle>();
+
+        /// <summary>Text 전용: 크기·자리마다 하나만 두고 그릴 때 색을 바꾼다 (사라지는 글자가 프레임마다 새 모양을 만들지 않게)</summary>
+        static GUIStyle TextStyle(int size, TextAnchor anchor)
+        {
+            var key = (size, anchor);
+            if (_texts.TryGetValue(key, out GUIStyle s)) return s;
+            return _texts[key] = new GUIStyle(Label(size, Color.white, anchor));
+        }
+
+        const int BigStep = 8;
+
+        /// <summary>
+        /// 큰 글자는 8의 배수 크기로만 글자 그림을 만들고, 나머지 차이는 화면에서 늘여 맞춘다.
+        /// 톡 튀거나 두근거리는 글자는 크기가 프레임마다 달라서, 그대로 두면 크기마다 글자 그림을 새로 만들어 화면이 멈칫한다.
+        /// </summary>
+        public static int DrawnSize(int size) => size < 32 ? size : Mathf.RoundToInt(size / (float)BigStep) * BigStep;
+
         /// <summary>밝은 배경 위에서도 읽히게 그림자를 깐 글자</summary>
         public static void Text(Rect r, string text, int size, Color color, TextAnchor anchor = TextAnchor.UpperLeft)
         {
             if (Event.current.type != EventType.Repaint) return;
+            int drawn = DrawnSize(size);
+            if (drawn != size)
+            {
+                float k = size / (float)drawn;
+                Matrix4x4 old = GUI.matrix;
+                GUI.matrix = old * Matrix4x4.TRS(new Vector3(r.x, r.y, 0f), Quaternion.identity, new Vector3(k, k, 1f));
+                Text(new Rect(0f, 0f, r.width / k, r.height / k), text, drawn, color, anchor);
+                GUI.matrix = old;
+                return;
+            }
             float d = Mathf.Max(1f, size * 0.07f);
-            GUIStyle shadow = Label(size, new Color(0.1f, 0.1f, 0.28f, 0.75f * color.a), anchor);
-            GUI.Label(new Rect(r.x + d, r.y + d, r.width, r.height), text, shadow);
-            GUI.Label(new Rect(r.x - d * 0.5f, r.y + d * 0.5f, r.width, r.height), text, shadow);
-            GUI.Label(r, text, Label(size, color, anchor));
+            GUIStyle style = TextStyle(size, anchor);
+            style.normal.textColor = style.hover.textColor = new Color(0.1f, 0.1f, 0.28f, 0.75f * color.a);
+            GUI.Label(new Rect(r.x + d, r.y + d, r.width, r.height), text, style);
+            GUI.Label(new Rect(r.x - d * 0.5f, r.y + d * 0.5f, r.width, r.height), text, style);
+            style.normal.textColor = style.hover.textColor = color;
+            GUI.Label(r, text, style);
         }
 
         /// <summary>색을 고를 수 있는 도톰한 버튼 (마우스를 올리면 밝아지고 누르면 내려간다). 글자에는 그림자를 깐다.</summary>
